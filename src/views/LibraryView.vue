@@ -550,6 +550,26 @@ async function togglePin(book: BookMeta) {
   toast(pinnedAt ? t('library.pinned') : t('library.unpinned'), 'success')
 }
 
+const renameTarget = ref<BookMeta | null>(null)
+const renameDraft = ref('')
+
+function openRename(book: BookMeta) {
+  renameTarget.value = book
+  renameDraft.value = book.title
+}
+
+async function confirmRename() {
+  const book = renameTarget.value
+  const title = renameDraft.value.trim()
+  if (!book || !title) return
+  if (title === book.title) { renameTarget.value = null; return }
+  const storage = await (await import('../storage')).getStorage()
+  await storage.updateBook(book.id, { title })
+  book.title = title
+  renameTarget.value = null
+  toast(t('book.renamed'), 'success')
+}
+
 async function batchPin(pin: boolean) {
   const storage = await (await import('../storage')).getStorage()
   let stamp = Date.now()
@@ -1318,6 +1338,7 @@ async function batchClearTags() {
         @remove="removeBook(book)"
         @toggle-select="toggleSelect(book.id)"
         @toggle-pin="togglePin(book)"
+        @rename="openRename(book)"
         @add-to-booklist="openBooklistPicker([book.id])"
         @export="exportBook(book)"
         @convert="convertBooks([book.id])"
@@ -1438,6 +1459,10 @@ async function batchClearTags() {
         <button class="sheet-row" @click="bookMenuAction(togglePin)">
           <span class="sheet-ico"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 4h14M12 20V9m-5 5 5-5 5 5"/></svg></span>
           <span class="sheet-text"><span class="sheet-label">{{ menuBook.pinnedAt ? t('library.unpin') : t('library.pin') }}</span></span>
+        </button>
+        <button class="sheet-row" @click="bookMenuAction(openRename)">
+          <span class="sheet-ico"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></span>
+          <span class="sheet-text"><span class="sheet-label">{{ t('book.rename') }}</span></span>
         </button>
         <button v-if="settings.features.transfer" class="sheet-row" @click="bookMenuAction(book => sendBookToDevices(book.id))">
           <span class="sheet-ico"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 3 10 14M21 3l-7 18-4-7-7-4z"/></svg></span>
@@ -1704,6 +1729,17 @@ async function batchClearTags() {
         </div>
       </div>
     </div>
+
+    <AppModal v-if="renameTarget" :title="t('book.renameTitle')" :description="t('book.renameHint')" @close="renameTarget = null">
+      <div class="tag-dialog">
+        <input v-model="renameDraft" v-autofocus class="input full" :placeholder="t('book.renamePlaceholder')" :aria-label="t('book.rename')" @keyup.enter="confirmRename" />
+        <div class="form-actions">
+          <span class="spacer" />
+          <button class="btn btn-sm" @click="renameTarget = null">{{ t('common.cancel') }}</button>
+          <button class="btn btn-sm btn-primary" :disabled="!renameDraft.trim()" @click="confirmRename">{{ t('common.save') }}</button>
+        </div>
+      </div>
+    </AppModal>
 
     <div v-if="dragging || nativeDragging" class="drop-hint" aria-hidden="true">
       <div class="drop-hint-inner">

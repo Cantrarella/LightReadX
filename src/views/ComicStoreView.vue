@@ -11,7 +11,7 @@ import { askConfirm, deleteConfirmOptions } from '../services/confirm'
 import { openExternalLink } from '../services/transfer'
 import {
   addSubscription, installStoreEntry, listSubscriptions, loadCachedStore, loadStore,
-  removeSubscription, setSubscriptionEnabled, storeState,
+  removeSubscription, scanStoreVersions, setSubscriptionEnabled, storeState,
   type StoreEntry, type StoreSubscription,
 } from '../services/comicPlugin/store'
 import AppModal from '../components/AppModal.vue'
@@ -26,18 +26,22 @@ const loadingText = ref('')
 const errors = ref<string[]>([])
 const fromCache = ref(false)
 const busyUuid = ref('')
+const scanningVersions = ref(false)
+const updatingAll = ref(false)
 const showSubs = ref(false)
 const subName = ref('')
 const subUrl = ref('')
 const adding = ref(false)
 const brokenIcons = ref<Record<string, boolean>>({})
 
+const updatableEntries = computed(() => entries.value.filter(e => storeState(e) === 'update'))
+
 onMounted(() => {
   subs.value = listSubscriptions()
-  // 先把上次索引渲染出来, 桌面 WebView 原生请求即使挂住也不会一直停在「正在拉取…」
+  // 先把上次索引渲染出来秒开列表，再后台强制同步官方索引 (仅 1 次请求，安全不触发限流)
   const cached = loadCachedStore()
   if (cached.length) { entries.value = cached; fromCache.value = true }
-  void refresh(false)
+  void refresh(true)
 })
 
 async function refresh(force: boolean) {
@@ -74,6 +78,53 @@ const filtered = computed(() => {
       .some(v => v && v.toLowerCase().includes(kw))
   })
 })
+
+async function scanAllVersions() {
+  if (scanningVersions.value || loading.value || !entries.value.length) return
+  scanningVersions.value = true
+  loadingText.value = t('comics.storeScanningVersions', { done: 0, total: entries.value.length })
+  try {
+    const res = await scanStoreVersions(entries.value, {
+      concurrency: 4,
+      onProgress: (done, total) => {
+        loadingText.value = t('comics.storeScanningVersions', { done, total })
+      },
+    })
+    entries.value = res.entries
+    toast(
+      res.updatedCount
+        ? t('comics.storeScanDoneUpdated', { count: res.updatedCount })
+        : t('comics.storeScanDoneSame'),
+      'info',
+    )
+  } catch (e: any) {
+    toast(e?.message ?? t('common.unknownError'), 'error', 6000)
+  } finally {
+    scanningVersions.value = false
+    loadingText.value = ''
+  }
+}
+
+async function updateAll() {
+  if (updatingAll.value || busyUuid.value || !updatableEntries.value.length) return
+  updatingAll.value = true
+  let okCount = 0
+  let failCount = 0
+  for (const entry of [...updatableEntries.value]) {
+    busyUuid.value = entry.uuid
+    try {
+      await installStoreEntry(entry)
+      okCount++
+    } catch {
+      failCount++
+    }
+  }
+  busyUuid.value = ''
+  updatingAll.value = false
+  entries.value = [...entries.value]
+  if (failCount) toast(t('comics.updateAllPartial', { ok: okCount, fail: failCount }), 'info', 6000)
+  else toast(t('comics.updateAllDone', { count: okCount }), 'success')
+}
 
 async function install(entry: StoreEntry) {
   if (busyUuid.value) return
@@ -149,7 +200,13 @@ function openHome(entry: StoreEntry) {
         <svg class="search-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="m16.5 16.5 4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
         <input v-model="keyword" class="search" type="search" :placeholder="t('comics.storeSearchPlaceholder')" :aria-label="t('comics.storeSearchPlaceholder')" />
       </div>
-      <button class="btn" :disabled="loading" @click="refresh(true)">
+      <button v-if="updatableEntries.length" class="btn btn-primary" :disabled="updatingAll || !!busyUuid" @click="updateAll">
+        {{ updatingAll ? t('comics.updating') : t('comics.updateAll', { count: updatableEntries.length }) }}
+      </button>
+      <button class="btn" :disabled="scanningVersions || loading || !entries.length" @click="scanAllVersions">
+        {{ scanningVersions ? t('comics.checkingUpdates') : t('comics.storeScanVersions') }}
+      </button>
+      <button class="btn" :disabled="loading || scanningVersions" @click="refresh(true)">
         <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg>
         {{ t('comics.storeRefresh') }}
       </button>
@@ -157,7 +214,7 @@ function openHome(entry: StoreEntry) {
     </header>
 
     <p class="store-hint">{{ t('comics.storeHint') }}</p>
-    <p v-if="loading" class="hint loading-hint">{{ loadingText }}</p>
+    <p v-if="loading || scanningVersions" class="hint loading-hint">{{ loadingText }}</p>
     <p v-if="errors.length" class="error-text">
       {{ t('comics.storeLoadFailed') }}：{{ errors.join('；') }}
       <button class="btn btn-ghost" :disabled="loading" @click="refresh(true)">{{ t('comics.storeRetry') }}</button>

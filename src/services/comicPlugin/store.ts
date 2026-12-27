@@ -390,8 +390,9 @@ export function bundleCandidates(entry: StoreEntry): string[] {
   const name = entry.npmName
   if (name) {
     const file = `${name}.bundle.cjs`
-    if (entry.version) push(`https://cdn.jsdelivr.net/npm/${name}@${entry.version}/dist/${file}`)
+    // 优先尝试 npm latest，避免 Breeze 官方静态索引版本滞后导致安装到旧版
     push(`https://cdn.jsdelivr.net/npm/${name}/dist/${file}`)
+    if (entry.version) push(`https://cdn.jsdelivr.net/npm/${name}@${entry.version}/dist/${file}`)
   }
   if (entry.repo && /^[\w.-]+\/[\w.-]+$/.test(entry.repo)) {
     const base = `https://cdn.jsdelivr.net/gh/${entry.repo}@main/dist`
@@ -511,6 +512,79 @@ export async function releaseBundleCandidates(repo: string): Promise<string[]> {
   } catch {
     return []
   }
+}
+
+/**
+ * 探测单个插件源的真实最新版本 (绕开 GitHub REST API 未认证 60次/小时限流):
+ * 1. 优先查 npm registry /latest
+ * 2. 若 updateUrl 是自定义 JSON (非 api.github.com), 解析 version 字段
+ * 3. 若有 repo, 通过 releases/latest HTML 页面提取 tag 版本
+ */
+export async function probeLatestVersion(entry: StoreEntry): Promise<string> {
+  if (entry.npmName) {
+    try {
+      const text = await readRemoteText(
+        `https://registry.npmjs.org/${encodeURIComponent(entry.npmName)}/latest`,
+        'application/json',
+        8_000,
+      )
+      const data = JSON.parse(text) as { version?: unknown }
+      const v = str(data.version)
+      if (v) return v
+    } catch { /* 回退下一级 */ }
+  }
+  if (entry.updateUrl && !/api\.github\.com/i.test(entry.updateUrl) && /\.json(\?|$)/i.test(entry.updateUrl)) {
+    try {
+      const text = await readRemoteText(entry.updateUrl, 'application/json', 8_000)
+      const data = JSON.parse(text) as { version?: unknown; tag_name?: unknown }
+      const v = str(data.version) || str(data.tag_name)
+      if (v) return v.replace(/^v/i, '')
+    } catch { /* 回退下一级 */ }
+  }
+  if (entry.repo && /^[\w.-]+\/[\w.-]+$/.test(entry.repo)) {
+    try {
+      const html = await readRemoteText(
+        `https://github.com/${entry.repo}/releases/latest`,
+        'text/html, */*',
+        8_000,
+      )
+      const tagHit = /\/releases\/tag\/([^"'\s>]+)/.exec(html)
+      if (tagHit) return decodeURIComponent(tagHit[1]).replace(/^v/i, '')
+    } catch { /* 忽略 */ }
+  }
+  return ''
+}
+
+/** 受控并发扫描一组插件条目的最新远程版本, 返回更新后的新数组与变更数量 */
+export async function scanStoreVersions(
+  entries: StoreEntry[],
+  opts?: { concurrency?: number; onProgress?: (done: number, total: number) => void },
+): Promise<{ entries: StoreEntry[]; updatedCount: number }> {
+  const concurrency = Math.max(1, opts?.concurrency ?? 4)
+  const out = entries.map(e => ({ ...e }))
+  let cursor = 0
+  let done = 0
+  let updatedCount = 0
+  const total = out.length
+
+  const worker = async () => {
+    while (cursor < total) {
+      const idx = cursor++
+      const entry = out[idx]
+      try {
+        const latest = await probeLatestVersion(entry)
+        if (latest && (!entry.version || compareVersion(latest, entry.version) > 0)) {
+          out[idx] = { ...entry, version: latest }
+          updatedCount++
+        }
+      } catch { /* 单个源失败不中断全局 */ }
+      done++
+      opts?.onProgress?.(done, total)
+    }
+  }
+
+  await Promise.all(Array.from({ length: Math.min(concurrency, total) }, worker))
+  return { entries: out, updatedCount }
 }
 
 /** 依次尝试候选地址, 拿到源码后复用统一安装流程 (getInfo 校验 + uuid 去重) */

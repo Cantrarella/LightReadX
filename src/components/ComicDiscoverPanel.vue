@@ -6,7 +6,7 @@
  * 独立发现页已取消, 本组件嵌在 ComicSourceView 里, 点漫画或搜索词通过 emit
  * 交给父页面切到详情 / 搜索视图, 保证整个漫画源只有一个入口。
  */
-import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { t } from '../i18n'
 import { toast } from '../services/toast'
@@ -22,10 +22,11 @@ import {
   type DiscoverPage, type FilterField, type PluginAction,
 } from '../services/comicPlugin/discover'
 
-const props = defineProps<{ uuid: string; initialTab?: string }>()
+const props = defineProps<{ uuid: string; initialTab?: string; quickDownloadingIds?: string[] }>()
 const emit = defineEmits<{
   (e: 'openComic', payload: { comicId: string; title?: string }): void
   (e: 'openSearch', payload: { keyword: string }): void
+  (e: 'quickDownload', payload: { comicId: string; title?: string; cover?: string }): void
 }>()
 const router = useRouter()
 const plugin = computed(() => getPlugin(props.uuid))
@@ -37,13 +38,18 @@ type Overlay =
 const home = ref<DiscoverHome | null>(null)
 const panelRoot = ref<HTMLElement | null>(null)
 let homeScrollTop = 0
+let sceneScrollTop = 0
 const activeTab = ref('')
 const overlay = ref<Overlay | null>(null)
 const functionPage = ref<DiscoverPage | null>(null)
 const sceneItems = ref<DiscoverItem[]>([])
 const scenePage = ref(1)
 const sceneMax = ref(false)
+const loadMoreFailed = ref(false)
 const sceneExtern = ref<Record<string, unknown> | undefined>()
+const sceneSentinel = ref<HTMLElement | null>(null)
+let sceneObserver: IntersectionObserver | null = null
+const cardMenu = ref<{ x: number; y: number; item: DiscoverItem; comicId: string } | null>(null)
 const filters = ref<FilterField[]>([])
 const filterSelection = reactive<Record<string, number>>({})
 const childSelection = reactive<Record<string, number>>({})
@@ -91,6 +97,7 @@ function syncSession() {
     discoverHome: home.value,
     discoverTab: activeTab.value,
     discoverHomeScrollTop: homeScrollTop,
+    discoverSceneScrollTop: sceneScrollTop,
     discoverOverlay: overlay.value?.kind === 'scene'
       ? {
           kind: 'scene',
@@ -141,11 +148,14 @@ async function loadHome() {
 function initPanel() {
   clearSelectionMaps()
   homeScrollTop = 0
+  sceneScrollTop = 0
+  loadMoreFailed.value = false
   restoredViewKey = null
   const session = getSourceSession(props.uuid)
   if (session?.discoverHome) {
     home.value = session.discoverHome
     homeScrollTop = session.discoverHomeScrollTop ?? 0
+    sceneScrollTop = session.discoverSceneScrollTop ?? 0
     activeTab.value = session.discoverTab ?? session.discoverHome.tabs[0]?.id ?? ''
     if (session.discoverOverlay?.kind === 'scene') {
       const ov = session.discoverOverlay
@@ -171,7 +181,34 @@ function initPanel() {
   void loadHome()
 }
 
-onMounted(() => { initPanel() })
+function setupSceneObserver() {
+  sceneObserver?.disconnect()
+  sceneObserver = null
+  if (!sceneSentinel.value || !currentScene.value || sceneMax.value) return
+  const root = (panelRoot.value?.closest('.main') as HTMLElement | null) ?? null
+  sceneObserver = new IntersectionObserver(entries => {
+    if (entries.some(e => e.isIntersecting) && !loading.value && !sceneMax.value && !loadMoreFailed.value) {
+      void loadMore()
+    }
+  }, { root, rootMargin: '300px 0px' })
+  sceneObserver.observe(sceneSentinel.value)
+}
+
+function closeCardMenu() {
+  cardMenu.value = null
+}
+
+onMounted(() => {
+  initPanel()
+  window.addEventListener('click', closeCardMenu)
+  window.addEventListener('scroll', closeCardMenu, true)
+})
+onBeforeUnmount(() => {
+  sceneObserver?.disconnect()
+  sceneObserver = null
+  window.removeEventListener('click', closeCardMenu)
+  window.removeEventListener('scroll', closeCardMenu, true)
+})
 watch(() => props.uuid, () => {
   requestSeq++
   cancelCoverPending()
@@ -187,6 +224,9 @@ const currentTab = computed(() => home.value?.tabs.find(tab => tab.id === active
 const currentScene = computed<ComicListScene | null>(() => {
   if (overlay.value?.kind === 'scene') return overlay.value.scene
   return currentTab.value?.kind === 'scene' ? currentTab.value.scene ?? null : null
+})
+watch([sceneSentinel, currentScene, sceneMax], () => {
+  void nextTick(setupSceneObserver)
 })
 const currentBlocks = computed<DiscoverBlock[]>(() => {
   if (overlay.value?.kind === 'function') return functionPage.value?.blocks ?? []
@@ -305,9 +345,20 @@ async function fetchScenePage(page: number, seq = requestSeq) {
     core, extern: { ...extern, ...(page > 1 ? sceneExtern.value ?? {} : {}) },
   })
   if (seq !== requestSeq) return
-  sceneItems.value = page === 1 ? result.items : [...sceneItems.value, ...result.items]
+  if (page === 1) {
+    sceneItems.value = result.items
+  } else {
+    const seen = new Set(sceneItems.value.map(coverKey))
+    const merged = [...sceneItems.value]
+    for (const item of result.items) {
+      const k = coverKey(item)
+      if (!seen.has(k)) { seen.add(k); merged.push(item) }
+    }
+    sceneItems.value = merged
+  }
   scenePage.value = page
   sceneMax.value = result.hasReachedMax || result.items.length === 0
+  loadMoreFailed.value = false
   sceneExtern.value = result.extern
 }
 
@@ -315,6 +366,7 @@ async function loadMore() {
   if (sceneMax.value || loading.value) return
   const seq = ++requestSeq
   loading.value = true
+  loadMoreFailed.value = false
   try {
     await fetchScenePage(scenePage.value + 1, seq)
     if (seq === requestSeq) {
@@ -322,7 +374,10 @@ async function loadMore() {
       void loadCovers(visibleCovers())
     }
   } catch (e) {
-    if (seq === requestSeq) handleError(e)
+    if (seq === requestSeq) {
+      loadMoreFailed.value = true
+      handleError(e)
+    }
   } finally {
     if (seq === requestSeq) loading.value = false
   }
@@ -361,10 +416,20 @@ function saveHomeScroll() {
   if (el) homeScrollTop = el.scrollTop
 }
 
+function saveCurrentScroll() {
+  const el = getScrollContainer()
+  if (!el) return
+  if (overlay.value) sceneScrollTop = el.scrollTop
+  else homeScrollTop = el.scrollTop
+  syncSession()
+}
+
 function closeOverlay() {
   overlay.value = null
   functionPage.value = null
   sceneItems.value = []
+  loadMoreFailed.value = false
+  syncSession()
   const top = homeScrollTop
   const apply = () => {
     const el = getScrollContainer()
@@ -375,6 +440,36 @@ function closeOverlay() {
     requestAnimationFrame(apply)
   })
 }
+
+function quickDownloadItem(item: DiscoverItem) {
+  const id = comicIdOf(item)
+  if (!id) return
+  closeCardMenu()
+  emit('quickDownload', { comicId: id, title: item.title, cover: item.cover })
+}
+
+function isQuickDownloading(item: DiscoverItem): boolean {
+  const id = comicIdOf(item)
+  return !!id && !!props.quickDownloadingIds?.includes(id)
+}
+
+function openCardMenu(ev: MouseEvent, item: DiscoverItem) {
+  const id = comicIdOf(item)
+  if (!id) return
+  cardMenu.value = {
+    x: Math.min(ev.clientX, window.innerWidth - 180),
+    y: Math.min(ev.clientY, window.innerHeight - 100),
+    item,
+    comicId: id,
+  }
+}
+
+defineExpose({
+  hasOverlay: () => !!overlay.value,
+  overlayTitle: () => overlay.value?.title ?? '',
+  closeOverlay,
+  saveScroll: saveCurrentScroll,
+})
 
 function openComic(item: DiscoverItem) {
   const id = comicIdOf(item)
@@ -463,10 +558,6 @@ function onSectionMore(block: DiscoverBlock, sectionIndex: number) {
         <span v-if="overlay" class="overlay-title">{{ heading }}</span>
         <div class="spacer" />
         <div class="panel-tools">
-          <button v-if="overlay" class="btn btn-ghost back-btn" @click="closeOverlay">
-            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m15 18-6-6 6-6"/></svg>
-            {{ t('common.back') }}
-          </button>
           <button v-if="currentScene && filters.length" class="btn" @click="showFilter = true">{{ t('comics.discoverFilter') }}</button>
           <button class="btn" :disabled="loading" @click="overlay ? reloadView() : loadHome()">
             <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg>
@@ -516,23 +607,69 @@ function onSectionMore(block: DiscoverBlock, sectionIndex: number) {
                 <button v-if="section.action" class="btn btn-ghost" @click="onSectionMore(block, si)">{{ t('comics.discoverSeeAll') }}</button>
               </div>
               <div class="card-row">
-                <button v-for="item in section.items" :key="coverKey(item)" type="button" class="comic-card" :data-cover-id="coverKey(item)" @click="onItemClick(item)">
-                  <div class="card-cover">
-                    <img v-if="covers[coverKey(item)]" :src="covers[coverKey(item)]" alt="" loading="lazy" />
-                    <div v-else class="cover-placeholder" aria-hidden="true">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
+                <div v-for="item in section.items" :key="coverKey(item)" class="comic-card-wrap" @contextmenu.prevent.stop="openCardMenu($event, item)">
+                  <button type="button" class="comic-card" :data-cover-id="coverKey(item)" @click="onItemClick(item)">
+                    <div class="card-cover">
+                      <img v-if="covers[coverKey(item)]" :src="covers[coverKey(item)]" alt="" loading="lazy" />
+                      <div v-else class="cover-placeholder" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
+                      </div>
                     </div>
-                  </div>
-                  <span class="card-title">{{ item.title }}</span>
-                  <span v-if="item.subtitle" class="card-subtitle">{{ item.subtitle }}</span>
-                </button>
+                    <span class="card-title">{{ item.title }}</span>
+                    <span v-if="item.subtitle" class="card-subtitle">{{ item.subtitle }}</span>
+                  </button>
+                  <button
+                    v-if="comicIdOf(item)"
+                    type="button"
+                    class="quick-dl-btn"
+                    :class="{ busy: isQuickDownloading(item) }"
+                    :disabled="isQuickDownloading(item)"
+                    :title="t('comics.quickDownload')"
+                    @click.stop="quickDownloadItem(item)"
+                  >
+                    <svg v-if="!isQuickDownloading(item)" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg>
+                    <span v-else class="dl-spin" aria-hidden="true" />
+                  </button>
+                </div>
               </div>
             </div>
           </template>
 
           <!-- comic-grid 及未知区块按网格兜底 -->
           <div v-else class="card-grid">
-            <button v-for="item in block.items" :key="coverKey(item)" type="button" class="comic-card" :data-cover-id="coverKey(item)" @click="onItemClick(item)">
+            <div v-for="item in block.items" :key="coverKey(item)" class="comic-card-wrap" @contextmenu.prevent.stop="openCardMenu($event, item)">
+              <button type="button" class="comic-card" :data-cover-id="coverKey(item)" @click="onItemClick(item)">
+                <div class="card-cover">
+                  <img v-if="covers[coverKey(item)]" :src="covers[coverKey(item)]" alt="" loading="lazy" />
+                  <div v-else class="cover-placeholder" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
+                  </div>
+                </div>
+                <span class="card-title">{{ item.title }}</span>
+                <span v-if="item.subtitle" class="card-subtitle">{{ item.subtitle }}</span>
+              </button>
+              <button
+                v-if="comicIdOf(item)"
+                type="button"
+                class="quick-dl-btn"
+                :class="{ busy: isQuickDownloading(item) }"
+                :disabled="isQuickDownloading(item)"
+                :title="t('comics.quickDownload')"
+                @click.stop="quickDownloadItem(item)"
+              >
+                <svg v-if="!isQuickDownloading(item)" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg>
+                <span v-else class="dl-spin" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        </section>
+      </template>
+
+      <!-- scene 分页列表 -->
+      <template v-if="currentScene">
+        <div v-if="sceneItems.length" class="card-grid">
+          <div v-for="item in sceneItems" :key="coverKey(item)" class="comic-card-wrap" @contextmenu.prevent.stop="openCardMenu($event, item)">
+            <button type="button" class="comic-card" :data-cover-id="coverKey(item)" @click="onItemClick(item)">
               <div class="card-cover">
                 <img v-if="covers[coverKey(item)]" :src="covers[coverKey(item)]" alt="" loading="lazy" />
                 <div v-else class="cover-placeholder" aria-hidden="true">
@@ -542,27 +679,25 @@ function onSectionMore(block: DiscoverBlock, sectionIndex: number) {
               <span class="card-title">{{ item.title }}</span>
               <span v-if="item.subtitle" class="card-subtitle">{{ item.subtitle }}</span>
             </button>
+            <button
+              v-if="comicIdOf(item)"
+              type="button"
+              class="quick-dl-btn"
+              :class="{ busy: isQuickDownloading(item) }"
+              :disabled="isQuickDownloading(item)"
+              :title="t('comics.quickDownload')"
+              @click.stop="quickDownloadItem(item)"
+            >
+              <svg v-if="!isQuickDownloading(item)" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg>
+              <span v-else class="dl-spin" aria-hidden="true" />
+            </button>
           </div>
-        </section>
-      </template>
-
-      <!-- scene 分页列表 -->
-      <template v-if="currentScene">
-        <div v-if="sceneItems.length" class="card-grid">
-          <button v-for="item in sceneItems" :key="coverKey(item)" type="button" class="comic-card" :data-cover-id="coverKey(item)" @click="onItemClick(item)">
-            <div class="card-cover">
-              <img v-if="covers[coverKey(item)]" :src="covers[coverKey(item)]" alt="" loading="lazy" />
-              <div v-else class="cover-placeholder" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
-              </div>
-            </div>
-            <span class="card-title">{{ item.title }}</span>
-            <span v-if="item.subtitle" class="card-subtitle">{{ item.subtitle }}</span>
-          </button>
         </div>
         <div v-else-if="!loading && !error" class="empty-inline"><p class="hint">{{ t('comics.noSearchResult') }}</p></div>
-        <div v-if="sceneItems.length && !sceneMax" class="load-more">
-          <button class="btn" :disabled="loading" @click="loadMore">{{ t('comics.discoverLoadMore') }}</button>
+        <div v-if="sceneItems.length && !sceneMax" ref="sceneSentinel" class="load-more">
+          <button class="btn" :disabled="loading" @click="loadMore">
+            {{ loading ? t('comics.discoverLoading') : loadMoreFailed ? t('comics.readerRetry') : t('comics.discoverLoadMore') }}
+          </button>
         </div>
         <p v-else-if="sceneItems.length && sceneMax" class="hint no-more">{{ t('comics.discoverNoMore') }}</p>
       </template>
@@ -578,6 +713,24 @@ function onSectionMore(block: DiscoverBlock, sectionIndex: number) {
         </div>
       </div>
     </template>
+
+    <Teleport to="body">
+      <div
+        v-if="cardMenu"
+        class="card-context-menu"
+        :style="{ left: `${cardMenu.x}px`, top: `${cardMenu.y}px` }"
+        @click.stop
+      >
+        <button type="button" class="card-context-item" @click="quickDownloadItem(cardMenu.item)">
+          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg>
+          {{ t('comics.quickDownloadAll') }}
+        </button>
+        <button type="button" class="card-context-item" @click="closeCardMenu(); onItemClick(cardMenu.item)">
+          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 10v6M12 7h.01"/></svg>
+          {{ t('comics.openDetail') }}
+        </button>
+      </div>
+    </Teleport>
 
     <AppModal v-if="showFilter" :title="t('comics.discoverFilter')" @close="showFilter = false">
       <div class="filter-dialog">
@@ -654,8 +807,41 @@ function onSectionMore(block: DiscoverBlock, sectionIndex: number) {
 .card-row { display: flex; gap: 14px; overflow-x: auto; padding-bottom: 6px; scrollbar-width: none; scroll-snap-type: x proximity; }
 /* 横滑行不画滚动条 (Windows 上又粗又抢眼), 卡片吸附一下手感更稳 */
 .card-row::-webkit-scrollbar { display: none; }
-.card-row .comic-card { flex: 0 0 130px; scroll-snap-align: start; }
-.comic-card { display: block; text-align: left; border: 0; background: none; color: inherit; cursor: pointer; padding: 0; min-width: 0; }
+.card-row .comic-card-wrap { flex: 0 0 130px; scroll-snap-align: start; }
+.comic-card-wrap { position: relative; min-width: 0; }
+.comic-card { display: block; width: 100%; text-align: left; border: 0; background: none; color: inherit; cursor: pointer; padding: 0; min-width: 0; }
+.quick-dl-btn {
+  position: absolute; top: 6px; right: 6px;
+  width: 28px; height: 28px; border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(15, 23, 42, 0.72); color: #fff;
+  display: grid; place-items: center; cursor: pointer;
+  opacity: 0; transition: opacity 0.16s ease, transform 0.16s ease;
+  backdrop-filter: blur(4px);
+}
+.comic-card-wrap:hover .quick-dl-btn,
+.quick-dl-btn:focus-visible,
+.quick-dl-btn.busy { opacity: 1; }
+.quick-dl-btn:hover:not(:disabled) { transform: scale(1.06); background: rgba(15, 23, 42, 0.9); }
+.quick-dl-btn:disabled { cursor: wait; }
+.dl-spin {
+  width: 12px; height: 12px; border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.35); border-top-color: #fff;
+  animation: lr-spin 0.7s linear infinite;
+}
+@keyframes lr-spin { to { transform: rotate(360deg); } }
+.card-context-menu {
+  position: fixed; z-index: 999; min-width: 156px;
+  background: var(--surface-1); border: 1px solid var(--line);
+  border-radius: var(--radius-lg); padding: 5px; box-shadow: var(--shadow-lg);
+}
+.card-context-item {
+  width: 100%; display: flex; align-items: center; gap: 8px;
+  border: 0; background: none; color: var(--text);
+  font-size: var(--fs-sm); padding: 8px 10px; border-radius: var(--radius-sm);
+  cursor: pointer; text-align: left;
+}
+.card-context-item:hover { background: var(--surface-2); }
 .card-cover { aspect-ratio: 3 / 4; border-radius: 10px; overflow: hidden; background: var(--surface-2); border: 1px solid var(--line); }
 .card-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .card-title { display: block; font-size: 13px; margin-top: 7px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

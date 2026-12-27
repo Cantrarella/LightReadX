@@ -44,6 +44,8 @@ const emit = defineEmits<{
   menu: []
   /** 设为 / 取消私密 */
   togglePrivate: []
+  /** 修改展示书名 (不改磁盘原文件) */
+  rename: []
   /** compact: 长按封面 */
   longPress: []
 }>()
@@ -120,7 +122,7 @@ function openMenu() {
   // 靠近窗口下沿的书: 菜单会伸出可视区, 把页面滚到整个菜单可见
   void nextTick(() => actionsEl.value?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
 }
-type MenuEvent = 'remove' | 'togglePin' | 'addToBooklist' | 'export' | 'convert' | 'send' | 'togglePrivate'
+type MenuEvent = 'remove' | 'togglePin' | 'rename' | 'addToBooklist' | 'export' | 'convert' | 'send' | 'togglePrivate'
 function menuAction(event: MenuEvent) {
   closeMenu()
   ;(emit as unknown as (e: MenuEvent) => void)(event)
@@ -262,6 +264,14 @@ function onKeydown(e: KeyboardEvent) {
         :aria-label="book.pinnedAt ? t('library.unpin') : t('library.pin')"
         @click="menuAction('togglePin')"
       >{{ book.pinnedAt ? t('library.unpin') : t('library.pin') }}</button>
+      <button
+        type="button"
+        role="menuitem"
+        class="action rename"
+        :title="t('book.rename')"
+        :aria-label="t('book.rename')"
+        @click="menuAction('rename')"
+      >{{ t('book.rename') }}</button>
       <button
         v-if="sendable"
         type="button"

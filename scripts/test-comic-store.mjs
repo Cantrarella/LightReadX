@@ -82,8 +82,8 @@ assert.equal(store.compareVersion('2.0.0-beta', '2.0.0'), -1)
 
 // ---- 4. bundle 候选地址 ----
 const cand = store.bundleCandidates(parsed[0])
-assert.ok(cand[0] === 'https://cdn.jsdelivr.net/npm/breeze-plugin-webtoon@0.1.0/dist/breeze-plugin-webtoon.bundle.cjs')
-assert.ok(cand.includes('https://cdn.jsdelivr.net/npm/breeze-plugin-webtoon/dist/breeze-plugin-webtoon.bundle.cjs'))
+assert.ok(cand[0] === 'https://cdn.jsdelivr.net/npm/breeze-plugin-webtoon/dist/breeze-plugin-webtoon.bundle.cjs')
+assert.ok(cand.includes('https://cdn.jsdelivr.net/npm/breeze-plugin-webtoon@0.1.0/dist/breeze-plugin-webtoon.bundle.cjs'))
 
 // 没有 npmName 的条目只能靠仓库路径; 仓库里文件名是小写, 两种大小写都要出候选
 // (之前只猜 Breeze-plugin-mangadex.bundle.cjs → 全部 404, 商店里 8 个插件装不上)

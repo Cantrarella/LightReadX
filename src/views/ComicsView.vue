@@ -227,6 +227,26 @@ async function togglePin(book: BookMeta) {
   toast(pinnedAt ? t('library.pinned') : t('library.unpinned'), 'success')
 }
 
+const renameTarget = ref<BookMeta | null>(null)
+const renameDraft = ref('')
+
+function openRename(book: BookMeta) {
+  renameTarget.value = book
+  renameDraft.value = book.title
+}
+
+async function confirmRename() {
+  const book = renameTarget.value
+  const title = renameDraft.value.trim()
+  if (!book || !title) return
+  if (title === book.title) { renameTarget.value = null; return }
+  const storage = await (await import('../storage')).getStorage()
+  await storage.updateBook(book.id, { title })
+  book.title = title
+  renameTarget.value = null
+  toast(t('book.renamed'), 'success')
+}
+
 async function batchPin(pin: boolean) {
   const storage = await (await import('../storage')).getStorage()
   let stamp = Date.now()
@@ -430,8 +450,10 @@ function openStore() {
 // ---- 插件更新检测 ----
 const checkingUpdates = ref(false)
 const updatingUuid = ref('')
+const updatingAll = ref(false)
 /** 有更新的插件, 按 uuid / storeUuid 建索引 */
 const updates = ref<Map<string, StoreUpdate>>(new Map())
+const updatableCount = computed(() => plugins.value.filter(p => !!updateFor(p)).length)
 
 function updateFor(plugin: InstalledComicPlugin): StoreUpdate | undefined {
   return updates.value.get(plugin.uuid) ?? updates.value.get(plugin.storeUuid ?? '')
@@ -474,6 +496,32 @@ async function updatePlugin(plugin: InstalledComicPlugin) {
   } finally {
     updatingUuid.value = ''
   }
+}
+
+async function updateAllPlugins() {
+  if (updatingAll.value || updatingUuid.value) return
+  const targets = plugins.value.filter(p => !!updateFor(p))
+  if (!targets.length) return
+  updatingAll.value = true
+  let okCount = 0
+  let failCount = 0
+  for (const plugin of targets) {
+    const item = updateFor(plugin)
+    if (!item) continue
+    updatingUuid.value = plugin.uuid
+    try {
+      await installStoreEntry(item.entry)
+      updates.value = new Map([...updates.value].filter(([k]) => k !== plugin.uuid && k !== (plugin.storeUuid ?? '')))
+      okCount++
+    } catch {
+      failCount++
+    }
+  }
+  updatingUuid.value = ''
+  updatingAll.value = false
+  refreshPlugins()
+  if (failCount) toast(t('comics.updateAllPartial', { ok: okCount, fail: failCount }), 'info', 6000)
+  else toast(t('comics.updateAllDone', { count: okCount }), 'success')
 }
 </script>
 
@@ -585,6 +633,7 @@ async function updatePlugin(plugin: InstalledComicPlugin) {
           @long-press="onLongPress(book)"
           @toggle-select="toggleSelect(book.id)"
           @toggle-pin="togglePin(book)"
+          @rename="openRename(book)"
           @export="exportBook(book)"
           @send="sendBookToDevices(book.id)"
           @toggle-private="setPrivate([book.id], !book.noSync)"
@@ -620,6 +669,9 @@ async function updatePlugin(plugin: InstalledComicPlugin) {
       <div class="section-head">
         <span v-if="plugins.length" class="count">{{ t('comics.sourceCount', { count: plugins.length }) }}</span>
         <div class="spacer" />
+        <button v-if="updatableCount > 0" class="btn btn-update" :disabled="updatingAll || !!updatingUuid" @click="updateAllPlugins">
+          {{ updatingAll ? t('comics.updating') : t('comics.updateAll', { count: updatableCount }) }}
+        </button>
         <button class="btn" :disabled="checkingUpdates || !plugins.length" @click="checkForUpdates">
           <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6"/></svg>
           {{ checkingUpdates ? t('comics.checkingUpdates') : t('comics.checkUpdates') }}
@@ -698,6 +750,17 @@ async function updatePlugin(plugin: InstalledComicPlugin) {
           <span class="spacer" />
           <button class="btn btn-sm" @click="showTagModal = false">{{ t('common.cancel') }}</button>
           <button class="btn btn-sm btn-primary" :disabled="!tagDraft.trim()" @click="batchTag">{{ t('common.add') }}</button>
+        </div>
+      </div>
+    </AppModal>
+    <!-- 重命名弹窗 -->
+    <AppModal v-if="renameTarget" :title="t('book.renameTitle')" :description="t('book.renameHint')" @close="renameTarget = null">
+      <div class="tag-dialog">
+        <input v-model="renameDraft" v-autofocus class="input full" :placeholder="t('book.renamePlaceholder')" :aria-label="t('book.rename')" @keyup.enter="confirmRename" />
+        <div class="form-actions">
+          <span class="spacer" />
+          <button class="btn btn-sm" @click="renameTarget = null">{{ t('common.cancel') }}</button>
+          <button class="btn btn-sm btn-primary" :disabled="!renameDraft.trim()" @click="confirmRename">{{ t('common.save') }}</button>
         </div>
       </div>
     </AppModal>

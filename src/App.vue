@@ -36,6 +36,10 @@ settings.persistOnChange()
 useAppearance()
 const route = useRoute()
 const router = useRouter()
+/** 漫画源页同 uuid 内切换查询参数(如 comicId / tab)时复用组件实例，避免销毁重建丢失列表与滚动位置 */
+const routerViewKey = computed(() =>
+  route.path.startsWith('/comics/source/') ? route.path : route.fullPath,
+)
 
 /* 各页面共用 .main 这一个滚动容器: 换页时记下离开页的位置, 进入页回到它自己上次的位置 (没去过就是顶部),
    不再把设置页 / 阅读记录的滚动偏移带进藏书、书源。同一路径只改查询参数 (设置分区等) 不动 */
@@ -297,7 +301,7 @@ const settingsNav = { path: '/settings', labelKey: 'nav.settings', icon: 'M9 3h6
         </div>
       </aside>
       <main ref="mainEl" class="main">
-        <router-view :key="route.fullPath" />
+        <router-view :key="routerViewKey" />
       </main>
       <LibraryUploadStatus />
       <ToastHost />

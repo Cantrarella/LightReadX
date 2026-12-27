@@ -16,6 +16,7 @@ export interface ComicSourceSession {
   discoverTab?: string
   discoverOverlay?: DiscoverOverlaySnapshot | null
   discoverHomeScrollTop?: number
+  discoverSceneScrollTop?: number
 }
 
 const MAX_SESSIONS = 4

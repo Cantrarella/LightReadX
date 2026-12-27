@@ -4,9 +4,10 @@
  * → 在线阅读 / 章节下载入库。原「发现」页已并入这里的浏览面板。
  * UI 沿用藏书页与漫画页的卡片、按钮、工具栏语言, 不另起一套视觉。
  */
-import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { toast } from '../services/toast'
+import { askConfirm } from '../services/confirm'
 import { t } from '../i18n'
 import {
   chapterRequestId, coverUrl, getPlugin, search, detail,
@@ -32,6 +33,7 @@ const initialTab = computed(() => String(route.query.tab ?? ''))
 
 const view = ref<'browse' | 'search' | 'detail'>('browse')
 const sourceRoot = ref<HTMLElement | null>(null)
+const discoverPanel = ref<InstanceType<typeof ComicDiscoverPanel> | null>(null)
 const detailOrigin = ref<'browse' | 'search'>('browse')
 const viewScrollTop: Record<'browse' | 'search', number> = { browse: 0, search: 0 }
 const keyword = ref('')
@@ -41,6 +43,11 @@ const items = ref<ComicSearchItem[]>([])
 const paging = ref<ComicPaging | undefined>()
 const searching = ref(false)
 const searchError = ref('')
+const searchLoadMoreFailed = ref(false)
+const searchSentinel = ref<HTMLElement | null>(null)
+let searchObserver: IntersectionObserver | null = null
+const quickDownloadingIds = ref<string[]>([])
+const searchCardMenu = ref<{ x: number; y: number; item: ComicSearchItem } | null>(null)
 
 const comicId = ref('')
 const info = ref<ComicInfo | undefined>()
@@ -112,16 +119,28 @@ async function doSearch(reset = true) {
     items.value = []
     paging.value = undefined
     viewScrollTop.search = 0
+    searchLoadMoreFailed.value = false
     scrollToTop()
   }
   searching.value = true
   searchError.value = ''
+  searchLoadMoreFailed.value = false
   try {
     const result = await search(uuid.value, kw, page.value)
-    items.value = reset ? result.items : [...items.value, ...result.items]
+    if (reset) {
+      items.value = result.items
+    } else {
+      const seen = new Set(items.value.map(i => i.id))
+      const merged = [...items.value]
+      for (const item of result.items) {
+        if (!seen.has(item.id)) { seen.add(item.id); merged.push(item) }
+      }
+      items.value = merged
+    }
     paging.value = result.paging
     void loadCovers(result.items)
   } catch (e: unknown) {
+    if (!reset) searchLoadMoreFailed.value = true
     searchError.value = e instanceof Error ? e.message : String(e)
   } finally {
     searching.value = false
@@ -134,10 +153,36 @@ function loadMore() {
   void doSearch(false)
 }
 
+function setupSearchObserver() {
+  searchObserver?.disconnect()
+  searchObserver = null
+  if (!searchSentinel.value || view.value !== 'search' || !paging.value || page.value >= paging.value.pages) return
+  const root = (sourceRoot.value?.closest('.main') as HTMLElement | null) ?? null
+  searchObserver = new IntersectionObserver(entries => {
+    if (entries.some(e => e.isIntersecting) && !searching.value && !searchLoadMoreFailed.value) {
+      loadMore()
+    }
+  }, { root, rootMargin: '300px 0px' })
+  searchObserver.observe(searchSentinel.value)
+}
+
+watch([searchSentinel, view, paging, page], () => {
+  void nextTick(setupSearchObserver)
+})
+
 async function openDetail(item: ComicSearchItem) {
   if (view.value === 'browse' || view.value === 'search') {
     detailOrigin.value = view.value
     saveScroll(view.value)
+    if (view.value === 'browse') discoverPanel.value?.saveScroll()
+    saveSourceSession(uuid.value, {
+      detailOrigin: detailOrigin.value,
+      keyword: keyword.value,
+      page: page.value,
+      items: items.value,
+      paging: paging.value,
+      viewScrollTop: { ...viewScrollTop },
+    })
   }
   view.value = 'detail'
   scrollToTop()
@@ -237,6 +282,92 @@ function leaveSource() {
   void router.push('/comics')
 }
 
+const backButtonLabel = computed(() => {
+  if (view.value === 'detail') {
+    return detailOrigin.value === 'search' ? t('comics.backToSearch') : t('comics.backToBrowse')
+  }
+  if (view.value === 'search') return t('comics.backToBrowse')
+  if (discoverPanel.value?.hasOverlay()) return t('common.back')
+  return t('nav.comics')
+})
+
+/** 左上角统一逐级返回: 详情 → 搜索/列表 → 首页 → 退出漫画源 */
+function handleBack() {
+  if (view.value === 'detail' || view.value === 'search') {
+    goBack()
+    return
+  }
+  if (discoverPanel.value?.hasOverlay()) {
+    discoverPanel.value.closeOverlay()
+    return
+  }
+  leaveSource()
+}
+
+function closeSearchCardMenu() {
+  searchCardMenu.value = null
+}
+
+function openSearchCardMenu(ev: MouseEvent, item: ComicSearchItem) {
+  searchCardMenu.value = {
+    x: Math.min(ev.clientX, window.innerWidth - 180),
+    y: Math.min(ev.clientY, window.innerHeight - 100),
+    item,
+  }
+}
+
+/** 列表卡片单本快捷下载: 后台拉取详情并把未入库章节直接送入全局下载队列 */
+async function quickDownloadComic(payload: { comicId: string; title?: string; cover?: string }) {
+  const id = payload.comicId
+  if (!id || quickDownloadingIds.value.includes(id)) return
+  closeSearchCardMenu()
+  const targetUuid = uuid.value
+  quickDownloadingIds.value = [...quickDownloadingIds.value, id]
+  try {
+    const result = await detail(targetUuid, id)
+    const chapterList = [...result.chapters].sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+    const comicTitle = result.info?.title || payload.title || id
+    if (!chapterList.length) {
+      toast(t('comics.noChapters'), 'info')
+      return
+    }
+    const downloadable = chapterList.filter(c => {
+      const task = findTask(targetUuid, id, c)
+      if (task?.status !== 'done') return true
+      if (!task.bookId) return false
+      return !library.books.some(b => matchesDownloadedBook(task, b))
+    })
+    if (!downloadable.length) {
+      toast(t('comics.quickDownloadExists', { title: comicTitle }), 'info')
+      return
+    }
+    if (downloadable.length > 30) {
+      const ok = await askConfirm(
+        t('comics.quickDownloadManyConfirm', { title: comicTitle, count: downloadable.length }),
+        { confirmLabel: t('comics.downloadAll') },
+      )
+      if (!ok) return
+    }
+    const resolvedCover = coverUrl(result.info?.cover) || coverUrl(payload.cover)
+    let queued = 0
+    for (const chapter of downloadable) {
+      const { skipped } = await enqueue({
+        uuid: targetUuid,
+        comicId: id,
+        chapter,
+        comicTitle,
+        cover: resolvedCover,
+      })
+      if (!skipped) queued++
+    }
+    toast(t('comics.quickDownloadQueued', { title: comicTitle, count: queued }), 'success')
+  } catch (e: unknown) {
+    toast(e instanceof Error ? e.message : String(e), 'error', 5000)
+  } finally {
+    quickDownloadingIds.value = quickDownloadingIds.value.filter(x => x !== id)
+  }
+}
+
 function restoreFromSession() {
   const session = getSourceSession(uuid.value)
   if (!session) return
@@ -271,6 +402,14 @@ function initForRoute() {
 onMounted(() => {
   initDownloads()
   initForRoute()
+  window.addEventListener('click', closeSearchCardMenu)
+  window.addEventListener('scroll', closeSearchCardMenu, true)
+})
+onBeforeUnmount(() => {
+  searchObserver?.disconnect()
+  searchObserver = null
+  window.removeEventListener('click', closeSearchCardMenu)
+  window.removeEventListener('scroll', closeSearchCardMenu, true)
 })
 
 watch(uuid, () => {
@@ -453,9 +592,9 @@ function openReader(chapter: ComicChapter) {
 <template>
   <div ref="sourceRoot" class="comic-source">
     <header class="toolbar">
-      <button class="btn btn-ghost back-btn" @click="leaveSource">
+      <button class="btn btn-ghost back-btn" @click="handleBack">
         <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m15 18-6-6 6-6"/></svg>
-        {{ t('nav.comics') }}
+        {{ backButtonLabel }}
       </button>
       <div class="heading">
         <h1>{{ plugin?.name ?? t('comics.sources') }}</h1>
@@ -466,9 +605,6 @@ function openReader(chapter: ComicChapter) {
         <input ref="searchInput" v-model="keyword" class="search" type="search" :placeholder="t('comics.searchOnline')" @keyup.enter="doSearch()" />
       </div>
       <button v-if="view !== 'detail'" class="btn btn-primary" :disabled="searching || !keyword.trim()" @click="doSearch()">{{ t('comics.search') }}</button>
-      <button v-if="view !== 'browse'" class="btn" @click="goBack">
-        {{ view === 'detail' && detailOrigin === 'search' ? t('comics.backToSearch') : t('comics.backToBrowse') }}
-      </button>
       <button class="btn" @click="goSettings">{{ t('comics.pluginSettings') }}</button>
     </header>
 
@@ -477,8 +613,9 @@ function openReader(chapter: ComicChapter) {
     <!-- 浏览: 插件首页 tab / 云收藏 / 功能页 (原「发现」页并入, 只留一个入口) -->
     <div v-if="plugin" v-show="view === 'browse'" class="browse-panel">
       <ComicDiscoverPanel
-        :uuid="uuid" :initial-tab="initialTab"
-        @open-comic="onPanelComic" @open-search="onPanelSearch"
+        ref="discoverPanel"
+        :uuid="uuid" :initial-tab="initialTab" :quick-downloading-ids="quickDownloadingIds"
+        @open-comic="onPanelComic" @open-search="onPanelSearch" @quick-download="quickDownloadComic"
       />
     </div>
 
@@ -488,16 +625,29 @@ function openReader(chapter: ComicChapter) {
       <p v-if="searchError" class="error-text">{{ searchError }}</p>
       <p v-if="searching" class="hint loading-hint">{{ t('comics.searching') }}</p>
       <div v-if="items.length" class="result-grid">
-        <button v-for="item in items" :key="item.id" type="button" class="result-card" :data-cover-id="item.id" @click="openDetail(item)">
-          <div class="result-cover">
-            <img v-if="covers[item.id]" :src="covers[item.id]" alt="" loading="lazy" />
-            <div v-else class="cover-placeholder" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
+        <div v-for="item in items" :key="item.id" class="result-card-wrap" @contextmenu.prevent.stop="openSearchCardMenu($event, item)">
+          <button type="button" class="result-card" :data-cover-id="item.id" @click="openDetail(item)">
+            <div class="result-cover">
+              <img v-if="covers[item.id]" :src="covers[item.id]" alt="" loading="lazy" />
+              <div v-else class="cover-placeholder" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
+              </div>
             </div>
-          </div>
-          <div class="result-title">{{ item.title }}</div>
-          <div class="result-subtitle">{{ item.subtitle || item.updatedAt || '' }}</div>
-        </button>
+            <div class="result-title">{{ item.title }}</div>
+            <div class="result-subtitle">{{ item.subtitle || item.updatedAt || '' }}</div>
+          </button>
+          <button
+            type="button"
+            class="quick-dl-btn"
+            :class="{ busy: quickDownloadingIds.includes(item.id) }"
+            :disabled="quickDownloadingIds.includes(item.id)"
+            :title="t('comics.quickDownload')"
+            @click.stop="quickDownloadComic({ comicId: item.id, title: item.title, cover: coverUrl(item.cover) })"
+          >
+            <svg v-if="!quickDownloadingIds.includes(item.id)" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg>
+            <span v-else class="dl-spin" aria-hidden="true" />
+          </button>
+        </div>
       </div>
       <div v-else-if="!searching && !searchError" class="empty">
         <div class="empty-icon" aria-hidden="true">
@@ -506,8 +656,10 @@ function openReader(chapter: ComicChapter) {
         <p class="empty-title">{{ t('comics.noSearchResult') }}</p>
         <p class="hint">{{ t('comics.searchHint') }}</p>
       </div>
-      <div v-if="paging && page < paging.pages" class="load-more">
-        <button class="btn" :disabled="searching" @click="loadMore">{{ t('comics.loadMore') }}</button>
+      <div v-if="paging && page < paging.pages" ref="searchSentinel" class="load-more">
+        <button class="btn" :disabled="searching" @click="loadMore">
+          {{ searching ? t('comics.searching') : searchLoadMoreFailed ? t('comics.readerRetry') : t('comics.loadMore') }}
+        </button>
       </div>
     </div>
 
@@ -616,6 +768,27 @@ function openReader(chapter: ComicChapter) {
       </template>
     </template>
 
+    <Teleport to="body">
+      <div
+        v-if="searchCardMenu"
+        class="card-context-menu"
+        :style="{ left: `${searchCardMenu.x}px`, top: `${searchCardMenu.y}px` }"
+        @click.stop
+      >
+        <button
+          type="button"
+          class="card-context-item"
+          @click="quickDownloadComic({ comicId: searchCardMenu.item.id, title: searchCardMenu.item.title, cover: coverUrl(searchCardMenu.item.cover) })"
+        >
+          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg>
+          {{ t('comics.quickDownloadAll') }}
+        </button>
+        <button type="button" class="card-context-item" @click="openDetail(searchCardMenu.item); closeSearchCardMenu()">
+          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 10v6M12 7h.01"/></svg>
+          {{ t('comics.openDetail') }}
+        </button>
+      </div>
+    </Teleport>
   </div>
 </template>
 
@@ -662,10 +835,43 @@ function openReader(chapter: ComicChapter) {
 .error-text { color: var(--danger, #d9534f); font-size: 13px; padding: 10px 0; }
 
 .result-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 22px 16px; }
+.result-card-wrap { position: relative; min-width: 0; }
 .result-card {
-  display: flex; flex-direction: column; gap: 6px; text-align: left;
+  display: flex; width: 100%; flex-direction: column; gap: 6px; text-align: left;
   padding: 0; border: 0; background: none; color: inherit; cursor: pointer; min-width: 0;
 }
+.quick-dl-btn {
+  position: absolute; top: 6px; right: 6px;
+  width: 28px; height: 28px; border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(15, 23, 42, 0.72); color: #fff;
+  display: grid; place-items: center; cursor: pointer;
+  opacity: 0; transition: opacity 0.16s ease, transform 0.16s ease;
+  backdrop-filter: blur(4px);
+}
+.result-card-wrap:hover .quick-dl-btn,
+.quick-dl-btn:focus-visible,
+.quick-dl-btn.busy { opacity: 1; }
+.quick-dl-btn:hover:not(:disabled) { transform: scale(1.06); background: rgba(15, 23, 42, 0.9); }
+.quick-dl-btn:disabled { cursor: wait; }
+.dl-spin {
+  width: 12px; height: 12px; border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.35); border-top-color: #fff;
+  animation: lr-spin 0.7s linear infinite;
+}
+@keyframes lr-spin { to { transform: rotate(360deg); } }
+.card-context-menu {
+  position: fixed; z-index: 999; min-width: 156px;
+  background: var(--surface-1); border: 1px solid var(--line);
+  border-radius: var(--radius-lg); padding: 5px; box-shadow: var(--shadow-lg);
+}
+.card-context-item {
+  width: 100%; display: flex; align-items: center; gap: 8px;
+  border: 0; background: none; color: var(--text);
+  font-size: var(--fs-sm); padding: 8px 10px; border-radius: var(--radius-sm);
+  cursor: pointer; text-align: left;
+}
+.card-context-item:hover { background: var(--surface-2); }
 .result-cover, .detail-cover {
   aspect-ratio: 3 / 4; border-radius: 10px; overflow: hidden;
   background: var(--surface-2); border: 1px solid var(--line);
