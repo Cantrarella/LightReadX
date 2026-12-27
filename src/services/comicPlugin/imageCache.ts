@@ -60,6 +60,8 @@ function tx<T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore) => IDBReque
 export async function cacheGet(url: string): Promise<Uint8Array | null> {
   const record = await tx<CacheRecord>('readonly', store => store.get(url) as IDBRequest<CacheRecord>)
   if (!record?.bytes?.length) return null
+  // 异步刷新最后访问时间, 让 prune() 真正按 LRU 淘汰而非 FIFO
+  void tx('readwrite', store => store.put({ ...record, at: Date.now() }))
   return record.bytes
 }
 

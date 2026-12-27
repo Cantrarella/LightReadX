@@ -22,7 +22,13 @@ import {
   type DiscoverPage, type FilterField, type PluginAction,
 } from '../services/comicPlugin/discover'
 
-const props = defineProps<{ uuid: string; initialTab?: string; quickDownloadingIds?: string[] }>()
+const props = defineProps<{
+  uuid: string
+  initialTab?: string
+  quickDownloadingIds?: string[]
+  downloadedComicIds?: string[]
+  activeComicIds?: string[]
+}>()
 const emit = defineEmits<{
   (e: 'openComic', payload: { comicId: string; title?: string }): void
   (e: 'openSearch', payload: { keyword: string }): void
@@ -453,6 +459,16 @@ function isQuickDownloading(item: DiscoverItem): boolean {
   return !!id && !!props.quickDownloadingIds?.includes(id)
 }
 
+function isComicDownloaded(item: DiscoverItem): boolean {
+  const id = comicIdOf(item)
+  return !!id && !!props.downloadedComicIds?.includes(id)
+}
+
+function isComicActive(item: DiscoverItem): boolean {
+  const id = comicIdOf(item)
+  return !!id && !!props.activeComicIds?.includes(id)
+}
+
 function openCardMenu(ev: MouseEvent, item: DiscoverItem) {
   const id = comicIdOf(item)
   if (!id) return
@@ -614,6 +630,8 @@ function onSectionMore(block: DiscoverBlock, sectionIndex: number) {
                       <div v-else class="cover-placeholder" aria-hidden="true">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
                       </div>
+                      <span v-if="isComicActive(item)" class="comic-state-pill is-active">{{ t('comics.downloading') }}</span>
+                      <span v-else-if="isComicDownloaded(item)" class="comic-state-pill is-done">{{ t('comics.downloadedBadge') }}</span>
                     </div>
                     <span class="card-title">{{ item.title }}</span>
                     <span v-if="item.subtitle" class="card-subtitle">{{ item.subtitle }}</span>
@@ -644,6 +662,8 @@ function onSectionMore(block: DiscoverBlock, sectionIndex: number) {
                   <div v-else class="cover-placeholder" aria-hidden="true">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
                   </div>
+                  <span v-if="isComicActive(item)" class="comic-state-pill is-active">{{ t('comics.downloading') }}</span>
+                  <span v-else-if="isComicDownloaded(item)" class="comic-state-pill is-done">{{ t('comics.downloadedBadge') }}</span>
                 </div>
                 <span class="card-title">{{ item.title }}</span>
                 <span v-if="item.subtitle" class="card-subtitle">{{ item.subtitle }}</span>
@@ -675,6 +695,8 @@ function onSectionMore(block: DiscoverBlock, sectionIndex: number) {
                 <div v-else class="cover-placeholder" aria-hidden="true">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
                 </div>
+                <span v-if="isComicActive(item)" class="comic-state-pill is-active">{{ t('comics.downloading') }}</span>
+                <span v-else-if="isComicDownloaded(item)" class="comic-state-pill is-done">{{ t('comics.downloadedBadge') }}</span>
               </div>
               <span class="card-title">{{ item.title }}</span>
               <span v-if="item.subtitle" class="card-subtitle">{{ item.subtitle }}</span>
@@ -842,7 +864,15 @@ function onSectionMore(block: DiscoverBlock, sectionIndex: number) {
   cursor: pointer; text-align: left;
 }
 .card-context-item:hover { background: var(--surface-2); }
-.card-cover { aspect-ratio: 3 / 4; border-radius: 10px; overflow: hidden; background: var(--surface-2); border: 1px solid var(--line); }
+.card-cover { position: relative; aspect-ratio: 3 / 4; border-radius: 10px; overflow: hidden; background: var(--surface-2); border: 1px solid var(--line); }
+.comic-state-pill {
+  position: absolute; top: 6px; left: 6px;
+  padding: 2px 7px; border-radius: var(--radius-pill);
+  font-size: var(--fs-caption); font-weight: var(--fw-semibold); line-height: 1.2;
+  color: var(--on-brand); backdrop-filter: blur(4px);
+}
+.comic-state-pill.is-done { background: color-mix(in srgb, var(--success) 88%, transparent); }
+.comic-state-pill.is-active { background: color-mix(in srgb, var(--brand) 90%, transparent); }
 .card-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .card-title { display: block; font-size: 13px; margin-top: 7px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card-subtitle { display: block; font-size: 11px; color: var(--text-3); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -45,22 +45,22 @@ const routerViewKey = computed(() =>
    不再把设置页 / 阅读记录的滚动偏移带进藏书、书源。同一路径只改查询参数 (设置分区等) 不动 */
 const mainEl = ref<HTMLElement | null>(null)
 const pageScroll = new Map<string, number>()
-/* 漫画这一块是深链 (源 → 详情 → 阅读), 直接切走侧栏再点回来会丢掉上下文。
-   这里记住最后一次停留的漫画地址, 侧栏「漫画」按它回去, 不用从头点一遍插件 */
-const LAST_COMICS_KEY = 'lightread.comics.lastPath'
-const lastComicsPath = ref('/comics')
+const LAST_COMIC_SOURCES_KEY = 'lightread.comicSources.lastPath'
+const lastComicSourcesPath = ref('/comic-sources')
 try {
-  const saved = localStorage.getItem(LAST_COMICS_KEY)
-  if (saved && saved.startsWith('/comics')) lastComicsPath.value = saved
+  const saved = localStorage.getItem(LAST_COMIC_SOURCES_KEY)
+  if (saved && (saved.startsWith('/comic-sources') || saved.startsWith('/comics/source') || saved.startsWith('/comics/store'))) {
+    lastComicSourcesPath.value = saved
+  }
 } catch { /* 隐私模式下拿不到就算了 */ }
 
 router.beforeEach((to, from) => {
   if (mainEl.value && to.path !== from.path) pageScroll.set(from.path, mainEl.value.scrollTop)
 })
 router.afterEach((to, from) => {
-  if (to.path.startsWith('/comics') && !to.path.startsWith('/comics/settings')) {
-    lastComicsPath.value = to.fullPath
-    try { localStorage.setItem(LAST_COMICS_KEY, to.fullPath) } catch { /* 忽略 */ }
+  if (to.path.startsWith('/comic-sources') || to.path.startsWith('/comics/source') || to.path.startsWith('/comics/store')) {
+    lastComicSourcesPath.value = to.fullPath
+    try { localStorage.setItem(LAST_COMIC_SOURCES_KEY, to.fullPath) } catch { /* 忽略 */ }
   }
   if (to.path === from.path) return
   const top = pageScroll.get(to.path) ?? 0
@@ -196,10 +196,10 @@ const allNavs = [
   { path: '/library', labelKey: 'nav.library', icon: 'M4 3v18M9 3v18M14 4l6 16M3 21h18' },
   { path: '/comics', labelKey: 'nav.comics', icon: 'M3 3h8v10H3zM13 3h8v6h-8zM3 15h8v6H3zM13 11h8v10h-8z' },
   { path: '/catalogs', labelKey: 'nav.catalogs', icon: 'M4 5h16v15H4zM8 2v6M16 2v6M4 10h16M8 14h8' },
-  { path: '/stats', labelKey: 'nav.stats', icon: 'M4 21V11M10 21V4M16 21V8M22 21H2' },
+  { path: '/comic-sources', labelKey: 'nav.comicSources', icon: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z' },
   { path: '/downloads', labelKey: 'nav.downloads', icon: 'M12 3v12m0 0 4-4m-4 4-4-4M4 17v3h16v-3' },
-  // 互传: 手机底部标签栏已有 5 个, 不再挤第 6 个 (手机入口在藏书页「导入」菜单与设置页), 见 docs/device-transfer.md
-  { path: '/transfer', labelKey: 'nav.transfer', desktopOnly: true, icon: 'M4 7h16m-5-4 5 4-5 4M20 17H4m5-4-5 4 5 4' },
+  { path: '/stats', labelKey: 'nav.stats', icon: 'M4 21V11M10 21V4M16 21V8M22 21H2' },
+  { path: '/transfer', labelKey: 'nav.transfer', icon: 'M4 7h16m-5-4 5 4-5 4M20 17H4m5-4-5 4 5 4' },
 ]
 // 互传关闭时隐藏入口 (连同未读角标)
 const navs = computed(() => allNavs.filter(n => n.path !== '/transfer' || settings.features.transfer))
@@ -231,9 +231,8 @@ const settingsNav = { path: '/settings', labelKey: 'nav.settings', icon: 'M9 3h6
           <router-link
             v-for="n in navs"
             :key="n.path"
-            :to="n.path === '/comics' ? lastComicsPath : n.path"
+            :to="n.path === '/comic-sources' ? lastComicSourcesPath : n.path"
             class="nav-item"
-            :class="{ 'nav-desktop-only': 'desktopOnly' in n && n.desktopOnly }"
             :title="t(n.labelKey)"
           >
             <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">

@@ -14,7 +14,7 @@ import {
 } from '../services/comicPlugin'
 import { clearSourceSession, getSourceSession, saveSourceSession } from '../services/comicPlugin/sourceSession'
 import { useComicCovers } from '../composables/useComicCovers'
-import { cancel as cancelTask, enqueue, findTask, initDownloads, matchesDownloadedBook, resume } from '../services/comicPlugin/downloadCenter'
+import { cancel as cancelTask, downloadState, enqueue, findTask, initDownloads, matchesDownloadedBook, resume } from '../services/comicPlugin/downloadCenter'
 import type { DetailChip, DetailMetaGroup } from '../services/comicPlugin/normalize'
 import ComicDiscoverPanel from '../components/ComicDiscoverPanel.vue'
 import { useLibrary } from '../stores/library'
@@ -48,6 +48,21 @@ const searchSentinel = ref<HTMLElement | null>(null)
 let searchObserver: IntersectionObserver | null = null
 const quickDownloadingIds = ref<string[]>([])
 const searchCardMenu = ref<{ x: number; y: number; item: ComicSearchItem } | null>(null)
+
+const downloadedComicIds = computed(() => {
+  const set = new Set<string>()
+  for (const task of downloadState.tasks) {
+    if (task.uuid === uuid.value && task.status === 'done') set.add(task.comicId)
+  }
+  return [...set]
+})
+const activeComicIds = computed(() => {
+  const set = new Set<string>()
+  for (const task of downloadState.tasks) {
+    if (task.uuid === uuid.value && (task.status === 'queued' || task.status === 'running')) set.add(task.comicId)
+  }
+  return [...set]
+})
 
 const comicId = ref('')
 const info = ref<ComicInfo | undefined>()
@@ -279,7 +294,7 @@ function goSettings() {
 
 function leaveSource() {
   clearSourceSession(uuid.value)
-  void router.push('/comics')
+  void router.push('/comic-sources')
 }
 
 const backButtonLabel = computed(() => {
@@ -604,8 +619,12 @@ function openReader(chapter: ComicChapter) {
         <svg class="search-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="m16.5 16.5 4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
         <input ref="searchInput" v-model="keyword" class="search" type="search" :placeholder="t('comics.searchOnline')" @keyup.enter="doSearch()" />
       </div>
-      <button v-if="view !== 'detail'" class="btn btn-primary" :disabled="searching || !keyword.trim()" @click="doSearch()">{{ t('comics.search') }}</button>
-      <button class="btn" @click="goSettings">{{ t('comics.pluginSettings') }}</button>
+      <div class="toolbar-actions">
+        <button v-if="view !== 'detail'" class="btn btn-primary" :disabled="searching || !keyword.trim()" @click="doSearch()">{{ t('comics.search') }}</button>
+        <button class="btn btn-ghost btn-icon" :title="t('comics.pluginSettings')" :aria-label="t('comics.pluginSettings')" @click="goSettings">
+          <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
+        </button>
+      </div>
     </header>
 
     <p v-if="!plugin" class="error-text">{{ t('comics.sourceMissing') }}</p>
@@ -614,7 +633,10 @@ function openReader(chapter: ComicChapter) {
     <div v-if="plugin" v-show="view === 'browse'" class="browse-panel">
       <ComicDiscoverPanel
         ref="discoverPanel"
-        :uuid="uuid" :initial-tab="initialTab" :quick-downloading-ids="quickDownloadingIds"
+        :uuid="uuid" :initial-tab="initialTab"
+        :quick-downloading-ids="quickDownloadingIds"
+        :downloaded-comic-ids="downloadedComicIds"
+        :active-comic-ids="activeComicIds"
         @open-comic="onPanelComic" @open-search="onPanelSearch" @quick-download="quickDownloadComic"
       />
     </div>
@@ -632,6 +654,8 @@ function openReader(chapter: ComicChapter) {
               <div v-else class="cover-placeholder" aria-hidden="true">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
               </div>
+              <span v-if="activeComicIds.includes(item.id)" class="comic-state-pill is-active">{{ t('comics.downloading') }}</span>
+              <span v-else-if="downloadedComicIds.includes(item.id)" class="comic-state-pill is-done">{{ t('comics.downloadedBadge') }}</span>
             </div>
             <div class="result-title">{{ item.title }}</div>
             <div class="result-subtitle">{{ item.subtitle || item.updatedAt || '' }}</div>
@@ -806,15 +830,21 @@ function openReader(chapter: ComicChapter) {
   margin: 0 calc(-1 * var(--page-x)) 18px;
   /* 自定义标题栏下多留一段, 避免标题和搜索框贴着窗口上沿 */
   padding: calc(var(--page-top) + 20px) calc(var(--page-x) + var(--chrome-inset-right)) 16px var(--page-x);
-  background: color-mix(in srgb, var(--bg) 88%, transparent);
-  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
-  border-bottom: 1px solid transparent;
+  background: color-mix(in srgb, var(--bg) 78%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  backdrop-filter: blur(24px) saturate(1.4);
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
 }
+@media (prefers-reduced-transparency: reduce) {
+  .toolbar { background: var(--bg); }
+}
+.toolbar-actions { display: flex; align-items: center; gap: 8px; }
 .heading { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
 .toolbar h1 { font-size: var(--page-title); font-weight: 700; letter-spacing: -0.01em; white-space: nowrap; }
 .spacer { flex: 1; }
 .count { color: var(--text-3); font-size: 13px; white-space: nowrap; }
-.back-btn { padding-left: 8px; }
+.back-btn { padding: 0 10px 0 6px; gap: 3px; }
+.back-btn svg { display: block; flex-shrink: 0; }
 .search-field { position: relative; display: flex; align-items: center; width: 340px; max-width: 100%; }
 .search-icon { position: absolute; left: 12px; color: var(--text-3); pointer-events: none; }
 /* 输入框和右侧按钮统一用 --control-h, 高度对齐; 原来没给高度, 比按钮矮一截显得不协调 */
@@ -873,9 +903,17 @@ function openReader(chapter: ComicChapter) {
 }
 .card-context-item:hover { background: var(--surface-2); }
 .result-cover, .detail-cover {
-  aspect-ratio: 3 / 4; border-radius: 10px; overflow: hidden;
+  position: relative; aspect-ratio: 3 / 4; border-radius: 10px; overflow: hidden;
   background: var(--surface-2); border: 1px solid var(--line);
 }
+.comic-state-pill {
+  position: absolute; top: 6px; left: 6px;
+  padding: 2px 7px; border-radius: var(--radius-pill);
+  font-size: var(--fs-caption); font-weight: var(--fw-semibold); line-height: 1.2;
+  color: var(--on-brand); backdrop-filter: blur(4px);
+}
+.comic-state-pill.is-done { background: color-mix(in srgb, var(--success) 88%, transparent); }
+.comic-state-pill.is-active { background: color-mix(in srgb, var(--brand) 90%, transparent); }
 .result-cover img, .detail-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .cover-placeholder { width: 100%; height: 100%; display: grid; place-items: center; color: var(--text-3); }
 .cover-placeholder svg { width: 38%; height: 38%; }

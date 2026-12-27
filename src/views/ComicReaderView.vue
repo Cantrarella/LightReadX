@@ -619,7 +619,10 @@ function onKey(event: KeyboardEvent) {
   if (event.target instanceof HTMLInputElement) return
   const rtl = settings.comicReader.direction === 'rtl'
   switch (event.key) {
-    case 'Escape': exit(); break
+    case 'Escape':
+      if (tocOpen.value) { tocOpen.value = false; break }
+      exit()
+      break
     case 'ArrowRight': goPage(rtl ? -1 : 1); break
     case 'ArrowLeft': goPage(rtl ? 1 : -1); break
     case 'ArrowDown': if (mode.value === 'single') goPage(rtl ? -1 : 1); break

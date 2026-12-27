@@ -6,7 +6,8 @@ export const router = createRouter({
   routes: [
     { path: '/', redirect: '/library' },
     { path: '/library', component: () => import('../views/LibraryView.vue') },
-    { path: '/comics', component: () => import('../views/ComicsView.vue') },
+    { path: '/comics', component: () => import('../views/ComicsView.vue'), meta: { comicsSection: 'local' } },
+    { path: '/comic-sources', component: () => import('../views/ComicsView.vue'), meta: { comicsSection: 'sources' } },
     { path: '/comics/store', component: () => import('../views/ComicStoreView.vue') },
     { path: '/downloads', component: () => import('../views/DownloadsView.vue') },
     // 独立发现页已并入漫画源「进入」页, 旧链接/书签保留重定向 (含 ?tab=cloudFavorite)

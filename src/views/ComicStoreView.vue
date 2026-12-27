@@ -189,9 +189,9 @@ function openHome(entry: StoreEntry) {
 <template>
   <div class="comic-store">
     <header class="toolbar">
-      <button class="btn btn-ghost back-btn" @click="router.push('/comics')">
+      <button class="btn btn-ghost back-btn" @click="router.push('/comic-sources')">
         <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m15 18-6-6 6-6"/></svg>
-        {{ t('comics.storeBack') }}
+        {{ t('nav.comicSources') }}
       </button>
       <div class="heading"><h1>{{ t('comics.storeTitle') }}</h1></div>
       <span v-if="!loading && entries.length" class="count">{{ t('comics.storeCount', { count: entries.length }) }}</span>
@@ -200,17 +200,18 @@ function openHome(entry: StoreEntry) {
         <svg class="search-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="m16.5 16.5 4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
         <input v-model="keyword" class="search" type="search" :placeholder="t('comics.storeSearchPlaceholder')" :aria-label="t('comics.storeSearchPlaceholder')" />
       </div>
-      <button v-if="updatableEntries.length" class="btn btn-primary" :disabled="updatingAll || !!busyUuid" @click="updateAll">
-        {{ updatingAll ? t('comics.updating') : t('comics.updateAll', { count: updatableEntries.length }) }}
-      </button>
-      <button class="btn" :disabled="scanningVersions || loading || !entries.length" @click="scanAllVersions">
-        {{ scanningVersions ? t('comics.checkingUpdates') : t('comics.storeScanVersions') }}
-      </button>
-      <button class="btn" :disabled="loading || scanningVersions" @click="refresh(true)">
-        <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg>
-        {{ t('comics.storeRefresh') }}
-      </button>
-      <button class="btn btn-primary" @click="showSubs = true">{{ t('comics.storeSubscribe') }}</button>
+      <div class="toolbar-actions" role="group" :aria-label="t('comics.storeTitle')">
+        <button class="btn btn-ghost" :disabled="scanningVersions || loading || !entries.length" :title="t('comics.storeScanVersions')" @click="scanAllVersions">
+          {{ scanningVersions ? t('comics.checkingUpdates') : t('comics.storeScanVersions') }}
+        </button>
+        <button class="btn btn-ghost btn-icon" :disabled="loading || scanningVersions" :title="t('comics.storeRefresh')" :aria-label="t('comics.storeRefresh')" @click="refresh(true)">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg>
+        </button>
+        <button class="btn" @click="showSubs = true">{{ t('comics.storeSubscribe') }}</button>
+        <button v-if="updatableEntries.length" class="btn btn-primary" :disabled="updatingAll || !!busyUuid" @click="updateAll">
+          {{ updatingAll ? t('comics.updating') : t('comics.updateAll', { count: updatableEntries.length }) }}
+        </button>
+      </div>
     </header>
 
     <p class="store-hint">{{ t('comics.storeHint') }}</p>
@@ -316,15 +317,21 @@ function openHome(entry: StoreEntry) {
   display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
   margin: 0 calc(-1 * var(--page-x)) 14px;
   padding: calc(var(--page-top) + 20px) calc(var(--page-x) + var(--chrome-inset-right)) 12px var(--page-x);
-  background: color-mix(in srgb, var(--bg) 88%, transparent);
-  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
-  border-bottom: 1px solid transparent;
+  background: color-mix(in srgb, var(--bg) 78%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  backdrop-filter: blur(24px) saturate(1.4);
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
 }
+@media (prefers-reduced-transparency: reduce) {
+  .toolbar { background: var(--bg); }
+}
+.toolbar-actions { display: flex; align-items: center; gap: 8px; }
 .heading { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
 .toolbar h1 { font-size: var(--page-title); font-weight: 700; letter-spacing: -0.01em; white-space: nowrap; }
 .count { color: var(--text-3); font-size: 13px; white-space: nowrap; }
 .spacer { flex: 1; }
-.back-btn { padding-left: 8px; }
+.back-btn { padding: 0 10px 0 6px; gap: 3px; }
+.back-btn svg { display: block; flex-shrink: 0; }
 .search-field { position: relative; display: flex; align-items: center; width: 260px; max-width: 100%; }
 .search-icon { position: absolute; left: 12px; color: var(--text-3); pointer-events: none; }
 .search { width: 100%; height: var(--control-h); padding: 0 30px 0 34px; font-size: 13px; border-color: transparent; border-radius: var(--radius-pill); background: var(--surface-2); }
@@ -342,9 +349,9 @@ function openHome(entry: StoreEntry) {
 .chip:hover { color: var(--text); }
 .chip.active { color: var(--text); border-color: var(--accent, currentColor); font-weight: 600; background: var(--surface-2); }
 
-.store-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; margin-top: 16px; }
+.store-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 14px; margin-top: 16px; }
 .store-card {
-  display: flex; flex-direction: column; gap: 14px;
+  display: flex; flex-direction: column; gap: 14px; min-width: 0; overflow: hidden;
   padding: 16px; border: 1px solid var(--line); border-radius: var(--radius-lg, 14px);
   background: var(--surface-1);
 }

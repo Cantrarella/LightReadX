@@ -4,7 +4,7 @@
  * 书籍与漫画共用同一个书库, 只在 UI 层按 format 分流 —— 同步、进度、标注全部沿用。
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useLibrary } from '../stores/library'
 import { useSettings } from '../stores/settings'
 import { importFiles } from '../services/importer'
@@ -29,6 +29,7 @@ import { vAutofocus } from '../directives/autofocus'
 import { sendBookToDevices } from '../services/transfer'
 import { exportBooksToFolder, exportSingleBook } from '../services/bookExport'
 
+const route = useRoute()
 const router = useRouter()
 const library = useLibrary()
 const settings = useSettings()
@@ -66,19 +67,17 @@ const selectedIds = ref<Set<string>>(new Set())
 const tagFilter = ref('')
 const showTagModal = ref(false)
 const tagDraft = ref('')
-/* 上次停在哪个 tab 记下来: 从别的页面切回「漫画」时不会又跳回本地列表 */
-const TAB_KEY = 'lightread.comics.tab.v1'
-const savedTab = (() => {
-  try { return localStorage.getItem(TAB_KEY) === 'sources' ? 'sources' : 'local' } catch { return 'local' as const }
-})()
-const activeTab = ref<'local' | 'sources'>(savedTab)
-watch(activeTab, value => {
-  try { localStorage.setItem(TAB_KEY, value) } catch { /* 忽略 */ }
+const standaloneSection = computed<'local' | 'sources'>(() =>
+  route.meta.comicsSection === 'sources' ? 'sources' : 'local',
+)
+const activeTab = ref<'local' | 'sources'>(standaloneSection.value)
+watch(standaloneSection, value => {
+  activeTab.value = value
   if (value !== 'local') {
     manageMode.value = false
     selectedIds.value = new Set()
   }
-})
+}, { immediate: true })
 const importing = ref(false)
 const fileInput = ref<HTMLInputElement>()
 const pluginFileInput = ref<HTMLInputElement>()
@@ -529,7 +528,7 @@ async function updateAllPlugins() {
   <div class="comics">
     <header class="toolbar">
       <div class="heading">
-        <h1>{{ t('nav.comics') }}</h1>
+        <h1>{{ activeTab === 'sources' ? t('nav.comicSources') : t('comics.local') }}</h1>
       </div>
       <div class="spacer" />
       <div v-if="activeTab === 'local'" class="search-field">
@@ -593,17 +592,7 @@ async function updateAllPlugins() {
       </div>
     </section>
 
-    <!-- 本地漫画与漫画源并排成两个标签页, 不再上下堆叠 -->
-    <div class="comic-tabs" role="tablist">
-      <button type="button" role="tab" class="comic-tab" :class="{ active: activeTab === 'local' }" :aria-selected="activeTab === 'local'" @click="activeTab = 'local'">
-        {{ t('comics.local') }}
-        <span class="tab-count">{{ localComics.length }}</span>
-      </button>
-      <button type="button" role="tab" class="comic-tab" :class="{ active: activeTab === 'sources' }" :aria-selected="activeTab === 'sources'" @click="activeTab = 'sources'">
-        {{ t('comics.sources') }}
-        <span class="tab-count">{{ plugins.length }}</span>
-      </button>
-    </div>
+    <!-- 本地漫画与漫画源已拆分为独立一级导航 -->
 
     <section v-if="activeTab === 'local'" class="comic-section">
       <!-- 标签筛选 -->

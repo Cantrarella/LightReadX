@@ -92,14 +92,14 @@
   --dur-slow: 260ms;
   --ease: cubic-bezier(0.2, 0.75, 0.25, 1);
 
-  /* 触控 */
-  --control-h: 36px;
-  --control-h-sm: 30px;
+  /* 桌面控件尺寸 (Apple HIG macOS: 默认 28pt, 中文 13px 搭配 30px 兼顾利落与可读性) */
+  --control-h: 30px;
+  --control-h-sm: 26px;
   --tap-min: 44px;
 
-  --seg-h: 28px;
-  /* 纯图标按钮的边长 (视觉上可以更小, 但可点区域不小于它) */
-  --icon-btn: 32px;
+  --seg-h: 26px;
+  /* 纯图标按钮的边长 (对齐 macOS 桌面 28×28 默认命中区) */
+  --icon-btn: 28px;
 
   /* 界面字体: 西文与数字用内置 Inter (按 unicode-range 只接管拉丁字符), 中文用各平台最好的界面黑体 —
      macOS 苹方 / 鸿蒙黑体 / MiSans / Windows「微软雅黑 UI」(比雅黑多了界面微调) / Linux 思源黑体 */
@@ -136,11 +136,11 @@
      正文和控件仍用系统无衬线, 小字号楷体不易读。字形子集只含界面词典里的字 (scripts/build-ui-font.sh) */
   --font-display: 'LightRead Display', 'LXGW WenKai', 'Kaiti SC', 'STKaiti', 'KaiTi', var(--font);
 
-  /* 页面骨架: 各页根容器的边距与标题, 手机断点下统一收窄 (见下方「尺寸层」) */
-  --page-x: 28px;
-  --page-top: 24px;
-  --page-bottom: 40px;
-  --page-title: 30px;
+  /* 页面骨架: 桌面端收敛边距与标题, 让内容区域更舒展 */
+  --page-x: 24px;
+  --page-top: 20px;
+  --page-bottom: 36px;
+  --page-title: 26px;
   /* 桌面内容宽度: 浏览类页面 (藏书/论文/书源/阅读记录) 与表单类页面 (设置/互传) 两档, 都居中 */
   --page-max: 1240px;
   --page-max-narrow: 860px;
@@ -529,35 +529,39 @@ svg {
   border: 0;
 }
 
-/* ---- 按钮 ---- */
+/* ---- 按钮 (Apple HIG: 清晰的视觉层级、柔和触感与克制的主按钮) ---- */
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 5px;
   height: var(--control-h);
-  padding: 0 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--card);
+  padding: 0 12px;
+  border: 1px solid color-mix(in srgb, var(--border-strong) 72%, transparent);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--card) 92%, var(--surface-2));
   color: var(--text);
-  font-size: 14px;
-  font-weight: 500;
+  font-size: var(--fs-small);
+  font-weight: var(--fw-medium);
   line-height: 1;
   white-space: nowrap;
+  box-shadow: var(--shadow-sm), inset 0 1px 0 color-mix(in srgb, var(--card) 85%, transparent);
   transition:
     background var(--dur-fast) var(--ease),
     border-color var(--dur-fast) var(--ease),
     color var(--dur-fast) var(--ease),
-    box-shadow var(--dur-fast) var(--ease);
+    box-shadow var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease);
 }
 .btn:hover {
   background: var(--surface-2);
   border-color: var(--border-strong);
   text-decoration: none;
 }
-.btn:active {
+.btn:active:not(:disabled) {
   background: var(--surface-3);
+  transform: scale(0.975);
+  box-shadow: none;
 }
 .btn:focus-visible {
   outline: none;
@@ -565,32 +569,38 @@ svg {
   border-color: var(--brand);
 }
 .btn:disabled {
-  opacity: 0.5;
+  opacity: 0.45;
   cursor: not-allowed;
   background: var(--card);
   border-color: var(--border);
+  box-shadow: none;
 }
 .btn svg {
   flex-shrink: 0;
 }
 .btn-primary {
-  background: var(--brand);
-  border-color: var(--brand);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--brand) 90%, #fff) 0%, var(--brand) 100%);
+  border-color: color-mix(in srgb, var(--brand-active) 65%, transparent);
   color: var(--on-brand);
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--brand-active) 28%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
 }
 .btn-primary:hover {
-  background: var(--brand-hover);
-  border-color: var(--brand-hover);
+  background: linear-gradient(180deg, var(--brand) 0%, var(--brand-hover) 100%);
+  border-color: var(--brand-active);
   color: var(--on-brand);
 }
-.btn-primary:active {
+.btn-primary:active:not(:disabled) {
   background: var(--brand-active);
   border-color: var(--brand-active);
+  box-shadow: none;
 }
 .btn-primary:disabled {
   background: var(--brand);
   border-color: var(--brand);
   color: var(--on-brand);
+  box-shadow: none;
 }
 .btn-danger {
   color: var(--danger);
@@ -604,16 +614,20 @@ svg {
   border-color: transparent;
   background: transparent;
   color: var(--text-2);
+  box-shadow: none;
 }
 .btn-ghost:hover {
-  background: var(--surface-2);
+  background: color-mix(in srgb, var(--text) 5.5%, transparent);
   border-color: transparent;
   color: var(--text);
 }
+.btn-ghost:active:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+}
 .btn-sm {
   height: var(--control-h-sm);
-  padding: 0 11px;
-  font-size: 13px;
+  padding: 0 9px;
+  font-size: var(--fs-caption);
   border-radius: var(--radius-sm);
 }
 .btn-icon {
@@ -623,15 +637,20 @@ svg {
 .btn-sm.btn-icon {
   width: var(--control-h-sm);
 }
+@media (prefers-reduced-motion: reduce) {
+  .btn:active:not(:disabled) {
+    transform: none;
+  }
+}
 
 /* ---- 输入 ---- */
 .input {
   height: var(--control-h);
-  padding: 0 12px;
+  padding: 0 10px;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-sm);
   background: var(--card);
-  font-size: 14px;
+  font-size: var(--fs-small);
   color: var(--text);
   outline: none;
   transition:
@@ -969,6 +988,31 @@ input[type='range'] {
     opacity: 1;
     transform: translateY(0);
   }
+}
+
+/* ---- macOS 风格细圆角滚动条 (避免 Windows 原生粗黑滚动条) ---- */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--text) 20%, transparent) transparent;
+}
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+  background-color: color-mix(in srgb, var(--text) 20%, transparent);
+}
+::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--text) 34%, transparent);
+}
+::-webkit-scrollbar-corner {
+  background: transparent;
 }
 
 /* ---- 尊重减少动态偏好 ---- */
