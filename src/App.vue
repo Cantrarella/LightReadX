@@ -36,6 +36,17 @@ settings.persistOnChange()
 useAppearance()
 const route = useRoute()
 const router = useRouter()
+
+/** 桌面端侧栏折叠状态 (持久化至 localStorage) */
+const SIDEBAR_COLLAPSED_KEY = 'lightread.sidebar.collapsed'
+const sidebarCollapsed = ref(false)
+try {
+  sidebarCollapsed.value = localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === '1'
+} catch { /* 忽略 */ }
+function toggleSidebar() {
+  sidebarCollapsed.value = !sidebarCollapsed.value
+  try { localStorage.setItem(SIDEBAR_COLLAPSED_KEY, sidebarCollapsed.value ? '1' : '0') } catch { /* 忽略 */ }
+}
 /** 漫画源页同 uuid 内切换查询参数(如 comicId / tab)时复用组件实例，避免销毁重建丢失列表与滚动位置 */
 const routerViewKey = computed(() =>
   route.path.startsWith('/comics/source/') ? route.path : route.fullPath,
@@ -192,17 +203,35 @@ watch(immersive, (now, before) => {
   if (before && !now) requestAutoSync('reader-exit')
 })
 
-const allNavs = [
-  { path: '/library', labelKey: 'nav.library', icon: 'M4 3v18M9 3v18M14 4l6 16M3 21h18' },
-  { path: '/comics', labelKey: 'nav.comics', icon: 'M3 3h8v10H3zM13 3h8v6h-8zM3 15h8v6H3zM13 11h8v10h-8z' },
-  { path: '/catalogs', labelKey: 'nav.catalogs', icon: 'M4 5h16v15H4zM8 2v6M16 2v6M4 10h16M8 14h8' },
-  { path: '/comic-sources', labelKey: 'nav.comicSources', icon: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z' },
-  { path: '/downloads', labelKey: 'nav.downloads', icon: 'M12 3v12m0 0 4-4m-4 4-4-4M4 17v3h16v-3' },
-  { path: '/stats', labelKey: 'nav.stats', icon: 'M4 21V11M10 21V4M16 21V8M22 21H2' },
-  { path: '/transfer', labelKey: 'nav.transfer', icon: 'M4 7h16m-5-4 5 4-5 4M20 17H4m5-4-5 4 5 4' },
-]
-// 互传关闭时隐藏入口 (连同未读角标)
-const navs = computed(() => allNavs.filter(n => n.path !== '/transfer' || settings.features.transfer))
+const navGroups = computed(() => [
+  {
+    key: 'books',
+    labelKey: 'nav.groupBooks',
+    items: [
+      { path: '/library', labelKey: 'nav.library', icon: 'M4 3v18M9 3v18M14 4l6 16M3 21h18' },
+      { path: '/catalogs', labelKey: 'nav.catalogs', icon: 'M4 5h16v15H4zM8 2v6M16 2v6M4 10h16M8 14h8' },
+    ],
+  },
+  {
+    key: 'comics',
+    labelKey: 'nav.groupComics',
+    items: [
+      { path: '/comics', labelKey: 'nav.comics', icon: 'M3 3h8v10H3zM13 3h8v6h-8zM3 15h8v6H3zM13 11h8v10h-8z' },
+      { path: '/comic-sources', labelKey: 'nav.comicSources', icon: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z' },
+    ],
+  },
+  {
+    key: 'tools',
+    labelKey: 'nav.groupTools',
+    items: [
+      { path: '/downloads', labelKey: 'nav.downloads', icon: 'M12 3v12m0 0 4-4m-4 4-4-4M4 17v3h16v-3' },
+      { path: '/stats', labelKey: 'nav.stats', icon: 'M4 21V11M10 21V4M16 21V8M22 21H2' },
+      ...(settings.features.transfer
+        ? [{ path: '/transfer', labelKey: 'nav.transfer', icon: 'M4 7h16m-5-4 5 4-5 4M20 17H4m5-4-5 4 5 4' }]
+        : []),
+    ],
+  },
+])
 
 // 设置固定在侧栏左下角, 保持主导航干净
 const settingsNav = { path: '/settings', labelKey: 'nav.settings', icon: 'M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1zM16 12a4 4 0 1 0-8 0 4 4 0 0 0 8 0' }
@@ -212,7 +241,7 @@ const settingsNav = { path: '/settings', labelKey: 'nav.settings', icon: 'M9 3h6
   <div class="frame">
     <WindowTitleBar v-if="windowChrome.custom" :overlay="!immersive" />
     <div class="shell" :class="{ immersive }">
-      <aside v-if="!immersive" class="sidebar">
+      <aside v-if="!immersive" class="sidebar" :class="{ collapsed: sidebarCollapsed }">
         <div class="logo" aria-hidden="true">
           <svg viewBox="0 0 48 48" width="30" height="30">
             <defs>
@@ -228,28 +257,31 @@ const settingsNav = { path: '/settings', labelKey: 'nav.settings', icon: 'M9 3h6
           <span class="logo-text">{{ t('app.name') }}</span>
         </div>
         <nav class="nav" :aria-label="t('nav.mainAria')">
-          <router-link
-            v-for="n in navs"
-            :key="n.path"
-            :to="n.path === '/comic-sources' ? lastComicSourcesPath : n.path"
-            class="nav-item"
-            :title="t(n.labelKey)"
-          >
-            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-              <path :d="n.icon" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
-            <span class="nav-label">{{ t(n.labelKey) }}</span>
-            <span
-              v-if="n.path === '/transfer' && transferState.unread"
-              class="nav-badge"
-              :aria-label="t('transfer.unread', { n: transferState.unread })"
-            >{{ transferState.unread > 99 ? '99+' : transferState.unread }}</span>
-            <span
-              v-else-if="n.path === '/downloads' && activeCount > 0"
-              class="nav-badge"
-              :aria-label="t('downloads.groupActive')"
-            >{{ activeCount > 99 ? '99+' : activeCount }}</span>
-          </router-link>
+          <template v-for="group in navGroups" :key="group.key">
+            <div class="nav-group-label">{{ t(group.labelKey) }}</div>
+            <router-link
+              v-for="n in group.items"
+              :key="n.path"
+              :to="n.path === '/comic-sources' ? lastComicSourcesPath : n.path"
+              class="nav-item"
+              :title="t(n.labelKey)"
+            >
+              <svg class="nav-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                <path :d="n.icon" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              <span class="nav-label">{{ t(n.labelKey) }}</span>
+              <span
+                v-if="n.path === '/transfer' && transferState.unread"
+                class="nav-badge"
+                :aria-label="t('transfer.unread', { n: transferState.unread })"
+              >{{ transferState.unread > 99 ? '99+' : transferState.unread }}</span>
+              <span
+                v-else-if="n.path === '/downloads' && activeCount > 0"
+                class="nav-badge"
+                :aria-label="t('downloads.groupActive')"
+              >{{ activeCount > 99 ? '99+' : activeCount }}</span>
+            </router-link>
+          </template>
         </nav>
         <div class="sidebar-bottom">
           <router-link :to="settingsNav.path" class="nav-item sidebar-settings" :title="t(settingsNav.labelKey)">
@@ -262,6 +294,19 @@ const settingsNav = { path: '/settings', labelKey: 'nav.settings', icon: 'M9 3h6
             </span>
             <span class="nav-label">{{ t(settingsNav.labelKey) }}</span>
           </router-link>
+          <button
+            type="button"
+            class="nav-item sidebar-toggle"
+            :title="t(sidebarCollapsed ? 'nav.expandSidebar' : 'nav.collapseSidebar')"
+            :aria-label="t(sidebarCollapsed ? 'nav.expandSidebar' : 'nav.collapseSidebar')"
+            @click="toggleSidebar"
+          >
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+              <path v-if="!sidebarCollapsed" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M15 18l-6-6 6-6" />
+              <path v-else fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M9 18l6-6-6-6" />
+            </svg>
+            <span class="nav-label">{{ t('nav.collapseSidebar') }}</span>
+          </button>
           <button
             v-if="showSidebarUpdate"
             class="sidebar-update"
@@ -334,12 +379,61 @@ const settingsNav = { path: '/settings', labelKey: 'nav.settings', icon: 'M9 3h6
   flex-shrink: 0;
   position: relative;
   z-index: 2;
-  background: var(--card);
+  background: color-mix(in srgb, var(--card) 88%, var(--bg));
+  -webkit-backdrop-filter: blur(20px) saturate(1.3);
+  backdrop-filter: blur(20px) saturate(1.3);
   border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
   padding: 18px 12px calc(16px + var(--lr-safe-bottom));
-  transition: width var(--dur) var(--ease);
+  transition: width var(--dur) var(--ease), padding var(--dur) var(--ease);
+}
+.sidebar.collapsed {
+  width: 60px;
+  padding: 18px 8px calc(16px + var(--lr-safe-bottom));
+}
+.sidebar.collapsed .logo {
+  justify-content: center;
+  padding: 0;
+}
+.sidebar.collapsed .logo-text,
+.sidebar.collapsed .nav-group-label,
+.sidebar.collapsed .nav-label,
+.sidebar.collapsed .nav-badge,
+.sidebar.collapsed .sidebar-update-label {
+  display: none;
+}
+.sidebar.collapsed .nav-item {
+  width: 40px;
+  height: 36px;
+  margin: 0 auto;
+  justify-content: center;
+  padding: 0;
+}
+.sidebar.collapsed .nav-icon,
+.sidebar.collapsed .nav-item svg {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+.nav-group-label {
+  font-size: var(--fs-caption);
+  font-weight: var(--fw-semibold);
+  color: var(--text-3);
+  padding: 12px 10px 4px;
+  line-height: 1.2;
+}
+.nav-icon {
+  flex-shrink: 0;
+}
+.sidebar-toggle {
+  border: 0;
+  background: transparent;
+  width: 100%;
+  cursor: pointer;
+}
+@media (prefers-reduced-transparency: reduce) {
+  .sidebar { background: var(--card); }
 }
 .logo {
   display: flex;

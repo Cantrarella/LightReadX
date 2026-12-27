@@ -842,8 +842,10 @@ input[type='range'] {
   animation: fade-in var(--dur) var(--ease);
 }
 .modal {
-  background: var(--card);
-  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--card) 90%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(1.3);
+  backdrop-filter: blur(24px) saturate(1.3);
+  border: 1px solid color-mix(in srgb, var(--border-strong) 65%, transparent);
   border-radius: var(--radius-xl);
   box-shadow: var(--shadow-lg);
   width: min(480px, 100%);
@@ -852,6 +854,9 @@ input[type='range'] {
   --modal-pad-b: var(--space-6);
   padding: var(--space-6) var(--space-6) var(--modal-pad-b);
   animation: modal-in var(--dur-slow) var(--ease);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .modal { background: var(--card); }
 }
 /* 内容比弹窗高时, 底部「取消 / 确定」贴住弹窗底边, 不跟着滚出可视区 (2026-11-09 Win10 窄窗口添加书源按钮只露一半) */
 .modal > .form-actions:last-child {
@@ -931,16 +936,32 @@ input[type='range'] {
   align-items: center;
   gap: 8px;
   max-width: 100%;
-  background: var(--card);
+  background: color-mix(in srgb, var(--card) 86%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  backdrop-filter: blur(24px) saturate(1.4);
   color: var(--text);
-  border: 1px solid var(--border);
+  border: 1px solid color-mix(in srgb, var(--border-strong) 60%, transparent);
   box-shadow: var(--shadow-lg);
   border-radius: var(--radius-lg);
   padding: 10px 14px;
-  font-size: 14px;
+  font-size: var(--fs-small);
   line-height: 1.45;
-  animation: toast-in var(--dur-slow) var(--ease);
   pointer-events: auto;
+}
+@media (prefers-reduced-transparency: reduce) {
+  .toast { background: var(--card); }
+}
+/* 对称进退场 (Apple Design: Enter and exit along the same path) */
+.toast-pop-enter-active,
+.toast-pop-leave-active {
+  transition:
+    opacity var(--dur) var(--ease),
+    transform var(--dur) var(--ease);
+}
+.toast-pop-enter-from,
+.toast-pop-leave-to {
+  opacity: 0;
+  transform: translateY(-8px) scale(0.96);
 }
 .toast > span {
   min-width: 0;
@@ -987,6 +1008,30 @@ input[type='range'] {
   to {
     opacity: 1;
     transform: translateY(0);
+  }
+}
+
+/* ---- 全局浮层菜单锚点展开动画 (Apple Design: transform-origin anchored to trigger) ---- */
+.menu-pop-enter-active,
+.menu-pop-leave-active {
+  transition:
+    opacity var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease);
+}
+.menu-pop-enter-from,
+.menu-pop-leave-to {
+  opacity: 0;
+  transform: scale(0.94) translateY(-4px);
+}
+/* ---- 漫画源视图切换方向过渡 ---- */
+@keyframes lr-detail-in {
+  from {
+    opacity: 0;
+    transform: translateX(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
   }
 }
 

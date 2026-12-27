@@ -15,6 +15,7 @@ import { getPlugin, isUnauthorizedError } from '../services/comicPlugin'
 import { getSourceSession, saveSourceSession } from '../services/comicPlugin/sourceSession'
 import { useComicCovers } from '../composables/useComicCovers'
 import AppModal from './AppModal.vue'
+import ComicSourceCard from './ComicSourceCard.vue'
 import {
   comicIdOf, loadDiscoverHome, loadFunctionPage, loadSceneFilter,
   loadScenePage, mergeFilterResult, normalizeScene,
@@ -623,64 +624,43 @@ function onSectionMore(block: DiscoverBlock, sectionIndex: number) {
                 <button v-if="section.action" class="btn btn-ghost" @click="onSectionMore(block, si)">{{ t('comics.discoverSeeAll') }}</button>
               </div>
               <div class="card-row">
-                <div v-for="item in section.items" :key="coverKey(item)" class="comic-card-wrap" @contextmenu.prevent.stop="openCardMenu($event, item)">
-                  <button type="button" class="comic-card" :data-cover-id="coverKey(item)" @click="onItemClick(item)">
-                    <div class="card-cover">
-                      <img v-if="covers[coverKey(item)]" :src="covers[coverKey(item)]" alt="" loading="lazy" />
-                      <div v-else class="cover-placeholder" aria-hidden="true">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
-                      </div>
-                      <span v-if="isComicActive(item)" class="comic-state-pill is-active">{{ t('comics.downloading') }}</span>
-                      <span v-else-if="isComicDownloaded(item)" class="comic-state-pill is-done">{{ t('comics.downloadedBadge') }}</span>
-                    </div>
-                    <span class="card-title">{{ item.title }}</span>
-                    <span v-if="item.subtitle" class="card-subtitle">{{ item.subtitle }}</span>
-                  </button>
-                  <button
-                    v-if="comicIdOf(item)"
-                    type="button"
-                    class="quick-dl-btn"
-                    :class="{ busy: isQuickDownloading(item) }"
-                    :disabled="isQuickDownloading(item)"
-                    :title="t('comics.quickDownload')"
-                    @click.stop="quickDownloadItem(item)"
-                  >
-                    <svg v-if="!isQuickDownloading(item)" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg>
-                    <span v-else class="dl-spin" aria-hidden="true" />
-                  </button>
-                </div>
+                <ComicSourceCard
+                  v-for="item in section.items"
+                  :key="coverKey(item)"
+                  class="row-card"
+                  :cover-id="coverKey(item)"
+                  :cover-src="covers[coverKey(item)]"
+                  :title="item.title"
+                  :subtitle="item.subtitle"
+                  :show-quick-download="!!comicIdOf(item)"
+                  :downloading="isQuickDownloading(item)"
+                  :is-active="isComicActive(item)"
+                  :is-done="isComicDownloaded(item)"
+                  @open="onItemClick(item)"
+                  @quick-download="quickDownloadItem(item)"
+                  @contextmenu="openCardMenu($event, item)"
+                />
               </div>
             </div>
           </template>
 
           <!-- comic-grid 及未知区块按网格兜底 -->
           <div v-else class="card-grid">
-            <div v-for="item in block.items" :key="coverKey(item)" class="comic-card-wrap" @contextmenu.prevent.stop="openCardMenu($event, item)">
-              <button type="button" class="comic-card" :data-cover-id="coverKey(item)" @click="onItemClick(item)">
-                <div class="card-cover">
-                  <img v-if="covers[coverKey(item)]" :src="covers[coverKey(item)]" alt="" loading="lazy" />
-                  <div v-else class="cover-placeholder" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
-                  </div>
-                  <span v-if="isComicActive(item)" class="comic-state-pill is-active">{{ t('comics.downloading') }}</span>
-                  <span v-else-if="isComicDownloaded(item)" class="comic-state-pill is-done">{{ t('comics.downloadedBadge') }}</span>
-                </div>
-                <span class="card-title">{{ item.title }}</span>
-                <span v-if="item.subtitle" class="card-subtitle">{{ item.subtitle }}</span>
-              </button>
-              <button
-                v-if="comicIdOf(item)"
-                type="button"
-                class="quick-dl-btn"
-                :class="{ busy: isQuickDownloading(item) }"
-                :disabled="isQuickDownloading(item)"
-                :title="t('comics.quickDownload')"
-                @click.stop="quickDownloadItem(item)"
-              >
-                <svg v-if="!isQuickDownloading(item)" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg>
-                <span v-else class="dl-spin" aria-hidden="true" />
-              </button>
-            </div>
+            <ComicSourceCard
+              v-for="item in block.items"
+              :key="coverKey(item)"
+              :cover-id="coverKey(item)"
+              :cover-src="covers[coverKey(item)]"
+              :title="item.title"
+              :subtitle="item.subtitle"
+              :show-quick-download="!!comicIdOf(item)"
+              :downloading="isQuickDownloading(item)"
+              :is-active="isComicActive(item)"
+              :is-done="isComicDownloaded(item)"
+              @open="onItemClick(item)"
+              @quick-download="quickDownloadItem(item)"
+              @contextmenu="openCardMenu($event, item)"
+            />
           </div>
         </section>
       </template>
@@ -688,32 +668,21 @@ function onSectionMore(block: DiscoverBlock, sectionIndex: number) {
       <!-- scene 分页列表 -->
       <template v-if="currentScene">
         <div v-if="sceneItems.length" class="card-grid">
-          <div v-for="item in sceneItems" :key="coverKey(item)" class="comic-card-wrap" @contextmenu.prevent.stop="openCardMenu($event, item)">
-            <button type="button" class="comic-card" :data-cover-id="coverKey(item)" @click="onItemClick(item)">
-              <div class="card-cover">
-                <img v-if="covers[coverKey(item)]" :src="covers[coverKey(item)]" alt="" loading="lazy" />
-                <div v-else class="cover-placeholder" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
-                </div>
-                <span v-if="isComicActive(item)" class="comic-state-pill is-active">{{ t('comics.downloading') }}</span>
-                <span v-else-if="isComicDownloaded(item)" class="comic-state-pill is-done">{{ t('comics.downloadedBadge') }}</span>
-              </div>
-              <span class="card-title">{{ item.title }}</span>
-              <span v-if="item.subtitle" class="card-subtitle">{{ item.subtitle }}</span>
-            </button>
-            <button
-              v-if="comicIdOf(item)"
-              type="button"
-              class="quick-dl-btn"
-              :class="{ busy: isQuickDownloading(item) }"
-              :disabled="isQuickDownloading(item)"
-              :title="t('comics.quickDownload')"
-              @click.stop="quickDownloadItem(item)"
-            >
-              <svg v-if="!isQuickDownloading(item)" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg>
-              <span v-else class="dl-spin" aria-hidden="true" />
-            </button>
-          </div>
+          <ComicSourceCard
+            v-for="item in sceneItems"
+            :key="coverKey(item)"
+            :cover-id="coverKey(item)"
+            :cover-src="covers[coverKey(item)]"
+            :title="item.title"
+            :subtitle="item.subtitle"
+            :show-quick-download="!!comicIdOf(item)"
+            :downloading="isQuickDownloading(item)"
+            :is-active="isComicActive(item)"
+            :is-done="isComicDownloaded(item)"
+            @open="onItemClick(item)"
+            @quick-download="quickDownloadItem(item)"
+            @contextmenu="openCardMenu($event, item)"
+          />
         </div>
         <div v-else-if="!loading && !error" class="empty-inline"><p class="hint">{{ t('comics.noSearchResult') }}</p></div>
         <div v-if="sceneItems.length && !sceneMax" ref="sceneSentinel" class="load-more">
@@ -737,21 +706,23 @@ function onSectionMore(block: DiscoverBlock, sectionIndex: number) {
     </template>
 
     <Teleport to="body">
-      <div
-        v-if="cardMenu"
-        class="card-context-menu"
-        :style="{ left: `${cardMenu.x}px`, top: `${cardMenu.y}px` }"
-        @click.stop
-      >
-        <button type="button" class="card-context-item" @click="quickDownloadItem(cardMenu.item)">
-          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg>
-          {{ t('comics.quickDownloadAll') }}
-        </button>
-        <button type="button" class="card-context-item" @click="closeCardMenu(); onItemClick(cardMenu.item)">
-          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 10v6M12 7h.01"/></svg>
-          {{ t('comics.openDetail') }}
-        </button>
-      </div>
+      <Transition name="menu-pop">
+        <div
+          v-if="cardMenu"
+          class="card-context-menu"
+          :style="{ left: `${cardMenu.x}px`, top: `${cardMenu.y}px` }"
+          @click.stop
+        >
+          <button type="button" class="card-context-item" @click="quickDownloadItem(cardMenu.item)">
+            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg>
+            {{ t('comics.quickDownloadAll') }}
+          </button>
+          <button type="button" class="card-context-item" @click="closeCardMenu(); onItemClick(cardMenu.item)">
+            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 10v6M12 7h.01"/></svg>
+            {{ t('comics.openDetail') }}
+          </button>
+        </div>
+      </Transition>
     </Teleport>
 
     <AppModal v-if="showFilter" :title="t('comics.discoverFilter')" @close="showFilter = false">
@@ -829,33 +800,18 @@ function onSectionMore(block: DiscoverBlock, sectionIndex: number) {
 .card-row { display: flex; gap: 14px; overflow-x: auto; padding-bottom: 6px; scrollbar-width: none; scroll-snap-type: x proximity; }
 /* 横滑行不画滚动条 (Windows 上又粗又抢眼), 卡片吸附一下手感更稳 */
 .card-row::-webkit-scrollbar { display: none; }
-.card-row .comic-card-wrap { flex: 0 0 130px; scroll-snap-align: start; }
-.comic-card-wrap { position: relative; min-width: 0; }
-.comic-card { display: block; width: 100%; text-align: left; border: 0; background: none; color: inherit; cursor: pointer; padding: 0; min-width: 0; }
-.quick-dl-btn {
-  position: absolute; top: 6px; right: 6px;
-  width: 28px; height: 28px; border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  background: rgba(15, 23, 42, 0.72); color: #fff;
-  display: grid; place-items: center; cursor: pointer;
-  opacity: 0; transition: opacity 0.16s ease, transform 0.16s ease;
-  backdrop-filter: blur(4px);
-}
-.comic-card-wrap:hover .quick-dl-btn,
-.quick-dl-btn:focus-visible,
-.quick-dl-btn.busy { opacity: 1; }
-.quick-dl-btn:hover:not(:disabled) { transform: scale(1.06); background: rgba(15, 23, 42, 0.9); }
-.quick-dl-btn:disabled { cursor: wait; }
-.dl-spin {
-  width: 12px; height: 12px; border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.35); border-top-color: #fff;
-  animation: lr-spin 0.7s linear infinite;
-}
-@keyframes lr-spin { to { transform: rotate(360deg); } }
+.card-row .row-card { flex: 0 0 130px; scroll-snap-align: start; }
 .card-context-menu {
   position: fixed; z-index: 999; min-width: 156px;
-  background: var(--surface-1); border: 1px solid var(--line);
+  transform-origin: top left;
+  background: color-mix(in srgb, var(--card) 88%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  backdrop-filter: blur(24px) saturate(1.4);
+  border: 1px solid color-mix(in srgb, var(--border-strong) 65%, transparent);
   border-radius: var(--radius-lg); padding: 5px; box-shadow: var(--shadow-lg);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .card-context-menu { background: var(--card); }
 }
 .card-context-item {
   width: 100%; display: flex; align-items: center; gap: 8px;

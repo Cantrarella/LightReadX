@@ -9,7 +9,7 @@ const ICONS: Record<string, string> = {
 </script>
 
 <template>
-  <div class="toast-wrap" aria-live="polite" aria-atomic="false">
+  <TransitionGroup name="toast-pop" tag="div" class="toast-wrap" aria-live="polite" aria-atomic="false">
     <div v-for="item in toasts" :key="item.id" class="toast" :class="item.type" :role="item.type === 'error' ? 'alert' : 'status'">
       <svg class="toast-icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="ICONS[item.type] ?? ICONS.info" fill="currentColor" /></svg>
       <span>{{ item.message }}</span>
@@ -20,5 +20,5 @@ const ICONS: Record<string, string> = {
         @click="item.action.run(); item.dismiss()"
       >{{ item.action.label }}</button>
     </div>
-  </div>
+  </TransitionGroup>
 </template>

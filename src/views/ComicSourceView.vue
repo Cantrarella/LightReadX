@@ -17,6 +17,7 @@ import { useComicCovers } from '../composables/useComicCovers'
 import { cancel as cancelTask, downloadState, enqueue, findTask, initDownloads, matchesDownloadedBook, resume } from '../services/comicPlugin/downloadCenter'
 import type { DetailChip, DetailMetaGroup } from '../services/comicPlugin/normalize'
 import ComicDiscoverPanel from '../components/ComicDiscoverPanel.vue'
+import ComicSourceCard from '../components/ComicSourceCard.vue'
 import { useLibrary } from '../stores/library'
 import { readerPath } from '../services/readerRoute'
 import type {
@@ -647,31 +648,21 @@ function openReader(chapter: ComicChapter) {
       <p v-if="searchError" class="error-text">{{ searchError }}</p>
       <p v-if="searching" class="hint loading-hint">{{ t('comics.searching') }}</p>
       <div v-if="items.length" class="result-grid">
-        <div v-for="item in items" :key="item.id" class="result-card-wrap" @contextmenu.prevent.stop="openSearchCardMenu($event, item)">
-          <button type="button" class="result-card" :data-cover-id="item.id" @click="openDetail(item)">
-            <div class="result-cover">
-              <img v-if="covers[item.id]" :src="covers[item.id]" alt="" loading="lazy" />
-              <div v-else class="cover-placeholder" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
-              </div>
-              <span v-if="activeComicIds.includes(item.id)" class="comic-state-pill is-active">{{ t('comics.downloading') }}</span>
-              <span v-else-if="downloadedComicIds.includes(item.id)" class="comic-state-pill is-done">{{ t('comics.downloadedBadge') }}</span>
-            </div>
-            <div class="result-title">{{ item.title }}</div>
-            <div class="result-subtitle">{{ item.subtitle || item.updatedAt || '' }}</div>
-          </button>
-          <button
-            type="button"
-            class="quick-dl-btn"
-            :class="{ busy: quickDownloadingIds.includes(item.id) }"
-            :disabled="quickDownloadingIds.includes(item.id)"
-            :title="t('comics.quickDownload')"
-            @click.stop="quickDownloadComic({ comicId: item.id, title: item.title, cover: coverUrl(item.cover) })"
-          >
-            <svg v-if="!quickDownloadingIds.includes(item.id)" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg>
-            <span v-else class="dl-spin" aria-hidden="true" />
-          </button>
-        </div>
+        <ComicSourceCard
+          v-for="item in items"
+          :key="item.id"
+          :cover-id="item.id"
+          :cover-src="covers[item.id]"
+          :title="item.title"
+          :subtitle="item.subtitle || item.updatedAt || ''"
+          show-quick-download
+          :downloading="quickDownloadingIds.includes(item.id)"
+          :is-active="activeComicIds.includes(item.id)"
+          :is-done="downloadedComicIds.includes(item.id)"
+          @open="openDetail(item)"
+          @quick-download="quickDownloadComic({ comicId: item.id, title: item.title, cover: coverUrl(item.cover) })"
+          @contextmenu="openSearchCardMenu($event, item)"
+        />
       </div>
       <div v-else-if="!searching && !searchError" class="empty">
         <div class="empty-icon" aria-hidden="true">
@@ -793,25 +784,27 @@ function openReader(chapter: ComicChapter) {
     </template>
 
     <Teleport to="body">
-      <div
-        v-if="searchCardMenu"
-        class="card-context-menu"
-        :style="{ left: `${searchCardMenu.x}px`, top: `${searchCardMenu.y}px` }"
-        @click.stop
-      >
-        <button
-          type="button"
-          class="card-context-item"
-          @click="quickDownloadComic({ comicId: searchCardMenu.item.id, title: searchCardMenu.item.title, cover: coverUrl(searchCardMenu.item.cover) })"
+      <Transition name="menu-pop">
+        <div
+          v-if="searchCardMenu"
+          class="card-context-menu"
+          :style="{ left: `${searchCardMenu.x}px`, top: `${searchCardMenu.y}px` }"
+          @click.stop
         >
-          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg>
-          {{ t('comics.quickDownloadAll') }}
-        </button>
-        <button type="button" class="card-context-item" @click="openDetail(searchCardMenu.item); closeSearchCardMenu()">
-          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 10v6M12 7h.01"/></svg>
-          {{ t('comics.openDetail') }}
-        </button>
-      </div>
+          <button
+            type="button"
+            class="card-context-item"
+            @click="quickDownloadComic({ comicId: searchCardMenu.item.id, title: searchCardMenu.item.title, cover: coverUrl(searchCardMenu.item.cover) })"
+          >
+            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg>
+            {{ t('comics.quickDownloadAll') }}
+          </button>
+          <button type="button" class="card-context-item" @click="openDetail(searchCardMenu.item); closeSearchCardMenu()">
+            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 10v6M12 7h.01"/></svg>
+            {{ t('comics.openDetail') }}
+          </button>
+        </div>
+      </Transition>
     </Teleport>
   </div>
 </template>
@@ -892,8 +885,15 @@ function openReader(chapter: ComicChapter) {
 @keyframes lr-spin { to { transform: rotate(360deg); } }
 .card-context-menu {
   position: fixed; z-index: 999; min-width: 156px;
-  background: var(--surface-1); border: 1px solid var(--line);
+  transform-origin: top left;
+  background: color-mix(in srgb, var(--card) 88%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  backdrop-filter: blur(24px) saturate(1.4);
+  border: 1px solid color-mix(in srgb, var(--border-strong) 65%, transparent);
   border-radius: var(--radius-lg); padding: 5px; box-shadow: var(--shadow-lg);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .card-context-menu { background: var(--card); }
 }
 .card-context-item {
   width: 100%; display: flex; align-items: center; gap: 8px;
@@ -932,7 +932,7 @@ function openReader(chapter: ComicChapter) {
 .load-more { display: flex; justify-content: center; padding: 22px 0; }
 
 .browse-panel { margin-top: 4px; }
-.detail-head { display: flex; gap: 22px; margin: 8px 0 20px; }
+.detail-head { display: flex; gap: 22px; margin: 8px 0 20px; animation: lr-detail-in var(--dur-slow) var(--ease); }
 .detail-cover { width: 176px; flex: none; }
 .detail-meta { min-width: 0; flex: 1; }
 .detail-meta h2 { font-size: 22px; margin: 0 0 8px; }

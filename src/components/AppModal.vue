@@ -2,7 +2,6 @@
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { t } from '../i18n'
 import { useRouter } from 'vue-router'
-import { isTauri } from '../storage/types'
 
 const props = defineProps<{ title: string; description?: string; initialFocus?: string; wide?: boolean }>()
 const router = useRouter()
@@ -15,8 +14,6 @@ const inertElements: Array<[HTMLElement, boolean]> = []
 const scrollElements: Array<[HTMLElement, string]> = []
 let removeNavigationGuard: (() => void) | undefined
 let closeWatcher: { destroy(): void } | undefined
-let removeAndroidBack: (() => void) | undefined
-let disposed = false
 const focusable = () => [...(panel.value?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), [href], [tabindex="0"]') ?? [])].filter(el => el.getClientRects().length)
 function keydown(event: KeyboardEvent) {
   if (mask.value?.inert) return
@@ -46,19 +43,7 @@ onMounted(async () => {
     emit('close')
     return false
   })
-  // Android can have no WebView history (for example after restoring the app).
-  // Handle Back while the modal exists so it closes instead of exiting the app.
-  if (isTauri() && /Android/i.test(navigator.userAgent)) {
-    void import('@tauri-apps/api/app').then(async ({ onBackButtonPress }) => {
-      if (disposed) return
-      const listener = await onBackButtonPress(() => {
-        if (!disposed && !mask.value?.inert) emit('close')
-      })
-      if (disposed) await listener.unregister()
-      else removeAndroidBack = () => { void listener.unregister() }
-    }).catch(error => console.warn('Modal Back listener unavailable', error))
-  }
-  // Browser close requests (Escape / supported mobile browsers) require no system UI.
+  // Browser close requests (Escape) require no system UI.
   const Watcher = (window as unknown as { CloseWatcher?: new () => EventTarget & { destroy(): void } }).CloseWatcher
   if (Watcher) {
     const watcher = new Watcher()
@@ -71,8 +56,6 @@ onMounted(async () => {
   target?.scrollIntoView({ block: 'nearest' })
 })
 onBeforeUnmount(() => {
-  disposed = true
-  removeAndroidBack?.()
   removeNavigationGuard?.()
   closeWatcher?.destroy()
   for (const [el, value] of inertElements) el.inert = value
