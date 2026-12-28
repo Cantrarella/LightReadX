@@ -184,6 +184,14 @@ export function chapterRequestId(chapter: ComicChapter): string {
   return chapter.requestId ?? chapter.storageChapterId ?? chapter.id
 }
 
+/** 剥离附在 BookMeta.description 尾部的合集/排序元标记，保留原始章节键或简介 */
+export function stripSeriesMetaTags(description?: string): string {
+  if (!description) return ''
+  return description
+    .replace(/\s*\[(?:series:[^\]]*|order:\d+(?:\.\d+)?)\]/g, '')
+    .trim()
+}
+
 /**
  * 章节在藏书里的唯一键, 下载入库时写进 BookMeta.description。
  * 用来识别「这一章已经下过了」——只靠任务表去重不够, 用户清掉下载记录后照样会再入一本。
@@ -191,6 +199,30 @@ export function chapterRequestId(chapter: ComicChapter): string {
  */
 export function chapterKey(uuid: string, comicId: string, chapterId: string): string {
   return `${uuid} · ${comicId} · ${chapterId}`
+}
+
+/** 生成带原站章节序号的入库 description，同时保持与 chapterKey 前缀兼容 */
+export function chapterDescription(
+  uuid: string,
+  comicId: string,
+  chapterId: string,
+  order?: number,
+): string {
+  const base = chapterKey(uuid, comicId, chapterId)
+  if (typeof order === 'number' && Number.isFinite(order) && order >= 0) {
+    return `${base} [order:${order}]`
+  }
+  return base
+}
+
+/** 判断某本藏书的 description 是否匹配指定漫画源章节键（兼容附带 [series:...] / [order:...] 元标记） */
+export function matchesChapterKey(
+  description: string | undefined,
+  uuid: string,
+  comicId: string,
+  chapterId: string,
+): boolean {
+  return stripSeriesMetaTags(description) === chapterKey(uuid, comicId, chapterId)
 }
 
 /** 搜索结果封面 URL (Breeze 的 cover 是对象, 个别插件直接给字符串) */

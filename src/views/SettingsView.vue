@@ -30,7 +30,7 @@ import { clearAllSourceSessions } from '../services/comicPlugin/sourceSession'
 import { clearAllComicCoverMemory, getComicCoverMemoryCount } from '../composables/useComicCovers'
 import { clearReflowCache, reflowCacheStats } from '../services/pdfReflow/cache'
 import { clearFinished, downloadState, initDownloads } from '../services/comicPlugin/downloadCenter'
-import { errorText, redactUrls } from '../services/errorText'
+import { errorText } from '../services/errorText'
 import {
   CURRENT_VERSION,
   checkUpdate, pickDownloads, openDownload, canInAppInstall,
@@ -39,14 +39,11 @@ import {
 } from '../services/updater'
 import { t } from '../i18n'
 import { bossKeyLabel, shortcutFromEvent, stealthSupported, STEALTH_BG_MIN, STEALTH_TEXT_MIN } from '../services/stealth'
-import { providerById, chatStream } from '../services/ai'
 import { UI_STYLE_OPTIONS } from '../services/uiStyle'
 import {
   checkWebOtaUpdate, clearWebOta, getWebOtaStatus, installWebOta, restartAppForOta,
   type WebOtaRemoteInfo, type WebOtaStatus,
 } from '../services/webOta'
-import AiProviderPicker from '../components/settings/AiProviderPicker.vue'
-import LocalModelPack from '../components/LocalModelPack.vue'
 
 const settings = useSettings()
 
@@ -416,9 +413,7 @@ watch(() => settings.syncSettings, on => {
 const navSections = computed(() => [
   { id: 'sync', label: t('settings.syncSection') },
   { id: 'general', label: t('settings.general') },
-  { id: 'features', label: t('settings.features') },
   { id: 'reading', label: t('settings.navReading') },
-  { id: 'ai', label: t('settings.aiTitle') },
   { id: 'data', label: t('settings.data') },
   { id: 'storage', label: t('settings.storage') },
   { id: 'network', label: t('settings.network') },
@@ -504,7 +499,6 @@ const appearanceLabel = computed(() => t(APPEARANCE_OPTIONS.find(o => o.value ==
 const GOAL_PRESETS = [0, 10, 15, 20, 30, 45, 60, 90, 120]
 const goalOptions = computed(() => [...new Set([...GOAL_PRESETS, settings.dailyGoalMinutes])].sort((a, b) => a - b))
 const accountEmail = computed(() => accountState.account?.email ?? '')
-const aiProviderLabel = computed(() => t(`aiProvider.${aiPreset.value.id}`))
 const proxyValue = computed(() => (isTauri() ? settings.httpProxy : settings.corsProxy) ? t('settings.proxyOn') : t('settings.proxyOff'))
 function pickSheet(run: () => void) {
   run()
@@ -597,66 +591,6 @@ onMounted(async () => {
   const storage = await getStorage()
   storageKind.value = storage.kind
 })
-
-// ---- AI 助手 ----
-const aiTesting = ref(false)
-const aiTestResult = ref('')
-let prevAiProvider = settings.aiProvider
-
-function onAiProviderChange() {
-  const nextId = settings.aiProvider
-  const prevId = prevAiProvider
-  prevAiProvider = nextId
-  const profiles = { ...(settings.aiProfiles ?? {}) }
-  // 把切走前那家服务商的地址 / 模型 / Key 记住，换回来时原样填上且不把 Key 带给别家
-  const remembered = prevId !== 'trial' && prevId !== nextId
-  if (remembered && (settings.aiBaseUrl.trim() || settings.aiModel.trim() || settings.aiApiKey.trim())) {
-    profiles[prevId] = { baseUrl: settings.aiBaseUrl, model: settings.aiModel, apiKey: settings.aiApiKey }
-    settings.aiProfiles = profiles
-  }
-  const preset = providerById(nextId)
-  const saved = nextId !== 'trial' ? profiles[nextId] : undefined
-  settings.aiBaseUrl = saved?.baseUrl ?? (preset.id !== 'custom' ? preset.baseUrl : '')
-  settings.aiModel = saved?.model ?? (preset.id !== 'custom' ? preset.defaultModel : '')
-  settings.aiApiKey = saved?.apiKey ?? (remembered ? '' : settings.aiApiKey)
-  aiTestResult.value = ''
-}
-
-/** 预设服务商的接口地址已自动填好, 默认收起; 自定义或改过时展开 */
-const aiBaseUrlOpen = ref(false)
-const aiShowBaseUrl = computed(() => {
-  const preset = providerById(settings.aiProvider)
-  return aiBaseUrlOpen.value || preset.id === 'custom' || !settings.aiBaseUrl || settings.aiBaseUrl !== preset.baseUrl
-})
-
-const aiPreset = computed(() => providerById(settings.aiProvider))
-const aiNeedsKey = computed(() => aiPreset.value.needsKey || aiPreset.value.id === 'custom')
-const aiDocsUrl = computed(() => providerById(settings.aiProvider).docsUrl ?? '')
-
-async function testAi() {
-  if (aiTesting.value) return
-  aiTesting.value = true
-  aiTestResult.value = ''
-  const started = performance.now()
-  try {
-    let got = ''
-    const timeout = new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout 20s')), 20000))
-    await Promise.race([
-      (async () => {
-        for await (const delta of chatStream([{ role: 'user', content: '请回复: OK' }])) {
-          got += delta
-          if (got.length >= 2) break
-        }
-      })(),
-      timeout,
-    ])
-    aiTestResult.value = `✅ ${t('settings.aiTestOk', { ms: Math.round(performance.now() - started), reply: got.slice(0, 20) })}`
-  } catch (e: any) {
-    aiTestResult.value = `❌ ${redactUrls(String(e?.message ?? e))}`
-  } finally {
-    aiTesting.value = false
-  }
-}
 
 // ---- 版本与更新 ----
 const updateInfo = ref<UpdateInfo | null>(null)
@@ -1129,31 +1063,6 @@ const APPEARANCE_OPTIONS = [
       </div>
       <p class="pl-foot">{{ t('settings.phoneTypographyHint') }}</p>
 
-      <div class="pl-label">{{ t('settings.phoneAiGroup') }}</div>
-      <div class="pl-group">
-        <button type="button" class="pl-row" @click="openPhonePage('ai')">
-          <span class="pl-ico tone-purple" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM18.5 16l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></svg></span>
-          <span class="pl-text"><span class="pl-title">{{ t('settings.aiTitle') }}</span></span>
-          <span class="pl-value">{{ aiProviderLabel }}</span><svg class="pl-chev" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m9 6 6 6-6 6"/></svg>
-        </button>
-      </div>
-
-      <div class="pl-label">{{ t('settings.features') }}</div>
-      <div class="pl-group">
-        <label class="pl-row">
-          <span class="pl-ico tone-brand" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3l3 3-3 3M20 6H5M7 21l-3-3 3-3M4 18h15"/></svg></span>
-          <span class="pl-text"><span class="pl-title">{{ t('settings.featureTransfer') }}</span><span class="pl-desc">{{ t('settings.featureTransferDesc') }}</span></span>
-          <span class="switch">
-            <input v-model="settings.features.transfer" type="checkbox" role="switch" :aria-label="t('settings.featureTransfer')" :aria-checked="settings.features.transfer" />
-            <span class="switch-track" aria-hidden="true"></span>
-          </span>
-        </label>
-        <router-link v-if="settings.features.transfer" to="/transfer" class="pl-row pl-sub">
-          <span class="pl-text"><span class="pl-title">{{ t('transfer.settingsEntry') }}</span></span><svg class="pl-chev" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m9 6 6 6-6 6"/></svg>
-        </router-link>
-      </div>
-      <p class="pl-foot">{{ t('settings.featuresDesc') }}</p>
-
       <div class="pl-label">{{ t('settings.data') }}</div>
       <div class="pl-group">
         <button type="button" class="pl-row" @click="phoneSheet = 'backup'">
@@ -1243,15 +1152,6 @@ const APPEARANCE_OPTIONS = [
             </span>
           </label>
         </div>
-        <!-- 互传入口 (手机底部标签栏没有「互传」); 「功能」里关闭互传时隐藏 -->
-        <router-link v-if="settings.features.transfer" to="/transfer" class="transfer-entry">
-          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M16.3 3.3a1 1 0 0 1 1.4 0l3 3a1 1 0 0 1 0 1.4l-3 3a1 1 0 1 1-1.4-1.4L17.58 8H5a1 1 0 0 1 0-2h12.59l-1.3-1.3a1 1 0 0 1 0-1.4zM7.7 13.3a1 1 0 0 1 0 1.4L6.42 16H19a1 1 0 1 1 0 2H6.41l1.3 1.3a1 1 0 1 1-1.42 1.4l-3-3a1 1 0 0 1 0-1.4l3-3a1 1 0 0 1 1.42 0z" /></svg>
-          <span class="toggle-text">
-            <span class="row-title">{{ t('transfer.settingsEntry') }}</span>
-            <span class="row-desc">{{ t('transfer.settingsEntryDesc') }}</span>
-          </span>
-          <svg class="transfer-entry-chevron" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
-        </router-link>
       </div>
 
       <!-- 轻阅账号 -->
@@ -1454,22 +1354,6 @@ const APPEARANCE_OPTIONS = [
     </section>
 
 
-    <!-- 功能: 可选功能开关 (默认关) -->
-    <section v-show="showSection('features')" id="settings-features" class="card section" aria-labelledby="settings-features-heading">
-      <h2 id="settings-features-heading" tabindex="-1">{{ t('settings.features') }}</h2>
-      <p class="section-desc">{{ t('settings.featuresDesc') }}</p>
-      <label class="toggle-row">
-        <span class="toggle-text">
-          <span class="row-title">{{ t('settings.featureTransfer') }}</span>
-          <span class="row-desc">{{ t('settings.featureTransferDesc') }}</span>
-        </span>
-        <span class="switch">
-          <input v-model="settings.features.transfer" type="checkbox" role="switch" :aria-label="t('settings.featureTransfer')" :aria-checked="settings.features.transfer" />
-          <span class="switch-track" aria-hidden="true"></span>
-        </span>
-      </label>
-    </section>
-
     <!-- 阅读 -->
     <section v-show="showSection('reading')" id="settings-reading" class="card section" aria-labelledby="settings-reading-heading">
       <h2 id="settings-reading-heading" tabindex="-1">{{ t('settings.reading') }}</h2>
@@ -1596,42 +1480,6 @@ const APPEARANCE_OPTIONS = [
         </label>
       </div>
     </section>
-
-    <!-- AI 助手 -->
-    <section v-show="showSection('ai')" id="settings-ai" class="card section" aria-labelledby="settings-ai-heading">
-      <h2 id="settings-ai-heading" tabindex="-1">{{ t('settings.aiTitle') }}</h2>
-      <p class="section-desc">{{ t('settings.aiDesc') }}</p>
-      <div class="field-grid ai-fields">
-        <div class="field field-wide">
-          <label class="field-label" for="ai-provider">{{ t('settings.aiProvider') }}</label>
-          <AiProviderPicker v-model="settings.aiProvider" @change="onAiProviderChange" />
-          <p class="ai-provider-hint">{{ t(`aiProvider.${aiPreset.id}Desc`) }}</p>
-        </div>
-        <div class="field">
-          <label class="field-label" for="ai-model">{{ t('settings.aiModelLabel') }}</label>
-          <input id="ai-model" v-model="settings.aiModel" class="input" autocapitalize="off" spellcheck="false" :placeholder="t('settings.aiModelPh')" />
-        </div>
-        <div v-if="aiShowBaseUrl" class="field field-wide">
-          <label class="field-label" for="ai-base-url">{{ t('settings.aiBaseUrlLabel') }}</label>
-          <input id="ai-base-url" v-model="settings.aiBaseUrl" class="input" type="url" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="https://api.siliconflow.cn/v1" />
-        </div>
-        <div v-if="aiNeedsKey" class="field field-wide">
-          <label class="field-label" for="ai-key">API Key</label>
-          <input id="ai-key" v-model="settings.aiApiKey" class="input" type="password" :placeholder="t('settings.aiKeyPh')" autocomplete="new-password" />
-        </div>
-      </div>
-      <div class="ai-actions">
-        <button class="btn btn-primary" :disabled="aiTesting || !settings.aiBaseUrl.trim() || !settings.aiModel.trim() || (aiPreset.needsKey && !settings.aiApiKey.trim())" @click="testAi">
-          {{ aiTesting ? t('settings.testing') : t('settings.aiTest') }}
-        </button>
-        <button v-if="!aiShowBaseUrl" type="button" class="link-btn" @click="aiBaseUrlOpen = true">{{ t('settings.aiEditBaseUrl') }}</button>
-        <button v-if="aiDocsUrl" type="button" class="link-btn" @click="download(aiDocsUrl)">{{ t('settings.aiGetKey') }}</button>
-      </div>
-      <div v-if="aiTestResult" class="dav-info ai-result" role="status">{{ aiTestResult }}</div>
-      <LocalModelPack />
-      <LocalModelPack kind="tts" />
-    </section>
-
 
     <!-- 数据 -->
     <section v-show="showSection('data')" id="settings-data" class="card section" aria-labelledby="settings-data-heading">

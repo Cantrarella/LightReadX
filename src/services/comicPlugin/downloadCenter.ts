@@ -13,7 +13,7 @@ import {
 } from './download'
 import { cacheDropTask } from './downloadCache'
 import { notifyDownloadDone } from './notify'
-import { chapterKey, chapterRequestId } from './normalize'
+import { chapterRequestId, matchesChapterKey, stripSeriesMetaTags } from './normalize'
 import { getStorage } from '../../storage'
 import { useSettings } from '../../stores/settings'
 import { useLibrary } from '../../stores/library'
@@ -27,6 +27,8 @@ export interface DownloadTask {
   uuid: string
   comicId: string
   chapterId: string
+  /** 原站章节顺序（用于书架合集与阅读器准确排序） */
+  chapterOrder?: number
   comicTitle: string
   chapterName: string
   cover?: string
@@ -141,12 +143,12 @@ export function findTask(uuid: string, comicId: string, chapter: ComicChapter | 
 
 function isLegacyDownload(book: BookMeta, uuid: string, comicId: string, fileName?: string): boolean {
   return !!fileName && book.source === '漫画源下载'
-    && book.description === `${uuid} · ${comicId}` && book.fileName === fileName
+    && stripSeriesMetaTags(book.description) === `${uuid} · ${comicId}` && book.fileName === fileName
 }
 
 export function matchesDownloadedBook(task: DownloadTask, book: BookMeta): boolean {
   if (book.id !== task.bookId) return false
-  if (book.description === chapterKey(task.uuid, task.comicId, task.chapterId)) return true
+  if (matchesChapterKey(book.description, task.uuid, task.comicId, task.chapterId)) return true
   const fileName = safeFileName(`${task.comicTitle} - ${task.chapterName}.cbz`)
   return isLegacyDownload(book, task.uuid, task.comicId, fileName)
 }
@@ -164,8 +166,7 @@ export async function findDownloadedBook(
 ): Promise<BookMeta | undefined> {
   try {
     const books = await (await getStorage()).listBooks()
-    const key = chapterKey(uuid, comicId, chapterId)
-    const byKey = books.find(b => b.description === key)
+    const byKey = books.find(b => matchesChapterKey(b.description, uuid, comicId, chapterId))
     if (byKey) return byKey
     return books.find(b => isLegacyDownload(b, uuid, comicId, fileName))
   } catch {
@@ -252,6 +253,7 @@ export async function enqueue(input: {
     uuid: input.uuid,
     comicId: input.comicId,
     chapterId,
+    chapterOrder: input.chapter.order,
     comicTitle: input.comicTitle,
     chapterName: input.chapter.name || chapterId,
     cover: input.cover,
@@ -324,6 +326,7 @@ async function run(task: DownloadTask) {
       id: task.chapterId,
       requestId: task.chapterId,
       name: task.chapterName,
+      order: task.chapterOrder,
     } as ComicChapter
     const result = await downloadChapterAsCbz(task.uuid, task.comicId, chapter, {
       taskGroupKey: task.id,

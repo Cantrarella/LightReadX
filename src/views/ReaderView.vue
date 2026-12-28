@@ -46,13 +46,11 @@ import { t } from '../i18n'
 import { siteUrlForRepoPath } from '../services/siteLinks'
 import { matchesMQ, MQ } from '../composables/useMediaQuery'
 import { searchBook, type SearchHit } from '../services/bookSearch'
-import { explainPrompt, plainAiText } from '../services/ai'
 import TocList, { type TocItem } from '../components/TocList.vue'
 import ReadingModePanel from '../components/ReadingModePanel.vue'
 import TypographyPanel, { type TypographySection } from '../components/TypographyPanel.vue'
 import ReadingModeMini from '../components/ReadingModeMini.vue'
 import { useReadingModes } from '../composables/useReadingModes'
-import { useReaderAi } from '../composables/useReaderAi'
 import TranslateSheet from '../components/TranslateSheet.vue'
 import { isWholeParagraph, paragraphRange } from '../services/selectParagraph'
 import { zhConvertController } from '../services/zhConvert'
@@ -100,7 +98,7 @@ let smartTocFlat: Array<{ label: string; href: string }> = []
 const currentTocHref = ref<string>()
 const fraction = ref(0)
 const chapterLabel = ref('')
-const panel = ref<'none' | 'toc' | 'annotations' | 'search' | 'ai'>('none')
+const panel = ref<'none' | 'toc' | 'annotations' | 'search'>('none')
 const panelEl = ref<HTMLElement>()
 const settingsOpen = ref(false)
 
@@ -132,7 +130,7 @@ function hideBars() {
 const cancelBarsTimer = () => clearTimeout(barsTimer)
 
 // ---- 面板开关: 同一时间只开一个浮层 (手机端它们都是底部抽屉, 叠在一起会互相遮挡) ----
-type PanelName = 'toc' | 'annotations' | 'search' | 'ai'
+type PanelName = 'toc' | 'annotations' | 'search'
 
 function closeOverlays() {
   panel.value = 'none'
@@ -325,26 +323,6 @@ const searching = ref(false)
 const searchTruncated = ref(false)
 const searchOpts = reactive({ caseSensitive: false, wholeWord: false, regex: false })
 let searchSession = 0
-
-// ---- AI 阅读助手 ----
-const ai = useReaderAi({
-  meta: () => meta.value,
-  chapterLabel: () => chapterLabel.value,
-  settings,
-})
-// 模板里要自动解包 ref, 解构到顶层 (composable 返回的 ref 藏在对象里不会自动 .value)
-// aiListEl 例外: 模板 ref 直接绑定 ai.aiListEl, 不单独解构 (避开 noUnusedLocals 误报)
-const { aiMessages, aiInput, aiStreaming, aiReady, sendAi, clearAi, stopAi, useTrialAi, openRegister } = ai
-
-/** 划词 → AI 解读 */
-function aiExplainSelection() {
-  if (!selection.value) return
-  const text = selection.value.text.slice(0, 1500)
-  selection.value = null
-  panel.value = 'ai'
-  showBars()
-  sendAi(explainPrompt(text, settings.language))
-}
 
 // 自动阅读: 翻页模式每隔 N 秒翻一页; 滚动模式 (含竖屏单页滚动) 匀速平滑滚动, 约 N 秒滚过一屏。
 // autoReading 表示开着 (含暂停中), autoPaused 为用户暂停 (轻点正文 / 迷你条)
@@ -2874,10 +2852,8 @@ const dj = useDianjing({
       activeAnnotation.value = saved
     } else toast(t('reader.highlighted'), 'success')
   },
-  openAi: prompt => {
+  openAi: () => {
     closeOverlays()
-    panel.value = 'ai'
-    void sendAi(prompt)
   },
   beforeOverlay: closeOverlays,
   // 点睛阅读基础版 = 按词着色 (绘制在阅读模式里)
@@ -3181,9 +3157,6 @@ onBeforeUnmount(() => {
         <button class="icon-btn desk-only" :class="{ 'auto-on': ttsState !== 'stopped' }" :title="t('tts.title')" @click="openTTSPanel">
           <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M12 3a7 7 0 0 0-7 7v1.1A3.5 3.5 0 0 0 3 14.5v2A3.5 3.5 0 0 0 6.5 20H8a1 1 0 0 0 1-1v-7a1 1 0 0 0-1-1h-.9A5 5 0 0 1 12 5a5 5 0 0 1 4.9 6H16a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h1.5a3.5 3.5 0 0 0 3.5-3.5v-2a3.5 3.5 0 0 0-2-3.16V10a7 7 0 0 0-7-7z"/></svg>
         </button>
-        <button class="icon-btn" :class="{ 'auto-on': panel === 'ai' }" :title="t('ai.title')" @click="togglePanel('ai')">
-          <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M12 2.5a1 1 0 0 1 .95.69l1.4 4.3a3 3 0 0 0 1.92 1.92l4.3 1.4a1 1 0 0 1 0 1.9l-4.3 1.4a3 3 0 0 0-1.92 1.92l-1.4 4.3a1 1 0 0 1-1.9 0l-1.4-4.3a3 3 0 0 0-1.92-1.92l-4.3-1.4a1 1 0 0 1 0-1.9l4.3-1.4a3 3 0 0 0 1.92-1.92l1.4-4.3A1 1 0 0 1 12 2.5zm7.5 12.7a.8.8 0 0 1 .76.55l.42 1.28a1.6 1.6 0 0 0 1.02 1.02l1.28.42a.8.8 0 0 1 0 1.52l-1.28.42a1.6 1.6 0 0 0-1.02 1.02l-.42 1.28a.8.8 0 0 1-1.52 0l-.42-1.28a1.6 1.6 0 0 0-1.02-1.02l-1.28-.42a.8.8 0 0 1 0-1.52l1.28-.42a1.6 1.6 0 0 0 1.02-1.02l.42-1.28a.8.8 0 0 1 .76-.55z"/></svg>
-        </button>
         <button
           class="icon-btn ambient-btn"
           :class="{ 'auto-on': ambientPanel || ambient.state.playing }"
@@ -3411,7 +3384,6 @@ onBeforeUnmount(() => {
       <button v-if="canSelectParagraph" class="btn btn-sm" @click="selectParagraph"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 10h16M4 14h16M4 18h10"/><path d="M2 4v16M22 4v16" stroke-dasharray="2 2"/></svg>{{ t('reader.selectParagraph') }}</button>
       <button class="btn btn-sm" @click="translateSelection"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h9M8.5 3v2M6 5c.6 3 2.6 5.6 5.5 7M11 5c-.8 3.3-3.2 6.2-6.5 7.5M13 21l4-9 4 9M14.4 18h5.2"/></svg>{{ t('translate.title') }}</button>
       <button class="btn btn-sm" @click="notes.cardFromSelection(selection.text, chapterLabel); dismissSelection()"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M6 3h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm0 2v14h12V5H6zm2.6 3.2c.5-.6 1.3-1 2.1-1.1l.3 1.3c-.5.1-.9.4-1.1.8.9.2 1.5 1 1.5 1.9a2 2 0 0 1-2.1 2c-1.2 0-2-1-2-2.3 0-1 .4-1.9 1.3-2.6zm5 0c.5-.6 1.3-1 2.1-1.1l.3 1.3c-.5.1-.9.4-1.1.8.9.2 1.5 1 1.5 1.9a2 2 0 0 1-2.1 2c-1.2 0-2-1-2-2.3 0-1 .4-1.9 1.3-2.6zM8 15h8v2H8v-2z"/></svg>{{ t('notes.makeCard') }}</button>
-      <button class="btn btn-sm" @click="aiExplainSelection"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M10 3a1 1 0 0 1 .95.68l1.3 3.9a3 3 0 0 0 1.9 1.9l3.9 1.3a1 1 0 0 1 0 1.9l-3.9 1.3a3 3 0 0 0-1.9 1.9l-1.3 3.9a1 1 0 0 1-1.9 0l-1.3-3.9a3 3 0 0 0-1.9-1.9l-3.9-1.3a1 1 0 0 1 0-1.9l3.9-1.3a3 3 0 0 0 1.9-1.9l1.3-3.9A1 1 0 0 1 10 3zm8-1a1 1 0 0 1 .95.68l.4 1.2.97.32a1 1 0 0 1 0 1.9l-.97.32-.4 1.2a1 1 0 0 1-1.9 0l-.4-1.2-.97-.32a1 1 0 0 1 0-1.9l.97-.32.4-1.2A1 1 0 0 1 18 2z"/></svg>{{ t('ai.explain') }}</button>
       <button v-if="dj.selectionKey.value" class="btn btn-sm" @click="dj.openKeyCard(); selection = null">{{ t('dianjing.why') }}</button>
       <button v-if="!fixedLayout" class="btn btn-sm" @click="listenFromSelection"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M12 3a7 7 0 0 0-7 7v1.1A3.5 3.5 0 0 0 3 14.5v2A3.5 3.5 0 0 0 6.5 20H8a1 1 0 0 0 1-1v-7a1 1 0 0 0-1-1h-.9A5 5 0 0 1 12 5a5 5 0 0 1 4.9 6H16a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h1.5a3.5 3.5 0 0 0 3.5-3.5v-2a3.5 3.5 0 0 0-2-3.16V10a7 7 0 0 0-7-7z"/></svg>{{ t('tts.listenFromSelection') }}</button>
       <!-- 互传: 划词发送到其他设备 -->
@@ -3673,44 +3645,6 @@ onBeforeUnmount(() => {
           <button class="btn btn-sm btn-primary anno-copy-all" @click="notes.copyAll()">{{ t('notes.copyAll', { n: highlights.length }) }}</button>
           <button class="btn btn-sm" @click="notes.openExport()">{{ t('notes.export') }}</button>
         </div>
-      </template>
-
-      <template v-else-if="panel === 'ai'">
-        <h3 class="ai-title"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M10 3a1 1 0 0 1 .95.68l1.3 3.9a3 3 0 0 0 1.9 1.9l3.9 1.3a1 1 0 0 1 0 1.9l-3.9 1.3a3 3 0 0 0-1.9 1.9l-1.3 3.9a1 1 0 0 1-1.9 0l-1.3-3.9a3 3 0 0 0-1.9-1.9l-3.9-1.3a1 1 0 0 1 0-1.9l3.9-1.3a3 3 0 0 0 1.9-1.9l1.3-3.9A1 1 0 0 1 10 3zm8-1a1 1 0 0 1 .95.68l.4 1.2.97.32a1 1 0 0 1 0 1.9l-.97.32-.4 1.2a1 1 0 0 1-1.9 0l-.4-1.2-.97-.32a1 1 0 0 1 0-1.9l.97-.32.4-1.2A1 1 0 0 1 18 2z"/></svg>{{ t('ai.title') }}</h3>
-        <div v-if="!aiReady()" class="ai-setup">
-          <p>{{ t('ai.setupHint') }}</p>
-          <ol class="ai-steps">
-            <li>{{ t('ai.step1') }}</li>
-            <li>{{ t('ai.step2') }}</li>
-            <li>{{ t('ai.step3') }}</li>
-          </ol>
-          <div class="ai-setup-actions">
-            <button class="btn btn-sm btn-primary" @click="useTrialAi">{{ t('ai.useTrial') }}</button>
-            <button class="btn btn-sm" @click="openRegister">{{ t('ai.register') }}</button>
-            <button class="btn btn-sm" @click="router.push('/settings')">{{ t('ai.goSettings') }}</button>
-          </div>
-          <p class="ai-setup-alt">{{ t('ai.setupAlt') }}</p>
-        </div>
-        <template v-else>
-          <div ref="ai.aiListEl" class="panel-body ai-list">
-            <p v-if="!aiMessages.length" class="panel-empty">{{ t('ai.intro') }}</p>
-            <div v-for="(m, i) in aiMessages" :key="i" class="ai-msg" :class="m.role">
-              <div class="ai-bubble">{{ m.role === 'assistant' ? plainAiText(m.content) : m.content }}<span v-if="m.role === 'assistant' && aiStreaming && i === aiMessages.length - 1" class="ai-cursor">▍</span></div>
-            </div>
-          </div>
-          <div class="ai-input-row">
-            <input
-              v-model="aiInput"
-              class="input"
-              :placeholder="t('ai.placeholder')"
-              :disabled="aiStreaming"
-              @keyup.enter="sendAi()"
-            />
-            <button v-if="aiStreaming" class="btn btn-sm" @click="stopAi">{{ t('common.stop') }}</button>
-            <button v-else class="btn btn-sm btn-primary" :disabled="!aiInput.trim()" @click="sendAi()">{{ t('ai.send') }}</button>
-          </div>
-          <button v-if="aiMessages.length" class="btn btn-sm ai-clear" @click="clearAi">{{ t('ai.clear') }}</button>
-        </template>
       </template>
 
       <template v-else>

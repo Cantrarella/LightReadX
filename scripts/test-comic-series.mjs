@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { findLocalComicSeries, groupComicShelf, parseDownloadSeriesKey } from '../src/services/comicSeries.ts'
+import {
+  findLocalComicSeries,
+  groupComicShelf,
+  parseChineseNumber,
+  parseDownloadSeriesKey,
+  setChapterOrderTag,
+  setManualSeriesTag,
+} from '../src/services/comicSeries.ts'
+import { chapterDescription, matchesChapterKey } from '../src/services/comicPlugin/normalize.ts'
 
 const makeComic = (id, title, overrides = {}) => ({
   id,
@@ -93,4 +101,86 @@ test('numeric-only series title falls back to real title inferred from chapter n
   const items = groupComicShelf(books)
   assert.equal(items.length, 1)
   assert.equal(items[0].cardBook.title, '[xixi避難所] [灰同(灰司)] 白薔薇伯母さんの秘め事')
+})
+
+test('explicit [order:N] from source download preserves original chapter order even with unrelated titles', () => {
+  const books = [
+    makeComic('ch3', '某漫画 - 终章·归途', { description: chapterDescription('jm', '555', 'ch3', 3) }),
+    makeComic('ch1', '某漫画 - 启程之日', { description: chapterDescription('jm', '555', 'ch1', 1) }),
+    makeComic('ch2', '某漫画 - 暗流涌动', { description: chapterDescription('jm', '555', 'ch2', 2) }),
+  ]
+  assert.equal(matchesChapterKey(books[0].description, 'jm', '555', 'ch3'), true)
+  const items = groupComicShelf(books)
+  assert.equal(items.length, 1)
+  assert.deepEqual(items[0].chapters.map(c => c.book.id), ['ch1', 'ch2', 'ch3'])
+})
+
+test('Chinese numerals and prologue/part/extra words sort in natural reading order', () => {
+  assert.equal(parseChineseNumber('一'), 1)
+  assert.equal(parseChineseNumber('六'), 6)
+  assert.equal(parseChineseNumber('十二'), 12)
+  assert.equal(parseChineseNumber('二十三'), 23)
+
+  const books = [
+    makeComic('c6', '六章漫画 - 第六章', { description: 'jm · 777 · c6' }),
+    makeComic('c2', '六章漫画 - 第二章', { description: 'jm · 777 · c2' }),
+    makeComic('c4', '六章漫画 - 第四章', { description: 'jm · 777 · c4' }),
+    makeComic('c1', '六章漫画 - 第一章', { description: 'jm · 777 · c1' }),
+    makeComic('c5', '六章漫画 - 第五章', { description: 'jm · 777 · c5' }),
+    makeComic('c3', '六章漫画 - 第三章', { description: 'jm · 777 · c3' }),
+  ]
+  const items = groupComicShelf(books)
+  assert.equal(items.length, 1)
+  assert.deepEqual(items[0].chapters.map(c => c.book.id), ['c1', 'c2', 'c3', 'c4', 'c5', 'c6'])
+
+  const parts = [
+    makeComic('p4', '短篇集 - 番外篇', { description: 'jm · 778 · p4' }),
+    makeComic('p3', '短篇集 - 下篇', { description: 'jm · 778 · p3' }),
+    makeComic('p1', '短篇集 - 上篇', { description: 'jm · 778 · p1' }),
+    makeComic('p0', '短篇集 - 序章', { description: 'jm · 778 · p0' }),
+    makeComic('p2', '短篇集 - 中篇', { description: 'jm · 778 · p2' }),
+  ]
+  const partItems = groupComicShelf(parts)
+  assert.deepEqual(partItems[0].chapters.map(c => c.book.id), ['p0', 'p1', 'p2', 'p3', 'p4'])
+})
+
+test('local imported comics with underscore, brackets, and translator suffix auto-group and sort', () => {
+  const books = [
+    makeComic('u2', '进击的巨人_02 [某汉化]', { source: '本地导入', description: undefined }),
+    makeComic('u1', '进击的巨人_01 [某汉化]', { source: '本地导入', description: undefined }),
+    makeComic('u10', '进击的巨人_10 [某汉化]', { source: '本地导入', description: undefined }),
+    makeComic('b2', '海贼王(2)', { source: '本地导入', description: undefined }),
+    makeComic('b1', '海贼王(1)', { source: '本地导入', description: undefined }),
+  ]
+  const items = groupComicShelf(books)
+  assert.equal(items.length, 2)
+  const aot = items.find(i => i.cardBook.title === '进击的巨人')
+  assert.ok(aot)
+  assert.deepEqual(aot.chapters.map(c => c.book.id), ['u1', 'u2', 'u10'])
+  const op = items.find(i => i.cardBook.title === '海贼王')
+  assert.ok(op)
+  assert.deepEqual(op.chapters.map(c => c.book.id), ['b1', 'b2'])
+})
+
+test('manual merge, manual reorder, and detach keep download key intact', () => {
+  const a = makeComic('a', '毫不相干标题甲', { source: '本地导入', description: undefined })
+  const b = makeComic('b', '完全不同名字乙', { source: '本地导入', description: undefined })
+  const c = makeComic('c', '第三本丙', { source: '漫画源下载', description: 'jm · 900 · ch9' })
+
+  a.description = setChapterOrderTag(setManualSeriesTag(a.description, '我的合集'), 2)
+  b.description = setChapterOrderTag(setManualSeriesTag(b.description, '我的合集'), 1)
+  c.description = setChapterOrderTag(setManualSeriesTag(c.description, '我的合集'), 3)
+
+  assert.equal(matchesChapterKey(c.description, 'jm', '900', 'ch9'), true, '手动合集和排序不破坏已下载章节匹配')
+
+  const merged = groupComicShelf([a, b, c])
+  assert.equal(merged.length, 1)
+  assert.equal(merged[0].cardBook.title, '我的合集')
+  assert.deepEqual(merged[0].chapters.map(x => x.book.id), ['b', 'a', 'c'])
+
+  // 移出单章
+  c.description = setManualSeriesTag(c.description, null)
+  const afterDetach = groupComicShelf([a, b, c])
+  assert.equal(afterDetach.length, 2)
+  assert.equal(afterDetach.find(i => i.key === 'c')?.isSeries, false)
 })

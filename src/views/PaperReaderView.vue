@@ -19,7 +19,7 @@ import {
   type PaperParagraph,
 } from '../services/paperText'
 import { translatePage, cachedTranslation } from '../services/paperTranslate'
-import { aiConfigured, chatStream, explainPrompt, plainAiText, readerSystemPrompt, type AiMessage } from '../services/ai'
+import { aiConfigured, plainAiText } from '../services/ai'
 import {
   PdfiumDoc,
   PdfEngineError,
@@ -116,7 +116,6 @@ const currentPage = ref(1)
 const pageInput = ref('1')
 const scroller = ref<HTMLElement>()
 const pagedBox = ref<HTMLElement>()
-const rightPane = ref<HTMLElement>()
 const thumbnailScroller = ref<HTMLElement>()
 const pdfOpenInput = ref<HTMLInputElement>()
 let openingPdf = false
@@ -2251,52 +2250,9 @@ async function copySelection() {
 
 /* ---- 划词 AI 翻译 (点击才触发, 流式输出, 可关闭即取消) ---- */
 
-const SEL_PROMPT =
-  '你是专业的学术论文翻译。把用户给出的论文片段翻译成流畅准确的简体中文: ' +
-  '术语首次出现保留英文原文于括号内, 公式、变量名、引用编号原样保留。只输出译文, 不要任何解释。'
-
 const selTr = ref<{ src: string; out: string; busy: boolean } | null>(null)
 const selTrPos = ref({ x: 0, y: 0 })
 let selTrSession = 0
-
-async function translateSelection() {
-  const s = selection.value
-  if (!s) return
-  if (!aiReady.value) {
-    toast(t('paper.setupHint'), 'error', 5000)
-    router.push('/settings')
-    return
-  }
-  selTrPos.value = clampPop(s.anchor.x - 180, s.anchor.y + 10)
-  window.getSelection()?.removeAllRanges()
-  selection.value = null
-  selTr.value = { src: s.text, out: '', busy: true }
-  const session = ++selTrSession
-  try {
-    // 论文划词 → 学术翻译; 藏书划词 → AI 解读 (中文书场景)
-    const lang = settings.language === 'en' ? 'en' : 'zh'
-    const messages: AiMessage[] = isPaper.value
-      ? [
-          { role: 'system', content: SEL_PROMPT },
-          { role: 'user', content: s.text },
-        ]
-      : [
-          {
-            role: 'system',
-            content: readerSystemPrompt({ title: meta.value?.title, author: meta.value?.author }, '', lang),
-          },
-          { role: 'user', content: explainPrompt(s.text, lang) },
-        ]
-    for await (const delta of chatStream(messages)) {
-      if (session !== selTrSession) return
-      selTr.value.out += delta
-    }
-  } catch (e: any) {
-    if (session === selTrSession) toast(`${t('paper.translateFailed')}: ${e?.message ?? e}`, 'error', 6000)
-  } finally {
-    if (session === selTrSession && selTr.value) selTr.value.busy = false
-  }
-}
 
 function closeSelTr() {
   selTrSession++
@@ -2337,7 +2293,6 @@ const expanded = ref<Set<number>>(new Set())
 const showOrig = ref<Set<string>>(new Set())
 let translateSession = 0
 let mirSettleTimer: ReturnType<typeof setTimeout> | undefined
-let mirScrollScheduled = false
 
 const mirScroller = ref<HTMLElement>()
 const mirScale = ref(1)
@@ -2745,15 +2700,6 @@ function updateMirViewport() {
   mirEvict(cur)
 }
 
-function onMirScroll() {
-  if (mirScrollScheduled) return
-  mirScrollScheduled = true
-  requestAnimationFrame(() => {
-    mirScrollScheduled = false
-    updateMirViewport()
-  })
-}
-
 watch(mirCur, () => {
   expanded.value = new Set()
   clearTimeout(mirSettleTimer)
@@ -2817,31 +2763,6 @@ function startSplit(e: PointerEvent) {
   }
   split.addEventListener('pointermove', move)
   split.addEventListener('pointerup', up)
-}
-
-async function openRight(tab: 'translate') {
-  if (rightTab.value === tab) return closeRight()
-  const wasOpen = rightTab.value !== null
-  cancelTranslate()
-  rightTab.value = tab
-  await nextTick()
-  if (!wasOpen) {
-    // 面板挂载后左栏变窄, 重排原文页
-    await relayout(true)
-    if (rightPane.value) resizeObserver?.observe(rightPane.value)
-  }
-  if (tab === 'translate') {
-    // 对照视图: 独立连续滚动, 打开时跳到左栏当前页
-    mirScroller.value?.addEventListener('scroll', onMirScroll, { passive: true })
-    if (mirScroller.value) resizeObserver?.observe(mirScroller.value)
-    mirCur.value = currentPage.value
-    mirLayoutNow()
-    nextTick(() => {
-      mirGoto(currentPage.value)
-      updateMirViewport()
-      mirSettled()
-    })
-  }
 }
 
 function closeRight() {
@@ -3808,18 +3729,6 @@ onBeforeUnmount(() => {
           >
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="M20 20l-4.2-4.2" /></svg>
           </button>
-          <button
-            v-if="isPaper"
-            type="button"
-            class="top-btn top-accent"
-            :class="{ open: translateOpen }"
-            :title="t('paper.openTranslate')"
-            :disabled="!pageCount"
-            @click="openRight('translate')"
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5h9M8.5 4v1.5M6 5.5c.6 3 2.6 5.4 5.5 6.6M11 5.5c-.7 3.3-2.9 6-6.5 7.5M12.5 20l3.75-9 3.75 9M13.8 17h4.9" /></svg>
-            <span>{{ t('paper.openTranslate') }}</span>
-          </button>
           <div class="reader-more-wrap">
             <button
               type="button"
@@ -4523,7 +4432,7 @@ onBeforeUnmount(() => {
 
       <!-- 右: 翻译 (版式对照 / 段落列表) / AI 辅读
            标签切换在顶栏 (再点当前项即关闭), 面板内不再重复一排标签 -->
-      <div v-if="rightTab" ref="rightPane" class="pane-right" :style="rightPaneStyle">
+      <div v-if="rightTab" class="pane-right" :style="rightPaneStyle">
         <div v-if="!aiReady" class="rt-body">
           <div class="chat-head ai-top">
             <strong>{{ t('paper.translationTitle') }}</strong>
@@ -4617,10 +4526,6 @@ onBeforeUnmount(() => {
       <button type="button" class="sel-act" @click="addHighlight('yellow', true)">
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4.25 3.75h11.5v9H9l-3.25 2.7v-2.7h-1.5z" /><path d="M10 6.25v4M8 8.25h4" /></svg>
         <span>{{ t('reader.writeNote') }}</span>
-      </button>
-      <button type="button" class="sel-act sel-act-ai" @click="translateSelection">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10.2 2.75c.45 3.2 1.85 4.6 5.05 5.05-3.2.45-4.6 1.85-5.05 5.05-.45-3.2-1.85-4.6-5.05-5.05 3.2-.45 4.6-1.85 5.05-5.05Z" /><path d="M15.15 12.65c.2 1.45.85 2.1 2.3 2.3-1.45.2-2.1.85-2.3 2.3-.2-1.45-.85-2.1-2.3-2.3 1.45-.2 2.1-.85 2.3-2.3Z" /></svg>
-        <span>{{ isPaper ? t('paper.selTranslateBtn') : t('ai.explain') }}</span>
       </button>
       <button v-if="isPaper && bdSupported" type="button" class="sel-act" @click="useSelectionAsBdContext">
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4.25h12v11.5H4z" /><path d="M7 7.25h6M7 10h6M7 12.75h3.5" /></svg>

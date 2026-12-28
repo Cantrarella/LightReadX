@@ -10,7 +10,13 @@ import { useSettings } from '../stores/settings'
 import { createInteractiveDuplicateHandler, importFiles } from '../services/importer'
 import { readerPath } from '../services/readerRoute'
 import { isComicFormat } from '../services/comicFormat'
-import { groupComicShelf, type ComicShelfItem } from '../services/comicSeries'
+import {
+  groupComicShelf,
+  setChapterOrderTag,
+  setManualSeriesTag,
+  suggestSeriesTitle,
+  type ComicShelfItem,
+} from '../services/comicSeries'
 import { toast } from '../services/toast'
 import { askConfirm, deleteConfirmOptions } from '../services/confirm'
 import { t } from '../i18n'
@@ -97,6 +103,8 @@ const pluginFileInput = ref<HTMLInputElement>()
 const localComics = computed(() => library.books.filter(b => isComicFormat(b.format)))
 const shelfItems = computed(() => groupComicShelf(localComics.value))
 const activeSeriesKey = ref<string | null>(null)
+const seriesReorderMode = ref(false)
+watch(activeSeriesKey, () => { seriesReorderMode.value = false })
 const activeSeries = computed<ComicShelfItem | null>(() => {
   if (!activeSeriesKey.value) return null
   return shelfItems.value.find(item => item.key === activeSeriesKey.value && item.isSeries) ?? null
@@ -355,6 +363,84 @@ async function batchDelete() {
 
 const renameTarget = ref<ComicShelfItem | null>(null)
 const renameDraft = ref('')
+const showMergeModal = ref(false)
+const mergeTitleDraft = ref('')
+
+function openMergeModal() {
+  if (selectedComics.value.length < 2) return
+  mergeTitleDraft.value = suggestSeriesTitle(selectedComics.value)
+  showMergeModal.value = true
+}
+
+async function confirmMergeSeries() {
+  const title = mergeTitleDraft.value.trim()
+  const books = selectedComics.value
+  if (!title || books.length < 2) return
+  const storage = await (await import('../storage')).getStorage()
+  for (const book of books) {
+    const nextDesc = setManualSeriesTag(book.description, title)
+    await storage.updateBook(book.id, { description: nextDesc })
+    book.description = nextDesc
+  }
+  showMergeModal.value = false
+  selectedIds.value = new Set()
+  manageMode.value = false
+  toast(`已将 ${books.length} 本漫画合并为合集《${title}》`, 'success')
+}
+
+async function moveSeriesChapter(item: ComicShelfItem, index: number, delta: -1 | 1) {
+  const target = index + delta
+  if (target < 0 || target >= item.chapters.length) return
+  const ordered = item.chapters.map(c => c.book)
+  const [moved] = ordered.splice(index, 1)
+  ordered.splice(target, 0, moved)
+  const storage = await (await import('../storage')).getStorage()
+  for (let i = 0; i < ordered.length; i++) {
+    const book = ordered[i]
+    const nextDesc = setChapterOrderTag(book.description, i + 1)
+    if (nextDesc !== (book.description ?? '')) {
+      await storage.updateBook(book.id, { description: nextDesc })
+      book.description = nextDesc
+    }
+  }
+}
+
+async function resetSeriesChapterOrder(item: ComicShelfItem) {
+  const storage = await (await import('../storage')).getStorage()
+  for (const ch of item.chapters) {
+    const nextDesc = setChapterOrderTag(ch.book.description, null)
+    if (nextDesc !== (ch.book.description ?? '')) {
+      await storage.updateBook(ch.book.id, { description: nextDesc })
+      ch.book.description = nextDesc || undefined
+    }
+  }
+  toast('已按名称重新排序', 'success')
+}
+
+async function detachSingleChapter(book: BookMeta, chapterName: string) {
+  const storage = await (await import('../storage')).getStorage()
+  const nextDesc = setChapterOrderTag(setManualSeriesTag(book.description, null), null)
+  await storage.updateBook(book.id, { description: nextDesc })
+  book.description = nextDesc
+  toast(`已将「${chapterName}」移出合集`, 'success')
+}
+
+async function splitWholeSeries(item: ComicShelfItem) {
+  if (!item.isSeries) return
+  const ok = await askConfirm(
+    `确定将《${item.cardBook.title}》拆分为 ${item.chapters.length} 本独立漫画吗？（不会删除文件）`,
+    { title: '拆分合集', confirmLabel: '拆分' },
+  )
+  if (!ok) return
+  const storage = await (await import('../storage')).getStorage()
+  for (const ch of item.chapters) {
+    const nextDesc = setChapterOrderTag(setManualSeriesTag(ch.book.description, null), null)
+    await storage.updateBook(ch.book.id, { description: nextDesc })
+    ch.book.description = nextDesc
+  }
+  activeSeriesKey.value = null
+  toast(`已拆分为 ${item.chapters.length} 本独立漫画`, 'success')
+}
 
 function openRenameItem(item: ComicShelfItem) {
   renameTarget.value = item
@@ -368,10 +454,20 @@ async function confirmRename() {
   if (title === item.cardBook.title) { renameTarget.value = null; return }
   const storage = await (await import('../storage')).getStorage()
   if (item.isSeries) {
+    const isManual = item.key.startsWith('manual:')
     for (const ch of item.chapters) {
-      const nextTitle = `${title} - ${ch.chapterName}`
-      await storage.updateBook(ch.book.id, { title: nextTitle })
-      ch.book.title = nextTitle
+      if (isManual) {
+        const nextDesc = setManualSeriesTag(ch.book.description, title)
+        await storage.updateBook(ch.book.id, { description: nextDesc })
+        ch.book.description = nextDesc
+      } else {
+        const nextTitle = `${title} - ${ch.chapterName}`
+        await storage.updateBook(ch.book.id, { title: nextTitle })
+        ch.book.title = nextTitle
+      }
+    }
+    if (isManual && activeSeriesKey.value === item.key) {
+      activeSeriesKey.value = `manual:${title.normalize('NFKC').trim().toLowerCase()}`
     }
   } else {
     const book = item.resumeBook
@@ -837,6 +933,7 @@ async function updateAllPlugins() {
         <button class="btn btn-sm" @click="selectAll">
           {{ allVisibleSelected ? t('library.deselectAll') : t('library.selectAll') }}
         </button>
+        <button class="btn btn-sm" :disabled="selectedComics.length < 2" @click="openMergeModal">合并为合集</button>
         <button class="btn btn-sm" :disabled="!selectedIds.size" @click="batchPin(!allSelectedPinned)">{{ allSelectedPinned ? t('library.unpin') : t('library.pin') }}</button>
         <button class="btn btn-sm" :disabled="!selectedIds.size" @click="batchPrivate(!allSelectedPrivate)">{{ allSelectedPrivate ? t('library.unsetPrivate') : t('library.setPrivate') }}</button>
         <button class="btn btn-sm" :disabled="!selectedIds.size" @click="showTagModal = true">{{ t('library.setTags') }}</button>
@@ -922,6 +1019,17 @@ async function updateAllPlugins() {
       </div>
     </AppModal>
 
+    <!-- 合并为合集弹窗 -->
+    <AppModal v-if="showMergeModal" :title="`合并 ${selectedComics.length} 本漫画为合集`" description="将选中的漫画归入同一部合集，底层文件保持不变，随时可在合集内调整顺序或拆分。" @close="showMergeModal = false">
+      <div class="tag-dialog">
+        <input v-model="mergeTitleDraft" v-autofocus class="input full" placeholder="输入合集名称" aria-label="合集名称" @keyup.enter="confirmMergeSeries" />
+        <div class="form-actions">
+          <span class="spacer" />
+          <button class="btn btn-sm" @click="showMergeModal = false">{{ t('common.cancel') }}</button>
+          <button class="btn btn-sm btn-primary" :disabled="!mergeTitleDraft.trim()" @click="confirmMergeSeries">合并</button>
+        </div>
+      </div>
+    </AppModal>
     <!-- 批量标签弹窗 -->
     <AppModal v-if="showTagModal" :title="t('library.tagModalTitle', { count: selectedIds.size })" @close="showTagModal = false">
       <div class="tag-dialog">
@@ -975,6 +1083,7 @@ async function updateAllPlugins() {
                   继续阅读 · 第 {{ seriesResumeChapterOrder(activeSeries) }} 话
                 </button>
                 <button type="button" class="btn" @click="exportShelfItem(activeSeries)">整部导出</button>
+                <button type="button" class="btn" @click="splitWholeSeries(activeSeries)">拆分合集</button>
                 <button type="button" class="btn btn-danger" @click="removeShelfItem(activeSeries)">删除整部</button>
               </div>
             </div>
@@ -982,18 +1091,32 @@ async function updateAllPlugins() {
           <div class="series-chapters">
             <div class="series-chapters-head">
               <span>本地章节目录（阅读器内支持上一话 / 下一话连续切换）</span>
-              <span>{{ activeSeries.chapters.length }} 话</span>
+              <div class="series-chapters-tools">
+                <button
+                  v-if="seriesReorderMode"
+                  type="button"
+                  class="btn btn-sm btn-ghost"
+                  @click="resetSeriesChapterOrder(activeSeries)"
+                >按名称重排</button>
+                <button
+                  type="button"
+                  class="btn btn-sm"
+                  :class="{ 'btn-primary': seriesReorderMode }"
+                  @click="seriesReorderMode = !seriesReorderMode"
+                >{{ seriesReorderMode ? '完成排序' : '调整顺序' }}</button>
+                <span>{{ activeSeries.chapters.length }} 话</span>
+              </div>
             </div>
             <div class="series-chapter-grid">
               <div
-                v-for="ch in activeSeries.chapters"
+                v-for="(ch, idx) in activeSeries.chapters"
                 :key="ch.book.id"
                 class="series-ch-card"
-                :class="{ 'is-current': ch.book.id === activeSeries.resumeBook.id }"
+                :class="{ 'is-current': ch.book.id === activeSeries.resumeBook.id, 'is-reordering': seriesReorderMode }"
                 role="button"
                 tabindex="0"
-                @click="openBook(ch.book)"
-                @keydown.enter.prevent="openBook(ch.book)"
+                @click="!seriesReorderMode && openBook(ch.book)"
+                @keydown.enter.prevent="!seriesReorderMode && openBook(ch.book)"
               >
                 <div class="series-ch-thumb">
                   <img
@@ -1020,7 +1143,33 @@ async function updateAllPlugins() {
                     </span>
                   </div>
                 </div>
+                <div v-if="seriesReorderMode" class="series-ch-order-btns" @click.stop>
+                  <button
+                    type="button"
+                    class="series-ch-op"
+                    title="上移"
+                    aria-label="上移"
+                    :disabled="idx === 0"
+                    @click="moveSeriesChapter(activeSeries, idx, -1)"
+                  >↑</button>
+                  <button
+                    type="button"
+                    class="series-ch-op"
+                    title="下移"
+                    aria-label="下移"
+                    :disabled="idx === activeSeries.chapters.length - 1"
+                    @click="moveSeriesChapter(activeSeries, idx, 1)"
+                  >↓</button>
+                  <button
+                    type="button"
+                    class="series-ch-op"
+                    title="移出合集"
+                    aria-label="移出合集"
+                    @click="detachSingleChapter(ch.book, ch.chapterName)"
+                  >↗</button>
+                </div>
                 <button
+                  v-else
                   type="button"
                   class="series-ch-del"
                   :title="t('common.delete')"
@@ -1586,5 +1735,42 @@ async function updateAllPlugins() {
 }
 .series-ch-del:hover {
   color: var(--danger);
+}
+.series-chapters-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.series-ch-card.is-reordering {
+  cursor: default;
+}
+.series-ch-order-btns {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.series-ch-op {
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+}
+.series-ch-op:hover:not(:disabled) {
+  border-color: var(--brand);
+  color: var(--brand);
+  background: var(--brand-soft);
+}
+.series-ch-op:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
 }
 </style>

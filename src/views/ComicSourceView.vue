@@ -505,7 +505,9 @@ async function openDetail(item: ComicSearchItem) {
     const result = await detail(targetUuid, item.id)
     if (seq !== detailSeq || targetUuid !== uuid.value) return
     info.value = result.info
-    chapters.value = [...result.chapters].sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+    chapters.value = [...result.chapters]
+      .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+      .map((c, idx) => ({ ...c, order: c.order ?? (idx + 1) }))
     titleMeta.value = result.titleMeta
     metadata.value = result.metadata
     recommend.value = result.recommend
@@ -645,7 +647,9 @@ async function quickDownloadComic(payload: { comicId: string; title?: string; co
   quickDownloadingIds.value = [...quickDownloadingIds.value, id]
   try {
     const result = await detail(targetUuid, id)
-    const chapterList = [...result.chapters].sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+    const chapterList = [...result.chapters]
+      .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+      .map((c, idx) => ({ ...c, order: c.order ?? (idx + 1) }))
     const comicTitle = result.info?.title || payload.title || id
     if (!chapterList.length) {
       toast(t('comics.noChapters'), 'info')

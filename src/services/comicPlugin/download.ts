@@ -7,7 +7,7 @@
 import { zipSync } from 'fflate'
 import { importFile } from '../importer'
 import { openPlugin, downloadConcurrency } from './index'
-import { chapterKey, chapterRequestId, normalizeChapter, pageFileName } from './normalize'
+import { chapterDescription, chapterRequestId, normalizeChapter, pageFileName } from './normalize'
 import { cacheGetPage, cachePutPage } from './downloadCache'
 import { maybeDescrambleJmImage } from './jmDescramble'
 import type { ComicChapter, ComicChapterResult } from './types'
@@ -299,7 +299,7 @@ export async function downloadChapterAsCbz(
     const result = await importFile(file, '漫画源下载', {
       title: `${title} - ${chapterName}`,
       author: '',
-      description: chapterKey(uuid, comicId, chapterRequestId(target)),
+      description: chapterDescription(uuid, comicId, chapterRequestId(target), target.order),
     })
     if (!result.ok) throw new Error(result.error ?? '入库失败')
 
