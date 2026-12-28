@@ -25,6 +25,7 @@ import { checkUpdates, installStoreEntry, type StoreUpdate } from '../services/c
 import BookCard from '../components/BookCard.vue'
 import AppModal from '../components/AppModal.vue'
 import AppSelect from '../components/AppSelect.vue'
+import { useShelfColumns, type ShelfDensity } from '../composables/useShelfColumns'
 import { vAutofocus } from '../directives/autofocus'
 import { sendBookToDevices } from '../services/transfer'
 import { exportBooksToFolder, exportSingleBook } from '../services/bookExport'
@@ -62,6 +63,16 @@ const todayRatio = computed(() => (goalMinutes.value > 0 ? Math.min(1, todaySeco
 const todayDone = computed(() => goalMinutes.value > 0 && todayRatio.value >= 1)
 const keyword = ref('')
 const sortBy = ref<'recent' | 'added' | 'title' | 'author'>('recent')
+const statusFilter = ref<'all' | 'reading' | 'unread' | 'done'>('all')
+const DENSITY_KEY = 'lightread.comics.density.v1'
+const savedDensity = localStorage.getItem(DENSITY_KEY)
+const shelfDensity = ref<ShelfDensity>(
+  savedDensity === 'compact' || savedDensity === 'large' ? savedDensity : 'normal',
+)
+watch(shelfDensity, val => {
+  try { localStorage.setItem(DENSITY_KEY, val) } catch { /* 忽略 */ }
+})
+const shelfGridRef = ref<HTMLElement | null>(null)
 const manageMode = ref(false)
 const selectedIds = ref<Set<string>>(new Set())
 const tagFilter = ref('')
@@ -83,6 +94,18 @@ const fileInput = ref<HTMLInputElement>()
 const pluginFileInput = ref<HTMLInputElement>()
 
 const localComics = computed(() => library.books.filter(b => isComicFormat(b.format)))
+const statusCounts = computed(() => {
+  let reading = 0
+  let unread = 0
+  let done = 0
+  for (const b of localComics.value) {
+    const pct = Math.round((b.progress ?? 0) * 100)
+    if (pct >= 99) done++
+    else if (pct > 0) reading++
+    else unread++
+  }
+  return { all: localComics.value.length, reading, unread, done }
+})
 const allTags = computed(() => {
   const set = new Set<string>()
   for (const b of localComics.value) for (const tag of b.tags) set.add(tag)
@@ -91,6 +114,12 @@ const allTags = computed(() => {
 const filtered = computed(() => {
   const kw = keyword.value.trim().toLowerCase()
   const list = localComics.value.filter(b => {
+    if (statusFilter.value !== 'all') {
+      const pct = Math.round((b.progress ?? 0) * 100)
+      if (statusFilter.value === 'done' && pct < 99) return false
+      if (statusFilter.value === 'reading' && (pct <= 0 || pct >= 99)) return false
+      if (statusFilter.value === 'unread' && pct > 0) return false
+    }
     if (tagFilter.value && !b.tags.includes(tagFilter.value)) return false
     if (!kw) return true
     return (
@@ -111,6 +140,8 @@ const filtered = computed(() => {
     }
   })
 })
+const filteredCount = computed(() => filtered.value.length)
+const { cols: shelfCols, emptySlots: shelfEmptySlots } = useShelfColumns(shelfGridRef, shelfDensity, filteredCount)
 
 // ---- 最近阅读 (本地漫画里最近打开的一本) ----
 const resumeComic = computed(() => {
@@ -529,6 +560,7 @@ async function updateAllPlugins() {
     <header class="toolbar">
       <div class="heading">
         <h1>{{ activeTab === 'sources' ? t('nav.comicSources') : t('comics.local') }}</h1>
+        <span v-if="activeTab === 'local' && localComics.length" class="count">{{ t('comics.totalCount', { count: localComics.length }) }}</span>
       </div>
       <div class="spacer" />
       <div v-if="activeTab === 'local'" class="search-field">
@@ -556,21 +588,26 @@ async function updateAllPlugins() {
           {{ manageMode ? t('common.done') : t('library.manage') }}
         </button>
         <button class="btn btn-primary" :disabled="importing" @click="fileInput?.click()">
-          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M11 13H5a1 1 0 1 1 0-2h6V5a1 1 0 1 1 2 0v6h6a1 1 0 1 1 0 2h-6v6a1 1 0 1 1-2 0v-6z"/></svg>
+          <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M12 5v14M5 12h14"/></svg>
           {{ t('comics.import') }}
         </button>
       </template>
       <input ref="fileInput" type="file" accept=".cbz,.cbr,application/x-cbz,application/x-cbr" multiple hidden @change="onFiles" />
     </header>
 
-    <!-- 最近阅读 (本地漫画里最近打开的一本, 与藏书页继续阅读同形态) -->
-    <section v-if="activeTab === 'local' && resumeComic" class="resume card" role="button" tabindex="0" :aria-label="`${t('library.continueReading')}: ${resumeComic.title}`" @click="openBook(resumeComic)" @keydown.enter.prevent="openBook(resumeComic)">
-      <div class="resume-cover" aria-hidden="true">
-        <img v-if="library.coverUrls[resumeComic.id]" :src="library.coverUrls[resumeComic.id]" alt="" decoding="async" />
-        <span v-else class="resume-cover-title">{{ shortTitle(resumeComic.title) }}</span>
+    <!-- 最近阅读 Hero: 封面同源氛围柔光 + 立体叠页书封 + 今日/本周/藏漫统计 -->
+    <section v-if="activeTab === 'local' && resumeComic" class="resume hero-resume card" role="button" tabindex="0" :aria-label="`${t('library.continueReading')}: ${resumeComic.title}`" @click="openBook(resumeComic)" @keydown.enter.prevent="openBook(resumeComic)">
+      <div class="hero-ambient" aria-hidden="true">
+        <img v-if="library.coverUrls[resumeComic.id]" :src="library.coverUrls[resumeComic.id]" class="hero-ambient-img" alt="" decoding="async" />
+      </div>
+      <div class="hero-cover-wrap" aria-hidden="true">
+        <div class="resume-cover">
+          <img v-if="library.coverUrls[resumeComic.id]" :src="library.coverUrls[resumeComic.id]" alt="" decoding="async" />
+          <span v-else class="resume-cover-title">{{ shortTitle(resumeComic.title) }}</span>
+        </div>
       </div>
       <div class="resume-info">
-        <span class="resume-eyebrow">{{ t('library.continueReadingAgo', { time: agoText(resumeComic.lastReadAt!) }) }}</span>
+        <span class="resume-eyebrow"><span class="hero-dot" aria-hidden="true" />{{ t('library.continueReadingAgo', { time: agoText(resumeComic.lastReadAt!) }) }}</span>
         <span class="resume-title">{{ shortTitle(resumeComic.title) }}</span>
         <span class="resume-author">{{ shortAuthor(resumeComic.author) || t('common.anonymous') }}</span>
         <span class="resume-foot">
@@ -579,7 +616,6 @@ async function updateAllPlugins() {
           <span class="resume-go" aria-hidden="true">{{ t('library.continue') }}</span>
         </span>
       </div>
-      <!-- 桌面: 今日 / 本周时长并入继续阅读卡 (与藏书页一致) -->
       <div class="resume-stats">
         <router-link to="/stats" class="resume-stat" :title="t('stats.libraryTodayTitle', { m: todayMinutes })" @click.stop @keydown.enter.stop>
           <b>{{ todayMinutes }}<small>{{ goalMinutes > 0 ? t('library.statGoalMinutes', { goal: goalMinutes }) : t('library.statMinutes') }}</small></b>
@@ -589,31 +625,58 @@ async function updateAllPlugins() {
           <b>{{ weekStat.value }}<small>{{ weekStat.unit }}</small></b>
           <span>{{ t('library.statWeek') }}</span>
         </router-link>
+        <div class="resume-stat">
+          <b>{{ localComics.length }}<small>{{ t('comics.unitVolume') }}</small></b>
+          <span>{{ t('comics.local') }}</span>
+        </div>
       </div>
     </section>
 
     <!-- 本地漫画与漫画源已拆分为独立一级导航 -->
 
     <section v-if="activeTab === 'local'" class="comic-section">
-      <!-- 标签筛选 -->
-      <div v-if="allTags.length" class="tag-row">
-        <button class="tag-chip" :class="{ active: !tagFilter }" :aria-pressed="!tagFilter" @click="tagFilter = ''">{{ t('library.filterAll') }}</button>
-        <button
-          v-for="tag in allTags"
-          :key="tag"
-          class="tag-chip"
-          :class="{ active: tagFilter === tag }"
-          :aria-pressed="tagFilter === tag"
-          @click="tagFilter = tagFilter === tag ? '' : tag"
-        >{{ tag }}</button>
+      <!-- 状态分段筛选 + 标签 + 封面密度切换 -->
+      <div v-if="localComics.length" class="shelf-filter-bar">
+        <div class="shelf-filter-left">
+          <div class="status-pills" role="tablist">
+            <button type="button" role="tab" class="status-pill" :class="{ active: statusFilter === 'all' }" :aria-selected="statusFilter === 'all'" @click="statusFilter = 'all'">{{ t('library.filterAll') }} {{ statusCounts.all }}</button>
+            <button type="button" role="tab" class="status-pill" :class="{ active: statusFilter === 'reading' }" :aria-selected="statusFilter === 'reading'" @click="statusFilter = 'reading'">{{ t('comics.statusReading') }} {{ statusCounts.reading }}</button>
+            <button type="button" role="tab" class="status-pill" :class="{ active: statusFilter === 'unread' }" :aria-selected="statusFilter === 'unread'" @click="statusFilter = 'unread'">{{ t('comics.statusUnread') }} {{ statusCounts.unread }}</button>
+            <button type="button" role="tab" class="status-pill" :class="{ active: statusFilter === 'done' }" :aria-selected="statusFilter === 'done'" @click="statusFilter = 'done'">{{ t('comics.statusDone') }} {{ statusCounts.done }}</button>
+          </div>
+          <template v-if="allTags.length">
+            <button
+              v-for="tag in allTags"
+              :key="tag"
+              class="tag-chip"
+              :class="{ active: tagFilter === tag }"
+              :aria-pressed="tagFilter === tag"
+              @click="tagFilter = tagFilter === tag ? '' : tag"
+            >{{ tag }}</button>
+          </template>
+        </div>
+        <div class="status-pills density-pills" role="group" :aria-label="t('comics.coverDensity')">
+          <button type="button" class="status-pill" :class="{ active: shelfDensity === 'compact' }" @click="shelfDensity = 'compact'">{{ t('comics.densityCompact') }}</button>
+          <button type="button" class="status-pill" :class="{ active: shelfDensity === 'normal' }" @click="shelfDensity = 'normal'">{{ t('comics.densityNormal') }}</button>
+          <button type="button" class="status-pill" :class="{ active: shelfDensity === 'large' }" @click="shelfDensity = 'large'">{{ t('comics.densityLarge') }}</button>
+        </div>
       </div>
 
-      <div v-if="filtered.length" class="grid">
+      <div
+        v-if="filtered.length"
+        ref="shelfGridRef"
+        class="grid shelf-grid"
+        :class="[`density-${shelfDensity}`]"
+        :style="{ '--shelf-cols': shelfCols }"
+      >
         <BookCard
-          v-for="book in filtered"
+          v-for="(book, idx) in filtered"
           :key="book.id"
           :book="book"
           :cover-url="library.coverUrls[book.id]"
+          glass-shelf
+          :row-start="idx % shelfCols === 0"
+          :row-end="idx % shelfCols === shelfCols - 1"
           :selectable="manageMode"
           :selected="selectedIds.has(book.id)"
           :sendable="settings.features.transfer"
@@ -627,12 +690,24 @@ async function updateAllPlugins() {
           @send="sendBookToDevices(book.id)"
           @toggle-private="setPrivate([book.id], !book.noSync)"
         />
+        <div
+          v-for="n in shelfEmptySlots"
+          :key="`empty-${n}`"
+          class="shelf-empty-slot"
+          :class="{ 'is-row-end': n === shelfEmptySlots }"
+          aria-hidden="true"
+        >
+          <div class="shelf-empty-stage">
+            <div class="shelf-empty-spacer"><div class="shelf-empty-box" /></div>
+            <div class="shelf-empty-ledge" />
+          </div>
+        </div>
       </div>
       <div v-else class="empty">
         <div class="empty-icon" aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="10" rx="1"/><rect x="13" y="3" width="8" height="6" rx="1"/><rect x="3" y="15" width="8" height="6" rx="1"/><rect x="13" y="11" width="8" height="10" rx="1"/></svg>
         </div>
-        <p class="empty-title">{{ keyword || tagFilter ? t('comics.noMatch') : t('comics.localEmptyTitle') }}</p>
+        <p class="empty-title">{{ keyword || tagFilter || statusFilter !== 'all' ? t('comics.noMatch') : t('comics.localEmptyTitle') }}</p>
         <p class="hint">{{ t('comics.localEmptyHint') }}</p>
         <div class="empty-actions">
           <button class="btn btn-primary" @click="fileInput?.click()">{{ t('comics.import') }}</button>
@@ -774,10 +849,13 @@ async function updateAllPlugins() {
   flex-wrap: wrap;
   margin: 0 calc(-1 * var(--page-x)) 18px;
   padding: calc(var(--page-top) + 20px) calc(var(--page-x) + var(--chrome-inset-right)) 12px var(--page-x);
-  background: color-mix(in srgb, var(--bg) 88%, transparent);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
-  border-bottom: 1px solid transparent;
+  background: color-mix(in srgb, var(--bg) 78%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  backdrop-filter: blur(24px) saturate(1.4);
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .toolbar { background: var(--bg); }
 }
 .heading { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
 .toolbar h1 { font-size: var(--page-title); font-weight: 700; letter-spacing: -0.01em; white-space: nowrap; }
@@ -790,24 +868,49 @@ async function updateAllPlugins() {
 .toolbar .btn { padding: 0 12px; font-size: var(--fs-sm); }
 .comic-section { margin-top: 12px; }
 
-/* 最近阅读 (与藏书页继续阅读同形态) */
+/* 最近阅读 Hero（封面同源氛围柔光 + 立体叠页书封） */
 .resume {
-  display: flex; gap: 14px; max-width: 560px; margin: 18px 0 4px;
-  padding: 14px; border: none; border-radius: var(--radius-xl);
-  box-shadow: var(--shadow-sm); cursor: pointer;
+  position: relative; overflow: hidden;
+  display: flex; gap: 18px; max-width: none; margin: 4px 0 22px;
+  padding: 18px 22px; border: 1px solid color-mix(in srgb, var(--border-strong) 55%, transparent);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow); cursor: pointer;
+  transition: transform var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
 }
-.resume:hover { box-shadow: var(--shadow-md); }
-.resume:active { background: var(--surface-2); }
+.resume:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); }
+.resume:active { transform: none; }
 .resume:focus-visible { outline: none; box-shadow: var(--ring); }
+.hero-ambient {
+  position: absolute; inset: 0; pointer-events: none; z-index: 0; overflow: hidden;
+  background: radial-gradient(520px 240px at 12% 50%, color-mix(in srgb, var(--brand) 14%, transparent), transparent 70%);
+}
+.hero-ambient-img {
+  width: 100%; height: 100%; object-fit: cover;
+  filter: blur(44px) saturate(1.45);
+  transform: scale(1.25);
+  opacity: var(--hero-ambient-opacity);
+}
+.hero-cover-wrap {
+  position: relative; z-index: 1; flex-shrink: 0; padding-right: 6px;
+  transform: perspective(640px) rotateY(-8deg); transform-origin: left center;
+  transition: transform var(--dur-slow) var(--ease);
+}
+.resume:hover .hero-cover-wrap { transform: perspective(640px) rotateY(-12deg) translateY(-2px); }
+.hero-cover-wrap::before {
+  content: ''; position: absolute; top: 4px; right: 2px; bottom: 4px; left: 8px;
+  border-radius: var(--radius-sm); z-index: 0;
+  background: color-mix(in srgb, var(--card) 92%, var(--border));
+  border: 1px solid color-mix(in srgb, var(--border-strong) 70%, transparent);
+}
 .resume-cover {
-  position: relative; flex-shrink: 0; width: 64px; aspect-ratio: 2 / 3;
-  border-radius: 3px 5px 5px 3px; overflow: hidden;
-  background: var(--cover-paper-0); color: var(--cover-ink-0); box-shadow: var(--cover-shadow);
+  position: relative; z-index: 1; flex-shrink: 0; width: 78px; aspect-ratio: 3 / 4;
+  border-radius: var(--radius-sm); overflow: hidden;
+  background: var(--cover-paper-0); color: var(--cover-ink-0); box-shadow: var(--shadow-md);
 }
 .resume-cover::after {
   content: ''; position: absolute; inset: 0; border-radius: inherit;
   box-shadow: inset 0 0 0 1px var(--cover-edge);
-  background: linear-gradient(90deg, rgba(0, 0, 0, 0.12) 0, rgba(255, 255, 255, 0.14) 2.5%, transparent 6%);
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.22) 0, rgba(0, 0, 0, 0.16) 4%, rgba(255, 255, 255, 0.12) 6.5%, transparent 12%);
 }
 .resume-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .resume-cover-title {
@@ -815,20 +918,44 @@ async function updateAllPlugins() {
   padding: 10px 8px; font-family: 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'STSong', serif;
   font-size: var(--fs-xs); font-weight: 600; line-height: 1.4;
 }
-.resume-info { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.resume-eyebrow { font-size: 12px; color: var(--text-3); }
+.resume-info { position: relative; z-index: 1; flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.resume-eyebrow { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-caption); font-weight: var(--fw-semibold); color: var(--brand); }
+.hero-dot { width: 6px; height: 6px; border-radius: var(--radius-pill); background: var(--brand); }
 .resume-title {
   margin-top: 4px; font-size: var(--fs-subtitle); font-weight: 600; line-height: 1.35;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
 .resume-author { margin-top: 2px; font-size: 13px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .resume-foot { margin-top: auto; padding-top: 10px; display: flex; align-items: center; gap: 10px; }
-.resume-track { flex: 1; height: 4px; border-radius: 2px; background: var(--surface-3); overflow: hidden; }
-.resume-fill { display: block; height: 100%; border-radius: 2px; background: var(--brand); }
-.resume-pct { font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.resume-track { flex: 1; height: 5px; border-radius: var(--radius-pill); background: color-mix(in srgb, var(--text) 10%, transparent); overflow: hidden; }
+.resume-fill { display: block; height: 100%; border-radius: var(--radius-pill); background: var(--brand); }
+.resume-pct { font-size: 12px; color: var(--text-2); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
 .resume-go {
-  flex-shrink: 0; height: 32px; padding: 0 14px; border-radius: var(--radius-pill);
-  display: inline-flex; align-items: center; background: var(--brand); color: var(--on-brand); font-size: 13px;
+  flex-shrink: 0; height: var(--control-h-sm); padding: 0 12px; border-radius: var(--radius);
+  display: inline-flex; align-items: center; background: var(--brand); color: var(--on-brand); font-size: var(--fs-caption); font-weight: var(--fw-medium);
+}
+.resume-stats { position: relative; z-index: 1; }
+
+/* 状态筛选胶囊 + 封面密度切换 */
+.shelf-filter-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+.shelf-filter-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.status-pills {
+  display: inline-flex; padding: 3px; border-radius: var(--radius-pill);
+  background: var(--surface-2); gap: 2px;
+}
+.status-pill {
+  border: 0; background: transparent; color: var(--text-2);
+  font-size: var(--fs-caption); font-weight: var(--fw-medium);
+  padding: 4px 11px; border-radius: var(--radius-pill);
+  cursor: pointer; transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+}
+.status-pill:hover { color: var(--text); }
+.status-pill.active {
+  background: var(--card); color: var(--text); font-weight: var(--fw-semibold);
+  box-shadow: var(--shadow-sm);
 }
 
 .comic-tabs { display: flex; gap: 4px; margin: 4px 0 0; border-bottom: 1px solid var(--line); }
@@ -845,6 +972,14 @@ async function updateAllPlugins() {
 .section-head { display: flex; align-items: center; gap: 10px; }
 .section-head .section-title { margin-right: 0; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 22px 16px; }
+.shelf-grid {
+  grid-template-columns: repeat(var(--shelf-cols, 5), minmax(0, 1fr));
+  row-gap: 34px;
+  column-gap: 0;
+  margin: 0;
+}
+.shelf-grid.density-compact { row-gap: 26px; }
+.shelf-grid.density-large { row-gap: 36px; }
 .empty {
   display: flex;
   flex-direction: column;

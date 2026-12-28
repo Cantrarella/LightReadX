@@ -4,33 +4,44 @@
  * → 在线阅读 / 章节下载入库。原「发现」页已并入这里的浏览面板。
  * UI 沿用藏书页与漫画页的卡片、按钮、工具栏语言, 不另起一套视觉。
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+
+defineOptions({ name: 'ComicSourceView' })
 import { toast } from '../services/toast'
 import { askConfirm } from '../services/confirm'
 import { t } from '../i18n'
 import {
   chapterRequestId, coverUrl, getPlugin, search, detail,
+  isUnauthorizedError, startFavoriteWorkflow, supportsFavorite,
+  type FavoriteWorkflowSession,
 } from '../services/comicPlugin'
 import { clearSourceSession, getSourceSession, saveSourceSession } from '../services/comicPlugin/sourceSession'
 import { useComicCovers } from '../composables/useComicCovers'
 import { cancel as cancelTask, downloadState, enqueue, findTask, initDownloads, matchesDownloadedBook, resume } from '../services/comicPlugin/downloadCenter'
 import type { DetailChip, DetailMetaGroup } from '../services/comicPlugin/normalize'
+import AppModal from '../components/AppModal.vue'
 import ComicDiscoverPanel from '../components/ComicDiscoverPanel.vue'
 import ComicSourceCard from '../components/ComicSourceCard.vue'
 import { useLibrary } from '../stores/library'
 import { readerPath } from '../services/readerRoute'
 import type {
   ComicChapter, ComicPaging, ComicSearchItem, ComicInfo,
+  FavoriteActionType, FavoriteWorkflowInput, FavoriteWorkflowResult,
 } from '../services/comicPlugin/types'
 
 const route = useRoute()
 const router = useRouter()
 const library = useLibrary()
-const uuid = computed(() => String(route.params.uuid ?? ''))
+/** KeepAlive 缓存期间切去其他路由时 route.params.uuid 会变空，保持当前源 uuid 不变，避免后台误清空并重载 */
+const uuid = ref(String(route.params.uuid ?? ''))
+watch(() => route.params.uuid, next => {
+  const s = String(next ?? '')
+  if (s && s !== uuid.value) uuid.value = s
+})
 const plugin = computed(() => getPlugin(uuid.value))
 /** 设置页「查看云端收藏」会带 ?tab=cloudFavorite 落到对应 tab */
-const initialTab = computed(() => String(route.query.tab ?? ''))
+const initialTab = computed(() => (route.path.startsWith('/comics/source/') ? String(route.query.tab ?? '') : ''))
 
 const view = ref<'browse' | 'search' | 'detail'>('browse')
 const sourceRoot = ref<HTMLElement | null>(null)
@@ -47,8 +58,207 @@ const searchError = ref('')
 const searchLoadMoreFailed = ref(false)
 const searchSentinel = ref<HTMLElement | null>(null)
 let searchObserver: IntersectionObserver | null = null
+const showBackTop = ref(false)
+let scrollListenerTarget: HTMLElement | null = null
+
+function updateBackTop() {
+  const el = getScrollContainer()
+  showBackTop.value = (el?.scrollTop ?? 0) > 480
+}
+
+function bindScrollTopWatcher() {
+  unbindScrollTopWatcher()
+  const el = getScrollContainer()
+  if (!el) return
+  scrollListenerTarget = el
+  el.addEventListener('scroll', updateBackTop, { passive: true })
+  updateBackTop()
+}
+
+function unbindScrollTopWatcher() {
+  if (scrollListenerTarget) {
+    scrollListenerTarget.removeEventListener('scroll', updateBackTop)
+    scrollListenerTarget = null
+  }
+}
+
+function scrollBackToTop() {
+  const el = getScrollContainer()
+  if (!el) return
+  el.scrollTo({ top: 0, behavior: 'smooth' })
+}
 const quickDownloadingIds = ref<string[]>([])
 const searchCardMenu = ref<{ x: number; y: number; item: ComicSearchItem } | null>(null)
+const sourceSupportsFavorite = ref(false)
+const detailSupportsFavorite = ref(false)
+const detailFavorited = ref(false)
+const favoritedComicIds = ref<string[]>([])
+const favoriteBusy = ref(false)
+const favoritingComicId = ref('')
+let activeFavoriteSession: FavoriteWorkflowSession | null = null
+const favoriteModal = ref<{
+  comicId: string
+  title: string
+  action: FavoriteActionType
+  input: FavoriteWorkflowInput
+  selected: string
+  newFolder: string
+  submitting: boolean
+} | null>(null)
+
+const canFavorite = computed(() => detailSupportsFavorite.value || sourceSupportsFavorite.value)
+const isDetailDownloaded = computed(() => {
+  if (!comicId.value) return false
+  return downloadedComicIds.value.includes(comicId.value) || chapters.value.some(c => isDownloaded(c))
+})
+
+function markComicFavorited(id: string, value: boolean) {
+  if (!id) return
+  const set = new Set(favoritedComicIds.value)
+  if (value) set.add(id)
+  else set.delete(id)
+  favoritedComicIds.value = [...set]
+  if (id === comicId.value) detailFavorited.value = value
+}
+
+function mergeFavoritedIds(ids: string[]) {
+  if (!ids.length) return
+  const set = new Set(favoritedComicIds.value)
+  let changed = false
+  for (const id of ids) {
+    if (id && !set.has(id)) { set.add(id); changed = true }
+  }
+  if (changed) favoritedComicIds.value = [...set]
+}
+
+async function probeFavoriteSupport(targetUuid: string) {
+  if (!targetUuid) { sourceSupportsFavorite.value = false; return }
+  const ok = await supportsFavorite(targetUuid)
+  if (targetUuid === uuid.value) sourceSupportsFavorite.value = ok
+}
+
+function closeFavoriteModal(notifyCancel = true) {
+  const session = activeFavoriteSession
+  activeFavoriteSession = null
+  favoriteModal.value = null
+  if (session) {
+    if (notifyCancel) void session.continueWith({ cancelled: true }).catch(() => {}).finally(() => session.dispose())
+    else session.dispose()
+  }
+}
+
+function applyFavoriteOutcome(targetComicId: string, action: FavoriteActionType, res: FavoriteWorkflowResult, title?: string) {
+  if (res.status === 'completed') {
+    const nextFav = typeof res.favorited === 'boolean'
+      ? res.favorited
+      : (action === 'add' || action === 'move')
+    markComicFavorited(targetComicId, nextFav)
+    discoverPanel.value?.invalidateCloudFavorite()
+    const fallbackKey = action === 'move'
+      ? 'comics.favoriteMoved'
+      : nextFav
+        ? 'comics.favoriteAdded'
+        : 'comics.favoriteRemoved'
+    const label = title ? `「${title}」` : ''
+    toast(res.message || t(fallbackKey, { title: label }), 'success')
+    return
+  }
+  if (res.status === 'cancelled') {
+    if (res.message) toast(res.message, 'info')
+    return
+  }
+  toast(res.message || t('comics.favoriteFailed'), 'error', 5000)
+}
+
+async function runFavoriteAction(targetComicId: string, action: FavoriteActionType, title?: string) {
+  if (!targetComicId || favoriteBusy.value) return
+  closeSearchCardMenu()
+  closeFavoriteModal(false)
+  favoriteBusy.value = true
+  favoritingComicId.value = targetComicId
+  try {
+    const session = await startFavoriteWorkflow(uuid.value, { comicId: targetComicId, action })
+    const res = session.result
+    if (res.status === 'awaitingInput' && res.input) {
+      activeFavoriteSession = session
+      const firstOpt = res.input.options?.[0]?.id ?? ''
+      favoriteModal.value = {
+        comicId: targetComicId,
+        title: title || info.value?.title || targetComicId,
+        action,
+        input: res.input,
+        selected: firstOpt,
+        newFolder: '',
+        submitting: false,
+      }
+      return
+    }
+    session.dispose()
+    applyFavoriteOutcome(targetComicId, action, res, title)
+  } catch (e: unknown) {
+    if (isUnauthorizedError(e)) {
+      toast(t('comics.favoriteLoginRequired'), 'error', 6000, { label: t('comics.goLogin'), run: goSettings })
+    } else {
+      const msg = e instanceof Error ? e.message : String(e)
+      toast(msg || t('comics.favoriteFailed'), 'error', 5000)
+    }
+  } finally {
+    favoriteBusy.value = false
+    favoritingComicId.value = ''
+  }
+}
+
+async function submitFavoriteModal(createNew = false) {
+  const modal = favoriteModal.value
+  const session = activeFavoriteSession
+  if (!modal || !session || modal.submitting) return
+  const value = createNew ? modal.newFolder.trim() : modal.selected
+  if (!value) {
+    toast(t('comics.favoritePickRequired'), 'info')
+    return
+  }
+  modal.submitting = true
+  try {
+    const res = await session.continueWith(createNew ? { value, created: true } : { value })
+    if (res.status === 'awaitingInput' && res.input) {
+      modal.input = res.input
+      modal.selected = res.input.options?.[0]?.id ?? ''
+      modal.newFolder = ''
+      modal.submitting = false
+      return
+    }
+    activeFavoriteSession = null
+    favoriteModal.value = null
+    session.dispose()
+    applyFavoriteOutcome(modal.comicId, modal.action, res, modal.title)
+  } catch (e: unknown) {
+    activeFavoriteSession = null
+    favoriteModal.value = null
+    session.dispose()
+    if (isUnauthorizedError(e)) {
+      toast(t('comics.favoriteLoginRequired'), 'error', 6000, { label: t('comics.goLogin'), run: goSettings })
+    } else {
+      const msg = e instanceof Error ? e.message : String(e)
+      toast(msg || t('comics.favoriteFailed'), 'error', 5000)
+    }
+  }
+}
+
+function toggleDetailFavorite() {
+  if (!comicId.value) return
+  const action: FavoriteActionType = detailFavorited.value ? 'removeAll' : 'add'
+  void runFavoriteAction(comicId.value, action, info.value?.title)
+}
+
+function moveDetailFavorite() {
+  if (!comicId.value) return
+  void runFavoriteAction(comicId.value, 'move', info.value?.title)
+}
+
+function onQuickFavorite(payload: { comicId: string; title?: string; favorited: boolean }) {
+  const action: FavoriteActionType = payload.favorited ? 'removeAll' : 'add'
+  void runFavoriteAction(payload.comicId, action, payload.title)
+}
 
 const downloadedComicIds = computed(() => {
   const set = new Set<string>()
@@ -218,6 +428,8 @@ async function openDetail(item: ComicSearchItem) {
   metadata.value = []
   recommend.value = []
   stats.views = stats.likes = stats.comments = 0
+  detailFavorited.value = favoritedComicIds.value.includes(item.id)
+  detailSupportsFavorite.value = sourceSupportsFavorite.value
   detailError.value = ''
   loadingDetail.value = true
   try {
@@ -231,6 +443,12 @@ async function openDetail(item: ComicSearchItem) {
     stats.views = result.totalViews
     stats.likes = result.totalLikes
     stats.comments = result.totalComments
+    detailFavorited.value = result.favorited || favoritedComicIds.value.includes(item.id)
+    if (typeof result.supportsFavorite === 'boolean') {
+      detailSupportsFavorite.value = result.supportsFavorite
+      sourceSupportsFavorite.value = result.supportsFavorite
+    }
+    if (result.favorited) markComicFavorited(item.id, true)
     // 从列表 / 云收藏点进来时卡片可能没带封面, 详情的 cover.url 才是准的
     const infoCover = coverUrl(result.info?.cover) || coverUrl(item.cover)
     if (infoCover && !covers[item.id]) {
@@ -289,11 +507,28 @@ function startReading() {
   const first = chapters.value[0]
   if (first) void openReader(first)
 }
+function saveCurrentSession() {
+  if (view.value === 'browse' || view.value === 'search') saveScroll(view.value)
+  if (view.value === 'browse') discoverPanel.value?.saveScroll()
+  saveSourceSession(uuid.value, {
+    activeView: view.value === 'search' ? 'search' : 'browse',
+    detailOrigin: detailOrigin.value,
+    keyword: keyword.value,
+    page: page.value,
+    items: items.value,
+    paging: paging.value,
+    viewScrollTop: { ...viewScrollTop },
+  })
+}
+
 function goSettings() {
+  saveCurrentSession()
   void router.push(`/comics/settings/${encodeURIComponent(uuid.value)}`)
 }
 
+let leavingExplicitly = false
 function leaveSource() {
+  leavingExplicitly = true
   clearSourceSession(uuid.value)
   void router.push('/comic-sources')
 }
@@ -304,7 +539,7 @@ const backButtonLabel = computed(() => {
   }
   if (view.value === 'search') return t('comics.backToBrowse')
   if (discoverPanel.value?.hasOverlay()) return t('common.back')
-  return t('nav.comics')
+  return t('nav.comicSources')
 })
 
 /** 左上角统一逐级返回: 详情 → 搜索/列表 → 首页 → 退出漫画源 */
@@ -399,6 +634,7 @@ function restoreFromSession() {
 
 function initForRoute() {
   if (!plugin.value) return
+  const session = getSourceSession(uuid.value)
   restoreFromSession()
   const comicIdParam = String(route.query.comicId ?? '')
   if (comicIdParam) {
@@ -409,6 +645,11 @@ function initForRoute() {
   if (keywordParam) {
     keyword.value = keywordParam
     void doSearch()
+    return
+  }
+  if (!route.query.tab && session?.activeView === 'search' && items.value.length) {
+    view.value = 'search'
+    restoreScroll('search')
   } else {
     view.value = 'browse'
   }
@@ -418,10 +659,36 @@ function initForRoute() {
 onMounted(() => {
   initDownloads()
   initForRoute()
+  void probeFavoriteSupport(uuid.value)
+  bindScrollTopWatcher()
   window.addEventListener('click', closeSearchCardMenu)
   window.addEventListener('scroll', closeSearchCardMenu, true)
 })
+onActivated(() => {
+  leavingExplicitly = false
+  bindScrollTopWatcher()
+  // KeepAlive 切回时: 若主动退出或插件设置页改了线路/登录态清空了 session，则重置并重新加载；否则直接恢复滚动位置
+  if (!getSourceSession(uuid.value)) {
+    view.value = 'browse'
+    discoverPanel.value?.reloadFromScratch()
+    return
+  }
+  if (view.value === 'browse' || view.value === 'search') {
+    restoreScroll(view.value)
+  }
+})
+onDeactivated(() => {
+  unbindScrollTopWatcher()
+  showBackTop.value = false
+})
+onBeforeRouteLeave(() => {
+  // 在 router.afterEach 重置 .main 滚动条之前精确保存滚动位置与会话
+  if (!leavingExplicitly && plugin.value) saveCurrentSession()
+})
 onBeforeUnmount(() => {
+  if (!leavingExplicitly && plugin.value) saveCurrentSession()
+  closeFavoriteModal(false)
+  unbindScrollTopWatcher()
   searchObserver?.disconnect()
   searchObserver = null
   window.removeEventListener('click', closeSearchCardMenu)
@@ -431,6 +698,7 @@ onBeforeUnmount(() => {
 watch(uuid, () => {
   detailSeq++
   cancelCoverPending()
+  closeFavoriteModal(false)
   view.value = 'browse'
   detailOrigin.value = 'browse'
   batchMode.value = false
@@ -440,7 +708,12 @@ watch(uuid, () => {
   keyword.value = ''
   items.value = []
   paging.value = undefined
+  favoritedComicIds.value = []
+  detailFavorited.value = false
+  detailSupportsFavorite.value = false
+  sourceSupportsFavorite.value = false
   initForRoute()
+  void probeFavoriteSupport(uuid.value)
 })
 
 function taskOf(chapter: ComicChapter) {
@@ -636,9 +909,13 @@ function openReader(chapter: ComicChapter) {
         ref="discoverPanel"
         :uuid="uuid" :initial-tab="initialTab"
         :quick-downloading-ids="quickDownloadingIds"
+        :favoriting-comic-id="favoritingComicId"
         :downloaded-comic-ids="downloadedComicIds"
         :active-comic-ids="activeComicIds"
+        :favorited-comic-ids="favoritedComicIds"
+        :supports-favorite="sourceSupportsFavorite"
         @open-comic="onPanelComic" @open-search="onPanelSearch" @quick-download="quickDownloadComic"
+        @quick-favorite="onQuickFavorite" @sync-favorites="mergeFavoritedIds"
       />
     </div>
 
@@ -656,11 +933,15 @@ function openReader(chapter: ComicChapter) {
           :title="item.title"
           :subtitle="item.subtitle || item.updatedAt || ''"
           show-quick-download
+          :show-quick-favorite="sourceSupportsFavorite"
           :downloading="quickDownloadingIds.includes(item.id)"
+          :favoriting="favoritingComicId === item.id"
           :is-active="activeComicIds.includes(item.id)"
           :is-done="downloadedComicIds.includes(item.id)"
+          :is-favorited="favoritedComicIds.includes(item.id)"
           @open="openDetail(item)"
           @quick-download="quickDownloadComic({ comicId: item.id, title: item.title, cover: coverUrl(item.cover) })"
+          @quick-favorite="onQuickFavorite({ comicId: item.id, title: item.title, favorited: favoritedComicIds.includes(item.id) })"
           @contextmenu="openSearchCardMenu($event, item)"
         />
       </div>
@@ -690,7 +971,19 @@ function openReader(chapter: ComicChapter) {
           </div>
         </div>
         <div class="detail-meta">
-          <h2>{{ info.title }}</h2>
+          <div class="detail-title-row">
+            <h2>{{ info.title }}</h2>
+            <div v-if="isDetailDownloaded || detailFavorited" class="detail-status-badges">
+              <span v-if="isDetailDownloaded" class="detail-badge is-downloaded">
+                <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="m5 12.5 4.5 4.5L19 7.5"/></svg>
+                {{ t('comics.downloadedBadge') }}
+              </span>
+              <span v-if="detailFavorited" class="detail-badge is-favorited">
+                <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path fill="currentColor" d="M12 2.5l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.3 6.2 20.4l1.1-6.5-4.7-4.6 6.5-.9L12 2.5z"/></svg>
+                {{ t('comics.favoritedBadge') }}
+              </span>
+            </div>
+          </div>
           <p v-if="info.creator?.name" class="detail-creator">{{ info.creator.name }}</p>
           <!-- titleMeta: 浏览 / 更新时间 / 章节数 / 总页数 / 车号 -->
           <div v-if="titleMeta.length" class="title-meta">
@@ -700,7 +993,6 @@ function openReader(chapter: ComicChapter) {
               :disabled="!chip.keyword" @click="onChipSearch(chip)"
             >{{ chip.label }}</button>
           </div>
-          <!-- 只展示数字, 不摆点赞 / 评论 / 收藏按钮 -->
           <div class="detail-stats">
             <span v-if="stats.likes">{{ t('comics.totalLikes') }} {{ stats.likes }}</span>
             <span v-if="stats.comments">{{ t('comics.totalComments') }} {{ stats.comments }}</span>
@@ -709,6 +1001,24 @@ function openReader(chapter: ComicChapter) {
           <p v-if="info.description" class="detail-desc">{{ info.description }}</p>
           <div class="detail-start">
             <button class="btn btn-primary" :disabled="!chapters.length" @click="startReading">{{ t('comics.startReading') }}</button>
+            <button
+              v-if="canFavorite"
+              type="button"
+              class="btn btn-fav"
+              :class="{ 'is-favorited': detailFavorited }"
+              :disabled="favoriteBusy"
+              @click="toggleDetailFavorite"
+            >
+              <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path :fill="detailFavorited ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M12 3l2.7 5.5 6.1.9-4.4 4.3 1 6.1L12 16.9 6.6 19.8l1-6.1-4.4-4.3 6.1-.9L12 3z"/></svg>
+              {{ detailFavorited ? t('comics.favoritedBadge') : t('comics.favoriteCloud') }}
+            </button>
+            <button
+              v-if="canFavorite && detailFavorited"
+              type="button"
+              class="btn btn-ghost"
+              :disabled="favoriteBusy"
+              @click="moveDetailFavorite"
+            >{{ t('comics.favoriteMoveFolder') }}</button>
             <span class="hint">{{ t('comics.chapterCount', { count: chapters.length }) }}</span>
           </div>
         </div>
@@ -783,6 +1093,19 @@ function openReader(chapter: ComicChapter) {
       </template>
     </template>
 
+    <Transition name="menu-pop">
+      <button
+        v-if="showBackTop"
+        type="button"
+        class="back-top-btn"
+        :title="t('common.backToTop')"
+        :aria-label="t('common.backToTop')"
+        @click="scrollBackToTop"
+      >
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m18 15-6-6-6 6"/></svg>
+      </button>
+    </Transition>
+
     <Teleport to="body">
       <Transition name="menu-pop">
         <div
@@ -799,6 +1122,15 @@ function openReader(chapter: ComicChapter) {
             <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg>
             {{ t('comics.quickDownloadAll') }}
           </button>
+          <button
+            v-if="sourceSupportsFavorite"
+            type="button"
+            class="card-context-item"
+            @click="onQuickFavorite({ comicId: searchCardMenu.item.id, title: searchCardMenu.item.title, favorited: favoritedComicIds.includes(searchCardMenu.item.id) })"
+          >
+            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path :fill="favoritedComicIds.includes(searchCardMenu.item.id) ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M12 3l2.7 5.5 6.1.9-4.4 4.3 1 6.1L12 16.9 6.6 19.8l1-6.1-4.4-4.3 6.1-.9L12 3z"/></svg>
+            {{ favoritedComicIds.includes(searchCardMenu.item.id) ? t('comics.unfavoriteCloud') : t('comics.favoriteCloud') }}
+          </button>
           <button type="button" class="card-context-item" @click="openDetail(searchCardMenu.item); closeSearchCardMenu()">
             <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 10v6M12 7h.01"/></svg>
             {{ t('comics.openDetail') }}
@@ -806,6 +1138,55 @@ function openReader(chapter: ComicChapter) {
         </div>
       </Transition>
     </Teleport>
+
+    <AppModal
+      v-if="favoriteModal"
+      :title="favoriteModal.input.title || t('comics.favoritePickFolder')"
+      :description="favoriteModal.input.description"
+      @close="closeFavoriteModal(true)"
+    >
+      <div class="fav-modal-body">
+        <div v-if="favoriteModal.input.options?.length" class="fav-option-list" role="radiogroup">
+          <button
+            v-for="opt in favoriteModal.input.options"
+            :key="opt.id"
+            type="button"
+            role="radio"
+            class="fav-option"
+            :class="{ selected: favoriteModal.selected === opt.id }"
+            :aria-checked="favoriteModal.selected === opt.id"
+            @click="favoriteModal.selected = opt.id"
+          >
+            <span class="fav-option-label">{{ opt.label }}</span>
+            <span v-if="opt.description" class="fav-option-desc">{{ opt.description }}</span>
+          </button>
+        </div>
+        <div v-if="favoriteModal.input.allowCreate" class="fav-create-row">
+          <input
+            v-model="favoriteModal.newFolder"
+            class="input"
+            type="text"
+            :placeholder="favoriteModal.input.placeholder || t('comics.favoriteNewFolderPlaceholder')"
+            @keyup.enter="submitFavoriteModal(true)"
+          />
+          <button
+            type="button"
+            class="btn"
+            :disabled="favoriteModal.submitting || !favoriteModal.newFolder.trim()"
+            @click="submitFavoriteModal(true)"
+          >{{ t('comics.favoriteCreateAndAdd') }}</button>
+        </div>
+        <div class="fav-modal-actions">
+          <button type="button" class="btn" :disabled="favoriteModal.submitting" @click="closeFavoriteModal(true)">{{ t('comics.cancel') }}</button>
+          <button
+            type="button"
+            class="btn btn-primary"
+            :disabled="favoriteModal.submitting || !favoriteModal.selected"
+            @click="submitFavoriteModal(false)"
+          >{{ t('common.confirm') }}</button>
+        </div>
+      </div>
+    </AppModal>
   </div>
 </template>
 
@@ -902,6 +1283,37 @@ function openReader(chapter: ComicChapter) {
   cursor: pointer; text-align: left;
 }
 .card-context-item:hover { background: var(--surface-2); }
+.back-top-btn {
+  position: fixed;
+  right: 28px;
+  bottom: calc(28px + var(--lr-safe-bottom));
+  z-index: 30;
+  width: 38px;
+  height: 38px;
+  border-radius: var(--radius-pill);
+  border: 1px solid color-mix(in srgb, var(--border-strong) 70%, transparent);
+  background: color-mix(in srgb, var(--card) 86%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  backdrop-filter: blur(24px) saturate(1.4);
+  color: var(--text);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  box-shadow: var(--shadow-lg);
+  transform-origin: bottom right;
+  transition: background var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+.back-top-btn:hover {
+  background: var(--surface-2);
+  border-color: var(--border-strong);
+  transform: translateY(-2px);
+}
+.back-top-btn:active {
+  transform: scale(0.94);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .back-top-btn { background: var(--card); }
+}
 .result-cover, .detail-cover {
   position: relative; aspect-ratio: 3 / 4; border-radius: 10px; overflow: hidden;
   background: var(--surface-2); border: 1px solid var(--line);
@@ -935,7 +1347,22 @@ function openReader(chapter: ComicChapter) {
 .detail-head { display: flex; gap: 22px; margin: 8px 0 20px; animation: lr-detail-in var(--dur-slow) var(--ease); }
 .detail-cover { width: 176px; flex: none; }
 .detail-meta { min-width: 0; flex: 1; }
-.detail-meta h2 { font-size: 22px; margin: 0 0 8px; }
+.detail-title-row { display: flex; align-items: flex-start; gap: 10px; flex-wrap: wrap; margin: 0 0 8px; }
+.detail-meta h2 { font-size: var(--fs-h1); margin: 0; line-height: 1.3; }
+.detail-status-badges { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; padding-top: 3px; }
+.detail-badge {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 9px; border-radius: var(--radius-pill);
+  font-size: var(--fs-caption); font-weight: var(--fw-semibold); line-height: 1.4;
+}
+.detail-badge.is-downloaded {
+  background: var(--success-soft); color: var(--success);
+  border: 1px solid color-mix(in srgb, var(--success) 28%, transparent);
+}
+.detail-badge.is-favorited {
+  background: var(--warning-soft); color: var(--warning);
+  border: 1px solid color-mix(in srgb, var(--warning) 30%, transparent);
+}
 .detail-creator { font-size: 13px; color: var(--text-3); margin: 0 0 10px; }
 .detail-desc { font-size: 13px; line-height: 1.7; color: var(--text-2); margin: 0 0 10px; max-height: 8.5em; overflow: hidden; }
 .title-meta { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
@@ -946,7 +1373,37 @@ function openReader(chapter: ComicChapter) {
 .meta-pill.clickable { cursor: pointer; }
 .meta-pill.clickable:hover { color: var(--text); border-color: var(--accent, currentColor); }
 .detail-stats { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--text-3); margin: 0 0 10px; }
-.detail-start { display: flex; align-items: center; gap: 12px; margin-top: 14px; }
+.detail-start { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+.btn-fav { gap: 5px; }
+.btn-fav.is-favorited {
+  background: var(--warning-soft);
+  color: var(--warning);
+  border-color: color-mix(in srgb, var(--warning) 36%, transparent);
+}
+.btn-fav.is-favorited:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--warning) 18%, transparent);
+  border-color: color-mix(in srgb, var(--warning) 50%, transparent);
+}
+.fav-modal-body { display: flex; flex-direction: column; gap: 14px; padding: 14px 18px 18px; }
+.fav-option-list { display: flex; flex-direction: column; gap: 6px; max-height: 280px; overflow-y: auto; }
+.fav-option {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  width: 100%; padding: 9px 12px; border-radius: var(--radius);
+  border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
+  font-size: var(--fs-small); text-align: left; cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+.fav-option:hover { background: var(--surface-3); }
+.fav-option.selected {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-weight: var(--fw-semibold);
+}
+.fav-option-desc { font-size: var(--fs-caption); color: var(--text-3); font-weight: var(--fw-normal); }
+.fav-create-row { display: flex; gap: 8px; align-items: center; }
+.fav-create-row .input { flex: 1; height: var(--control-h); padding: 0 10px; }
+.fav-modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 .meta-groups {
   border: 1px solid var(--line); border-radius: var(--radius-lg, 14px);
   padding: 12px 16px; margin: 0 0 20px; background: var(--surface-1);

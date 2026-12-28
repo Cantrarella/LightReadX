@@ -86,3 +86,57 @@ export async function cacheDropTask(taskId: string): Promise<void> {
     }
   })
 }
+
+/** 统计下载断点缓存的页数与体积 */
+export async function downloadCacheStats(): Promise<{ count: number; bytes: number }> {
+  const db = await openDb()
+  if (!db) return { count: 0, bytes: 0 }
+  return new Promise(resolve => {
+    try {
+      const transaction = db.transaction(STORE, 'readonly')
+      const store = transaction.objectStore(STORE)
+      let count = 0
+      let bytes = 0
+      const cursorRequest = store.openCursor()
+      cursorRequest.onsuccess = () => {
+        const cursor = cursorRequest.result
+        if (!cursor) { resolve({ count, bytes }); return }
+        count++
+        bytes += (cursor.value as PageRecord)?.bytes?.length ?? 0
+        cursor.continue()
+      }
+      cursorRequest.onerror = () => resolve({ count, bytes })
+    } catch {
+      resolve({ count: 0, bytes: 0 })
+    }
+  })
+}
+
+/** 清理下载断点缓存；保留 keepTaskIds 中的进行中/暂停任务断点，避免破坏未完成下载 */
+export async function downloadCacheClear(keepTaskIds?: Set<string>): Promise<void> {
+  const db = await openDb()
+  if (!db) return
+  if (!keepTaskIds?.size) {
+    await tx('readwrite', store => store.clear())
+    return
+  }
+  await new Promise<void>(resolve => {
+    try {
+      const transaction = db.transaction(STORE, 'readwrite')
+      const store = transaction.objectStore(STORE)
+      const cursorRequest = store.openCursor()
+      cursorRequest.onsuccess = () => {
+        const cursor = cursorRequest.result
+        if (!cursor) { resolve(); return }
+        const key = String(cursor.key)
+        const idx = key.lastIndexOf(':')
+        const taskId = idx > 0 ? key.slice(0, idx) : key
+        if (!keepTaskIds.has(taskId)) cursor.delete()
+        cursor.continue()
+      }
+      cursorRequest.onerror = () => resolve()
+    } catch {
+      resolve()
+    }
+  })
+}

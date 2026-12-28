@@ -104,28 +104,24 @@ onBeforeUnmount(() => previousFocus?.focus?.())
 <style scoped>
 /* 上传弹窗 z-index 1100, 确认框要叠在它上面 */
 .folder-mask { z-index: 1200; }
-.folder-dialog { width: min(560px, 100%); outline: none; display: flex; flex-direction: column; }
-.folder-name { display: block; margin-top: 4px; font-size: 13px; font-weight: 400; color: var(--text-2); overflow-wrap: anywhere; }
-.folder-summary { font-size: 15px; line-height: 1.6; color: var(--text); margin: 0 0 8px; }
-.folder-muted { font-size: 13px; line-height: 1.6; color: var(--text-2); margin: 0 0 8px; }
-.folder-warn { font-size: 13px; line-height: 1.6; color: var(--danger); margin: 0 0 8px; }
+.folder-dialog { width: min(480px, calc(100vw - 32px)); outline: none; display: flex; flex-direction: column; }
+.folder-name { display: block; margin-top: 4px; font-size: var(--fs-caption); font-weight: var(--fw-regular); color: var(--text-3); overflow-wrap: anywhere; }
+.folder-summary { font-size: var(--fs-sm); line-height: 1.55; color: var(--text); margin: 0 0 8px; }
+.folder-muted { font-size: var(--fs-caption); line-height: 1.55; color: var(--text-2); margin: 0 0 8px; }
+.folder-warn { font-size: var(--fs-caption); line-height: 1.55; color: var(--danger); margin: 0 0 8px; }
 .folder-list { border: 1px solid var(--border); border-radius: var(--radius); margin-top: 10px; }
-.folder-list summary { cursor: pointer; padding: 10px 12px; font-size: 14px; font-weight: 500; color: var(--text); min-height: 44px; display: flex; align-items: center; gap: 6px; list-style: none; }
+.folder-list summary { cursor: pointer; padding: 8px 12px; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--text); min-height: var(--control-h); display: flex; align-items: center; gap: 6px; list-style: none; }
 .folder-list summary::-webkit-details-marker { display: none; }
 .folder-chevron { flex-shrink: 0; color: var(--text-3); transition: transform var(--dur, 0.15s) var(--ease, ease); }
 .folder-list[open] .folder-chevron { transform: rotate(90deg); }
 .folder-list ul { list-style: none; margin: 0; padding: 0 12px 6px; max-height: 220px; overflow: auto; }
-.folder-list li { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--border); font-size: 13px; }
+.folder-list li { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-top: 1px solid var(--border); font-size: var(--fs-caption); }
 .folder-path { flex: 1; min-width: 0; overflow-wrap: anywhere; color: var(--text); }
-.folder-path strong { display: block; font-weight: 500; }
-.folder-path small, .folder-list li > small { display: block; margin-top: 2px; color: var(--text-3); font-size: 12px; }
+.folder-path strong { display: block; font-weight: var(--fw-medium); }
+.folder-path small, .folder-list li > small { display: block; margin-top: 2px; color: var(--text-3); font-size: var(--fs-caption); }
 .folder-list li > small { margin: 0; flex-shrink: 0; }
 .folder-booklists { display: flex; align-items: flex-start; gap: var(--space-2); color: var(--text); cursor: pointer; }
 .folder-booklists small { display: block; color: var(--text-2); }
 .folder-booklists input { accent-color: var(--brand); }
-.folder-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
-@media (max-width: 600px) {
-  .folder-actions .btn { flex: 1; min-height: 44px; }
-  .folder-list ul { max-height: 180px; }
-}
+.folder-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
 </style>

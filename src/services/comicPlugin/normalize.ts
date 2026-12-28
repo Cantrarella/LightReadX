@@ -35,6 +35,10 @@ export interface NormalizedDetail {
   info?: ComicInfo
   chapters: ComicChapter[]
   allowDownload: boolean
+  /** 漫画在云端源中的收藏状态 (依赖插件详情接口返回) */
+  favorited: boolean
+  /** 当前插件是否实现了 Breeze 云收藏写入协议 */
+  supportsFavorite?: boolean
   recommend: ComicSearchItem[]
   totalViews: number
   totalLikes: number
@@ -73,6 +77,15 @@ function str(value: unknown): string {
 function num(value: unknown): number {
   const n = Number(value)
   return Number.isFinite(n) && n >= 0 ? n : 0
+}
+function bool(value: unknown): boolean {
+  if (typeof value === 'boolean') return value
+  if (typeof value === 'number') return value === 1
+  if (typeof value === 'string') {
+    const s = value.trim().toLowerCase()
+    return s === 'true' || s === '1'
+  }
+  return false
 }
 
 /** ISO 时间戳直接摆在 chips 里很难看 (插件给的是 2026-11-12T02:33:48.000Z), 转成本地简短格式 */
@@ -117,7 +130,19 @@ export function detailChip(raw: unknown): DetailChip | null {
 
 export function normalizeDetail(result: ComicDetailResult | null | undefined): NormalizedDetail {
   const normal = result?.data?.normal
+  const data = obj(result?.data)
+  const raw = obj(data.raw)
   const info = (normal?.comicInfo ?? result?.data?.comicInfo ?? result?.comicInfo) as ComicInfo | undefined
+  const infoObj = obj(info)
+  const normalObj = obj(normal)
+  const rootObj = obj(result)
+  const favorited = [
+    normalObj.isFavorite, normalObj.is_favorite, normalObj.favorited,
+    infoObj.isFavorite, infoObj.is_favorite, infoObj.favorited,
+    data.isFavorite, data.is_favorite, data.favorited,
+    raw.isFavorite, raw.is_favorite, raw.favorited,
+    rootObj.isFavorite, rootObj.is_favorite, rootObj.favorited,
+  ].some(bool)
   const titleMeta = arr(info?.titleMeta).map(detailChip)
     .filter((chip): chip is DetailChip => !!chip)
   const metadata = arr(info?.metadata).map((group, index) => {
@@ -129,6 +154,7 @@ export function normalizeDetail(result: ComicDetailResult | null | undefined): N
     info,
     chapters: normal?.eps ?? result?.data?.eps ?? result?.eps ?? [],
     allowDownload: normal?.allowDownload ?? true,
+    favorited,
     recommend: arr(normal?.recommend ?? result?.data?.recommend) as ComicSearchItem[],
     totalViews: num(normal?.totalViews ?? result?.data?.totalViews),
     totalLikes: num(normal?.totalLikes ?? result?.data?.totalLikes),

@@ -69,9 +69,9 @@ onBeforeUnmount(() => {
     <div ref="mask" class="modal-mask app-modal-mask" data-app-modal @keydown="keydown" @click.self="emit('close')">
       <section ref="panel" class="app-modal" :class="{ wide }" role="dialog" aria-modal="true" :aria-labelledby="titleId" :aria-describedby="description ? `${titleId}-desc` : undefined" tabindex="-1">
         <header class="app-modal-header">
-          <div><h2 :id="titleId">{{ title }}</h2><p v-if="description" :id="`${titleId}-desc`">{{ description }}</p></div>
+          <div class="app-modal-head-text"><h2 :id="titleId">{{ title }}</h2><p v-if="description" :id="`${titleId}-desc`">{{ description }}</p></div>
           <button type="button" class="app-modal-close" :aria-label="t('common.close')" @click="emit('close')">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
           </button>
         </header>
         <div class="app-modal-body"><slot /></div>
@@ -83,17 +83,81 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .app-modal-mask { z-index: 1300; }
-.app-modal { display: flex; flex-direction: column; width: min(480px, 100%); max-height: 86vh; max-height: 86dvh; color: var(--text); background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-xl); box-shadow: var(--shadow-lg); overflow: hidden; }
-.app-modal.wide { width: min(880px, 100%); }
-.app-modal-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 20px 16px 16px 20px; flex-shrink: 0; border-bottom: 1px solid var(--border); }
-.app-modal-header h2 { margin: 0; font-size: 18px; line-height: 1.5; font-weight: 600; }
-.app-modal-header p { margin: 5px 0 0; font-size: 13px; line-height: 1.5; color: var(--text-3); }
-.app-modal-close { display: grid; place-items: center; width: 44px; height: 44px; flex-shrink: 0; border: none; border-radius: var(--radius); background: var(--surface-2); color: var(--text-2); cursor: pointer; }
-.app-modal-close:focus-visible { outline: 2px solid var(--brand); outline-offset: -3px; }
+.app-modal {
+  display: flex;
+  flex-direction: column;
+  width: min(408px, calc(100vw - 32px));
+  max-height: 82vh;
+  max-height: 82dvh;
+  color: var(--text);
+  background: color-mix(in srgb, var(--card) 90%, transparent);
+  -webkit-backdrop-filter: blur(28px) saturate(1.45);
+  backdrop-filter: blur(28px) saturate(1.45);
+  border: 1px solid color-mix(in srgb, var(--border-strong) 70%, transparent);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+  animation: modal-in var(--dur) var(--ease);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .app-modal { background: var(--card); }
+}
+.app-modal.wide { width: min(760px, calc(100vw - 32px)); }
+.app-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 14px 14px 12px 18px;
+  flex-shrink: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+}
+.app-modal-head-text { min-width: 0; }
+.app-modal-header h2 {
+  margin: 0;
+  font-size: var(--fs-md);
+  line-height: 1.35;
+  font-weight: var(--fw-semibold);
+  letter-spacing: -0.01em;
+}
+.app-modal-header p {
+  margin: 3px 0 0;
+  font-size: var(--fs-caption);
+  line-height: 1.45;
+  color: var(--text-3);
+}
+.app-modal-close {
+  display: grid;
+  place-items: center;
+  width: var(--icon-btn);
+  height: var(--icon-btn);
+  flex-shrink: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+}
+.app-modal-close:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.app-modal-close:active {
+  transform: scale(0.94);
+}
+.app-modal-close:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+}
 .app-modal-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
-.app-modal-footer { padding: 12px 20px; flex-shrink: 0; border-top: 1px solid var(--border); font-size: 12px; line-height: 1.5; color: var(--text-3); }
-@media (max-width: 600px) {
-  .app-modal-mask { padding-top: var(--lr-safe-top); }
-  .app-modal { width: 100%; max-height: calc(90vh - var(--lr-safe-top)); max-height: calc(90dvh - var(--lr-safe-top)); border-radius: var(--radius-xl) var(--radius-xl) 0 0; border-bottom: 0; padding-left: var(--lr-safe-left); padding-right: var(--lr-safe-right); padding-bottom: var(--lr-safe-bottom); }
+.app-modal-footer {
+  padding: 11px 18px;
+  flex-shrink: 0;
+  border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  background: color-mix(in srgb, var(--surface-2) 38%, transparent);
+  font-size: var(--fs-caption);
+  line-height: 1.45;
+  color: var(--text-3);
 }
 </style>

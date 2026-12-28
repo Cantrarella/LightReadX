@@ -242,8 +242,14 @@ const settingsNav = { path: '/settings', labelKey: 'nav.settings', icon: 'M9 3h6
     <WindowTitleBar v-if="windowChrome.custom" :overlay="!immersive" />
     <div class="shell" :class="{ immersive }">
       <aside v-if="!immersive" class="sidebar" :class="{ collapsed: sidebarCollapsed }">
-        <div class="logo" aria-hidden="true">
-          <svg viewBox="0 0 48 48" width="30" height="30">
+        <button
+          type="button"
+          class="logo"
+          :title="t(sidebarCollapsed ? 'nav.expandSidebar' : 'nav.collapseSidebar')"
+          :aria-label="t(sidebarCollapsed ? 'nav.expandSidebar' : 'nav.collapseSidebar')"
+          @click="toggleSidebar"
+        >
+          <svg viewBox="0 0 48 48" width="30" height="30" aria-hidden="true">
             <defs>
               <linearGradient id="logo-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3B82FF" /><stop offset="1" stop-color="#0F4FE3" /></linearGradient>
             </defs>
@@ -255,7 +261,7 @@ const settingsNav = { path: '/settings', labelKey: 'nav.settings', icon: 'M9 3h6
             <path d="M37 7.2c0 2.6.9 3.5 3.5 3.5-2.6 0-3.5.9-3.5 3.5 0-2.6-.9-3.5-3.5-3.5 2.6 0 3.5-.9 3.5-3.5z" fill="#FFC53D" />
           </svg>
           <span class="logo-text">{{ t('app.name') }}</span>
-        </div>
+        </button>
         <nav class="nav" :aria-label="t('nav.mainAria')">
           <template v-for="group in navGroups" :key="group.key">
             <div class="nav-group-label">{{ t(group.labelKey) }}</div>
@@ -295,19 +301,6 @@ const settingsNav = { path: '/settings', labelKey: 'nav.settings', icon: 'M9 3h6
             <span class="nav-label">{{ t(settingsNav.labelKey) }}</span>
           </router-link>
           <button
-            type="button"
-            class="nav-item sidebar-toggle"
-            :title="t(sidebarCollapsed ? 'nav.expandSidebar' : 'nav.collapseSidebar')"
-            :aria-label="t(sidebarCollapsed ? 'nav.expandSidebar' : 'nav.collapseSidebar')"
-            @click="toggleSidebar"
-          >
-            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-              <path v-if="!sidebarCollapsed" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M15 18l-6-6 6-6" />
-              <path v-else fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M9 18l6-6-6-6" />
-            </svg>
-            <span class="nav-label">{{ t('nav.collapseSidebar') }}</span>
-          </button>
-          <button
             v-if="showSidebarUpdate"
             class="sidebar-update"
             :class="{
@@ -345,7 +338,11 @@ const settingsNav = { path: '/settings', labelKey: 'nav.settings', icon: 'M9 3h6
         </div>
       </aside>
       <main ref="mainEl" class="main">
-        <router-view :key="routerViewKey" />
+        <router-view v-slot="{ Component }">
+          <KeepAlive include="ComicSourceView" :max="2">
+            <component :is="Component" :key="routerViewKey" />
+          </KeepAlive>
+        </router-view>
       </main>
       <LibraryUploadStatus />
       <ToastHost />
@@ -442,6 +439,18 @@ const settingsNav = { path: '/settings', labelKey: 'nav.settings', icon: 'M9 3h6
   height: 40px;
   padding: 0 8px;
   margin-bottom: 14px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease);
+}
+.logo:hover {
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+}
+.logo:active {
+  transform: scale(0.98);
 }
 .logo svg {
   flex-shrink: 0;
@@ -720,6 +729,7 @@ const settingsNav = { path: '/settings', labelKey: 'nav.settings', icon: 'M9 3h6
   min-width: 0;
   overflow: auto;
   overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
 
 .immersive .main {

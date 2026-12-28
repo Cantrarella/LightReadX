@@ -299,6 +299,23 @@ function pump() {
   }
 }
 
+/** 仅在浏览器/WebView 环境下弹应用内提示，避免 Node 单元测试因 i18n/DOM 依赖报错 */
+function notifyInAppToast(kind: 'done' | 'failed', task: DownloadTask, reason?: string) {
+  if (typeof document === 'undefined') return
+  void Promise.all([import('../toast'), import('../../i18n')]).then(([{ toast }, { t }]) => {
+    if (kind === 'done') {
+      toast(t('downloads.toastComicDone', { title: task.comicTitle }), 'success', 4000)
+    } else {
+      toast(
+        t('downloads.toastFailed', { title: task.comicTitle, chapter: task.chapterName, reason: reason ?? 'unknown' }),
+        'error',
+        6000,
+        { label: t('downloads.retry'), run: () => retry(task.id) },
+      )
+    }
+  }).catch(() => { /* 忽略提示加载失败 */ })
+}
+
 async function run(task: DownloadTask) {
   running.add(task.id)
   patch(task.id, { status: 'running', phase: 'chapter', loaded: 0, total: 0, error: undefined })
@@ -331,8 +348,15 @@ async function run(task: DownloadTask) {
       void cacheDropTask(task.id)
       // 入库后立即刷新书库, 让下载页的「打开」按钮识别到新书 (否则误判为「已移除」, 2026-11-14 用户反馈)
       void useLibrary().refresh().catch(() => { /* 刷新失败不影响下载完成标记 */ })
-      // 完成通知 (队列里还有其他待跑的就提示「继续」, 全跑完就提示「全部完成」)
+      // 完成通知 (同一部漫画全部章节下完时弹一次应用内提示, 避免多章节连环刷屏)
       const stillActive = downloadState.tasks.some(t => t.status === 'queued' || t.status === 'running' || t.status === 'paused')
+      const sameComicActive = downloadState.tasks.some(
+        t => t.id !== task.id && t.uuid === task.uuid && t.comicId === task.comicId
+          && (t.status === 'queued' || t.status === 'running' || t.status === 'paused'),
+      )
+      if (!sameComicActive) {
+        notifyInAppToast('done', task)
+      }
       void notifyDownloadDone(
         task.comicTitle,
         stillActive ? task.chapterName : `${task.chapterName} · 全部下载完成`,
@@ -346,18 +370,22 @@ async function run(task: DownloadTask) {
     } else {
       // 失败: 先自动重试 (指数退避重排), 超过次数才标 failed
       const attempts = (task.attempts ?? 0) + 1
+      const errMsg = result.error ?? 'unknown'
       if (attempts <= MAX_AUTO_RETRIES) {
-        patch(task.id, { status: 'queued', attempts, error: result.error ?? 'unknown' })
+        patch(task.id, { status: 'queued', attempts, error: errMsg })
       } else {
-        patch(task.id, { status: 'failed', attempts, error: result.error ?? 'unknown' })
+        patch(task.id, { status: 'failed', attempts, error: errMsg })
+        notifyInAppToast('failed', task, errMsg)
       }
     }
   } catch (e: any) {
     const attempts = (task.attempts ?? 0) + 1
+    const errMsg = e?.message ?? String(e)
     if (attempts <= MAX_AUTO_RETRIES) {
-      patch(task.id, { status: 'queued', attempts, error: e?.message ?? String(e) })
+      patch(task.id, { status: 'queued', attempts, error: errMsg })
     } else {
-      patch(task.id, { status: 'failed', attempts, error: e?.message ?? String(e) })
+      patch(task.id, { status: 'failed', attempts, error: errMsg })
+      notifyInAppToast('failed', task, errMsg)
     }
   } finally {
     running.delete(task.id)

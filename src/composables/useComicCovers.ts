@@ -2,6 +2,24 @@ import { nextTick, onBeforeUnmount, reactive, type Ref } from 'vue'
 import { openPlugin, type ComicPluginHost } from '../services/comicPlugin'
 import { bytesToObjectUrl } from '../services/comicPlugin/download'
 
+interface CoverCacheHandle {
+  count: () => number
+  clearMemory: () => void
+}
+const activeCoverCaches = new Set<CoverCacheHandle>()
+
+/** 统计当前所有活跃漫画源视图中内存缓存的封面数量 */
+export function getComicCoverMemoryCount(): number {
+  let total = 0
+  for (const h of activeCoverCaches) total += h.count()
+  return total
+}
+
+/** 释放全部漫画源内存封面缓存 (revokeObjectURL), 下次浏览按需重新加载 */
+export function clearAllComicCoverMemory(): void {
+  for (const h of activeCoverCaches) h.clearMemory()
+}
+
 export interface UseComicCoversOptions {
   /** 预取上限（首屏同步队列长度） */
   prefetchLimit?: number
@@ -166,8 +184,24 @@ export function useComicCovers(
     observer?.disconnect()
   }
 
+  function clearMemory() {
+    seq++
+    observer?.disconnect()
+    for (const url of Object.values(covers)) URL.revokeObjectURL(url)
+    for (const key of Object.keys(covers)) delete covers[key]
+    coverOrder.length = 0
+    coverInFlight.clear()
+  }
+
+  const cacheHandle: CoverCacheHandle = {
+    count: () => coverOrder.length,
+    clearMemory,
+  }
+  activeCoverCaches.add(cacheHandle)
+
   function dispose() {
     disposed = true
+    activeCoverCaches.delete(cacheHandle)
     seq++
     observer?.disconnect()
     observer = null

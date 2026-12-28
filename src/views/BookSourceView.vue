@@ -914,9 +914,10 @@ input, textarea {
   max-width: 480px;
   margin: 20px auto 0;
   padding: 24px;
-  border: 1px dashed var(--border-strong);
+  border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  background: var(--bg-secondary);
+  background: var(--card);
+  box-shadow: var(--shadow-sm);
   text-align: center;
 }
 

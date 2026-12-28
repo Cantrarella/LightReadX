@@ -140,3 +140,41 @@ export async function dropReflowCache(bookId: string): Promise<void> {
     console.warn('[pdf-reflow] cache drop', e)
   }
 }
+
+/** 统计全部 PDF 重排与图表缓存条目和体积 */
+export async function reflowCacheStats(): Promise<{ count: number; bytes: number }> {
+  try {
+    const db = await openDb()
+    const tx = db.transaction([PACKAGES, FIGURES], 'readonly')
+    const pkgCount = await done(tx.objectStore(PACKAGES).count())
+    let figCount = 0
+    let bytes = 0
+    await new Promise<void>(resolve => {
+      const req = tx.objectStore(FIGURES).openCursor()
+      req.onsuccess = () => {
+        const cursor = req.result
+        if (!cursor) { resolve(); return }
+        figCount++
+        bytes += (cursor.value as FigureRow)?.data?.size ?? 0
+        cursor.continue()
+      }
+      req.onerror = () => resolve()
+    })
+    return { count: pkgCount + figCount, bytes }
+  } catch {
+    return { count: 0, bytes: 0 }
+  }
+}
+
+/** 清空全部 PDF 重排与图表缓存 (可按需重新生成) */
+export async function clearReflowCache(): Promise<void> {
+  try {
+    const db = await openDb()
+    const tx = db.transaction([PACKAGES, FIGURES], 'readwrite')
+    tx.objectStore(PACKAGES).clear()
+    tx.objectStore(FIGURES).clear()
+    await finished(tx)
+  } catch (e) {
+    console.warn('[pdf-reflow] cache clear', e)
+  }
+}

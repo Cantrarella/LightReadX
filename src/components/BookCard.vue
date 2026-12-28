@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { BookMeta } from '../storage'
 import { useLibrary } from '../stores/library'
 import { formatLabelOf } from '../services/plainText'
@@ -22,6 +22,11 @@ const props = defineProps<{
   sendable?: boolean
   /** 手机书格: 封面只留进度条, 操作收进作者行的「⋯」(由父组件弹出操作面板) */
   compact?: boolean
+  /** 漫画书架模式: 轻奢双层叠页立体书封 + Liquid Glass 磨砂玻璃展架 */
+  glassShelf?: boolean
+  /** 书架行首 / 行尾标记，用于绘制圆角倒角边缘 */
+  rowStart?: boolean
+  rowEnd?: boolean
 }>()
 
 /** 解码失败的封面地址: 改显示文字封面, 换了新地址 (修复后) 再试 */
@@ -104,6 +109,7 @@ const moreEl = ref<HTMLElement | null>(null)
 function closeMenu() {
   menuOpen.value = false
   document.removeEventListener('pointerdown', onOutsidePointerDown, true)
+  window.removeEventListener('scroll', closeMenu, true)
 }
 function onOutsidePointerDown(e: PointerEvent) {
   // 按下点在菜单内部时不能收起: 收起会让按钮瞬间 pointer-events:none,
@@ -115,12 +121,43 @@ function toggleMenu() {
   if (menuOpen.value) return closeMenu()
   openMenu()
 }
+const menuStyle = ref<Record<string, string>>({})
+
+function updateMenuPosition() {
+  const anchor = moreEl.value ?? cardEl.value
+  if (!anchor) return
+  const rect = anchor.getBoundingClientRect()
+  const menuW = 192
+  const estH = 260
+  const left = Math.max(8, Math.min(rect.right - menuW + 6, window.innerWidth - menuW - 8))
+  const spaceBelow = window.innerHeight - rect.bottom - 8
+  if (spaceBelow < estH && rect.top > spaceBelow) {
+    menuStyle.value = {
+      left: `${left}px`,
+      bottom: `${Math.max(8, window.innerHeight - rect.top + 4)}px`,
+      top: 'auto',
+      right: 'auto',
+      transformOrigin: 'bottom right',
+    }
+  } else {
+    menuStyle.value = {
+      left: `${left}px`,
+      top: `${Math.min(rect.bottom + 4, window.innerHeight - 40)}px`,
+      bottom: 'auto',
+      right: 'auto',
+      transformOrigin: 'top right',
+    }
+  }
+}
+
 function openMenu() {
   if (menuOpen.value) return
+  updateMenuPosition()
   menuOpen.value = true
-  setTimeout(() => document.addEventListener('pointerdown', onOutsidePointerDown, true))
-  // 靠近窗口下沿的书: 菜单会伸出可视区, 把页面滚到整个菜单可见
-  void nextTick(() => actionsEl.value?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
+  setTimeout(() => {
+    document.addEventListener('pointerdown', onOutsidePointerDown, true)
+    window.addEventListener('scroll', closeMenu, true)
+  })
 }
 type MenuEvent = 'remove' | 'togglePin' | 'rename' | 'addToBooklist' | 'export' | 'convert' | 'send' | 'togglePrivate'
 function menuAction(event: MenuEvent) {
@@ -162,6 +199,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   document.removeEventListener('pointerdown', onOutsidePointerDown, true)
+  window.removeEventListener('scroll', closeMenu, true)
   coverObserver?.disconnect()
   coverObserver = null
 })
@@ -178,7 +216,7 @@ function onKeydown(e: KeyboardEvent) {
   <div
     ref="cardEl"
     class="book-card"
-    :class="{ selected: selectable && selected, selectable, compact, 'menu-open': menuOpen }"
+    :class="{ selected: selectable && selected, selectable, compact, 'glass-shelf': glassShelf, 'menu-open': menuOpen }"
     :title="tooltip"
     :role="selectable ? 'checkbox' : 'button'"
     :aria-checked="selectable ? selected : undefined"
@@ -188,30 +226,53 @@ function onKeydown(e: KeyboardEvent) {
     @keydown="onKeydown"
     @contextmenu="onContextMenu"
   >
-    <div class="cover">
-      <span v-if="selectable" class="select-mark" :class="{ on: selected }" aria-hidden="true">
-        <svg v-if="selected" viewBox="0 0 24 24" width="14" height="14"><path fill="currentColor" d="M9.55 15.51 5.7 11.66a1 1 0 0 0-1.4 1.42l4.54 4.54a1 1 0 0 0 1.42 0l9.44-9.44a1 1 0 1 0-1.42-1.42l-8.73 8.75z"/></svg>
-      </span>
-      <img v-if="coverUrl && coverUrl !== brokenCover" :src="coverUrl" alt="" loading="lazy" decoding="async" @error="brokenCover = coverUrl" />
-      <div
-        v-else
-        class="cover-fallback"
-        :class="`tone-${fallbackTone}`"
-        aria-hidden="true"
-      >
-        <span class="cover-fallback-title"><template v-if="compact">{{ displayTitle }}</template><template v-else v-for="(part, i) in coverTitleParts" :key="i">{{ part }}<wbr /></template></span>
-        <span v-if="book.author" class="cover-fallback-author">{{ compact ? metaAuthor : book.author }}</span>
+    <div class="cover-stage">
+      <div class="cover-3d-wrap">
+        <div v-if="glassShelf" class="cover-spine" aria-hidden="true">
+          <img v-if="coverUrl && coverUrl !== brokenCover" :src="coverUrl" class="cover-spine-img" alt="" loading="lazy" decoding="async" />
+          <div v-else class="cover-spine-fallback" :class="`tone-${fallbackTone}`" />
+        </div>
+        <div class="cover">
+          <span v-if="selectable" class="select-mark" :class="{ on: selected }" aria-hidden="true">
+            <svg v-if="selected" viewBox="0 0 24 24" width="14" height="14"><path fill="currentColor" d="M9.55 15.51 5.7 11.66a1 1 0 0 0-1.4 1.42l4.54 4.54a1 1 0 0 0 1.42 0l9.44-9.44a1 1 0 1 0-1.42-1.42l-8.73 8.75z"/></svg>
+          </span>
+          <img v-if="coverUrl && coverUrl !== brokenCover" :src="coverUrl" alt="" loading="lazy" decoding="async" @error="brokenCover = coverUrl" />
+          <div
+            v-else
+            class="cover-fallback"
+            :class="`tone-${fallbackTone}`"
+            aria-hidden="true"
+          >
+            <span class="cover-fallback-title"><template v-if="compact">{{ displayTitle }}</template><template v-else v-for="(part, i) in coverTitleParts" :key="i">{{ part }}<wbr /></template></span>
+            <span v-if="book.author" class="cover-fallback-author">{{ compact ? metaAuthor : book.author }}</span>
+          </div>
+          <template v-if="glassShelf">
+            <span
+              class="shelf-status-pill"
+              :class="progress != null && progress >= 99 ? 'is-done' : progress != null && progress > 0 ? 'is-reading' : 'is-unread'"
+              aria-hidden="true"
+            >{{ progress != null && progress >= 99 ? t('library.finished') : progress != null && progress > 0 ? `${progress}%` : t('library.unread') }}</span>
+            <span v-if="book.pinnedAt" class="shelf-pin-pill" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="11" height="11"><path fill="currentColor" d="M12 2.5l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.3 6.2 20.4l1.1-6.5-4.7-4.6 6.5-.9L12 2.5z"/></svg>
+            </span>
+            <span v-if="!selectable" class="shelf-play-pill" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M8 5.5v13l10-6.5-10-6.5z"/></svg>
+            </span>
+          </template>
+          <template v-else>
+            <span class="format" aria-hidden="true">{{ formatLabelOf(book) }}<svg v-if="book.noSync" class="private-mark" viewBox="0 0 24 24" width="11" height="11"><path fill="currentColor" d="M12 2a5 5 0 0 1 5 5v3h1a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h1V7a5 5 0 0 1 5-5zm0 2a3 3 0 0 0-3 3v3h6V7a3 3 0 0 0-3-3z"/></svg></span>
+            <span v-if="progress != null" class="progress" aria-hidden="true">{{ progress }}%</span>
+          </template>
+          <span v-if="progress != null && progress > 0" class="progress-track" :class="{ 'is-done': progress >= 99 }" aria-hidden="true">
+            <span class="progress-fill" :style="{ width: `${progress}%` }" />
+          </span>
+
+          <span v-if="compact && book.noSync" class="compact-private" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="11" height="11"><path fill="currentColor" d="M12 2a5 5 0 0 1 5 5v3h1a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h1V7a5 5 0 0 1 5-5zm0 2a3 3 0 0 0-3 3v3h6V7a3 3 0 0 0-3-3z"/></svg>
+          </span>
+        </div>
       </div>
-      <span class="format" aria-hidden="true">{{ formatLabelOf(book) }}<svg v-if="book.noSync" class="private-mark" viewBox="0 0 24 24" width="11" height="11"><path fill="currentColor" d="M12 2a5 5 0 0 1 5 5v3h1a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h1V7a5 5 0 0 1 5-5zm0 2a3 3 0 0 0-3 3v3h6V7a3 3 0 0 0-3-3z"/></svg></span>
-      <span v-if="progress != null" class="progress" aria-hidden="true">{{ progress }}%</span>
-      <span v-if="progress != null" class="progress-track" aria-hidden="true">
-        <span class="progress-fill" :style="{ width: `${progress}%` }" />
-      </span>
-
-      <span v-if="compact && book.noSync" class="compact-private" aria-hidden="true">
-        <svg viewBox="0 0 24 24" width="11" height="11"><path fill="currentColor" d="M12 2a5 5 0 0 1 5 5v3h1a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h1V7a5 5 0 0 1 5-5zm0 2a3 3 0 0 0-3 3v3h6V7a3 3 0 0 0-3-3z"/></svg>
-      </span>
-
+      <div v-if="glassShelf" class="glass-shelf-ledge" :class="{ 'is-row-start': rowStart, 'is-row-end': rowEnd }" aria-hidden="true" />
     </div>
     <div class="title">
       <svg v-if="book.pinnedAt" class="pinned-mark" viewBox="0 0 24 24" width="12" height="12" :aria-label="t('library.pin')"><path fill="currentColor" d="M14.6 2.6a2 2 0 0 1 2.83 0l4 4a2 2 0 0 1 0 2.82l-3.18 3.18.35 2.47a2 2 0 0 1-.56 1.7l-1.1 1.1a1 1 0 0 1-1.42 0L11.6 13.9l-5.9 5.9a1 1 0 0 1-1.4-1.42l5.88-5.89-3.95-3.95a1 1 0 0 1 0-1.41l1.1-1.1a2 2 0 0 1 1.7-.57l2.47.35 3.1-3.2z"/></svg>{{ displayTitle }}
@@ -240,6 +301,7 @@ function onKeydown(e: KeyboardEvent) {
       v-show="menuOpen"
       ref="actionsEl"
       class="card-menu"
+      :style="menuStyle"
       role="menu"
       :aria-label="t('common.moreActions')"
       @click.stop
@@ -470,19 +532,22 @@ function onKeydown(e: KeyboardEvent) {
   vertical-align: -1px;
 }
 
-/* 桌面「⋯」菜单 */
+/* 桌面「⋯」菜单: 使用 fixed 定位避免撑出滚动条导致整页跳动 */
 .card-menu {
-  position: absolute;
-  top: calc(100% + 2px);
-  right: -6px;
-  z-index: 40;
+  position: fixed;
+  z-index: 60;
   min-width: 184px;
   padding: var(--space-1);
-  border: 1px solid var(--border);
+  border: 1px solid color-mix(in srgb, var(--border-strong) 65%, transparent);
   border-radius: var(--radius-lg);
-  background: var(--card);
+  background: color-mix(in srgb, var(--card) 90%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  backdrop-filter: blur(24px) saturate(1.4);
   box-shadow: var(--shadow-3);
   cursor: default;
+}
+@media (prefers-reduced-transparency: reduce) {
+  .card-menu { background: var(--card); }
 }
 .card-menu-head {
   padding: 6px var(--space-3);
@@ -719,8 +784,281 @@ function onKeydown(e: KeyboardEvent) {
 
 @media (prefers-reduced-motion: reduce) {
   .book-card,
-  .book-card:hover {
+  .book-card:hover,
+  .book-card.glass-shelf .cover-3d-wrap,
+  .book-card.glass-shelf:hover .cover-3d-wrap {
     transform: none;
   }
+}
+
+/* ---- 书架模式 (角度 A): 左侧封面同源书脊朝外 + 3D 侧拍倾角 + Liquid Glass 磨砂玻璃展架 ---- */
+.cover-stage,
+.cover-3d-wrap {
+  display: contents;
+}
+.book-card.glass-shelf {
+  padding: 0 11px;
+  transform: none;
+}
+.book-card.glass-shelf:hover {
+  transform: none;
+}
+.book-card.glass-shelf .cover-stage {
+  display: block;
+  position: relative;
+  padding-bottom: 24px;
+  perspective: 760px;
+}
+/* 书底柔和接地投影 */
+.book-card.glass-shelf .cover-stage::after {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 16px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: radial-gradient(ellipse at center, rgba(15, 23, 42, 0.34) 0%, transparent 72%);
+  z-index: 1;
+  pointer-events: none;
+  transition: opacity var(--dur-slow) var(--ease), transform var(--dur-slow) var(--ease);
+}
+.book-card.glass-shelf:hover .cover-stage::after {
+  opacity: 0.4;
+  transform: scaleX(0.86) translateY(2px);
+}
+.book-card.glass-shelf .cover-3d-wrap {
+  display: block;
+  position: relative;
+  padding-left: 10px;
+  z-index: 2;
+  transform-style: preserve-3d;
+  transform-origin: center bottom;
+  transform: rotateY(14deg);
+  transition: transform var(--dur-slow) var(--ease);
+}
+/* 右侧极细内页衬边 */
+.book-card.glass-shelf .cover-3d-wrap::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  right: -2px;
+  bottom: 3px;
+  width: 4px;
+  border-radius: var(--radius-sm);
+  z-index: 0;
+  background: color-mix(in srgb, var(--card) 86%, var(--border-strong));
+}
+.book-card.glass-shelf:hover .cover-3d-wrap {
+  transform: translateY(-10px) rotateY(5deg);
+}
+/* 左侧封面同源延展圆弧书脊 */
+.cover-spine {
+  position: absolute;
+  top: 1px;
+  left: 0;
+  bottom: 1px;
+  width: 12px;
+  border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+  overflow: hidden;
+  z-index: 1;
+  box-shadow: var(--shadow-md);
+}
+.cover-spine-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: left center;
+  display: block;
+  filter: brightness(0.84) saturate(1.08);
+  transform: scaleX(1.6);
+  transform-origin: left center;
+}
+.cover-spine-fallback {
+  width: 100%;
+  height: 100%;
+  filter: brightness(0.84);
+}
+.cover-spine-fallback.tone-0 { background: var(--cover-paper-0); }
+.cover-spine-fallback.tone-1 { background: var(--cover-paper-1); }
+.cover-spine-fallback.tone-2 { background: var(--cover-paper-2); }
+.cover-spine-fallback.tone-3 { background: var(--cover-paper-3); }
+.cover-spine-fallback.tone-4 { background: var(--cover-paper-4); }
+.cover-spine-fallback.tone-5 { background: var(--cover-paper-5); }
+.cover-spine::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    rgba(0, 0, 0, 0.34) 0%,
+    rgba(255, 255, 255, 0.24) 36%,
+    rgba(255, 255, 255, 0.08) 62%,
+    rgba(0, 0, 0, 0.36) 100%
+  );
+}
+.book-card.glass-shelf .cover {
+  position: relative;
+  z-index: 2;
+  aspect-ratio: 3 / 4;
+  border-radius: var(--radius);
+  border: 1px solid color-mix(in srgb, #fff 30%, var(--border));
+  box-shadow: var(--shadow-md);
+  transition: box-shadow var(--dur-slow) var(--ease);
+}
+.book-card.glass-shelf:hover .cover {
+  box-shadow: var(--shadow-lg);
+}
+/* 书脊压痕 + 斜向玻璃高光 */
+.book-card.glass-shelf .cover::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background:
+    linear-gradient(90deg, rgba(0, 0, 0, 0.22) 0%, rgba(255, 255, 255, 0.24) 3%, rgba(0, 0, 0, 0.12) 5.5%, transparent 11%),
+    linear-gradient(128deg, rgba(255, 255, 255, 0.2) 0%, transparent 36%, transparent 100%);
+}
+.book-card.glass-shelf .cover img {
+  transition: transform var(--dur-slow) var(--ease);
+}
+.book-card.glass-shelf:hover .cover img {
+  transform: scale(1.02);
+}
+.book-card.glass-shelf .progress-track {
+  height: 3px;
+  z-index: 4;
+  background: rgba(0, 0, 0, 0.28);
+}
+.book-card.glass-shelf .progress-track.is-done .progress-fill {
+  background: var(--success);
+}
+.shelf-status-pill {
+  position: absolute;
+  top: 7px;
+  left: 9px;
+  z-index: 4;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-caption);
+  font-weight: var(--fw-semibold);
+  line-height: 1.2;
+  color: var(--on-brand);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+.shelf-status-pill.is-reading {
+  background: color-mix(in srgb, var(--brand) 88%, transparent);
+}
+.shelf-status-pill.is-done {
+  background: color-mix(in srgb, var(--success) 88%, transparent);
+}
+.shelf-status-pill.is-unread {
+  background: rgba(15, 23, 42, 0.58);
+}
+.shelf-pin-pill {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  z-index: 4;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-pill);
+  background: rgba(15, 23, 42, 0.64);
+  color: color-mix(in srgb, var(--warning) 70%, #fff);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: grid;
+  place-items: center;
+}
+.shelf-play-pill {
+  position: absolute;
+  right: 8px;
+  bottom: 10px;
+  z-index: 4;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--brand) 92%, transparent);
+  color: var(--on-brand);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  transform: translateY(6px) scale(0.92);
+  transition: opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+  box-shadow: var(--shadow-md);
+}
+.book-card.glass-shelf:hover .shelf-play-pill {
+  opacity: 1;
+  transform: none;
+}
+/* 无缝 Liquid Glass 磨砂玻璃展架（上斜承托台面 + 前沿厚玻璃立面 + 三层下方投影 + 左右圆角收口） */
+.glass-shelf-ledge {
+  position: absolute;
+  left: -12px;
+  right: -12px;
+  bottom: 0;
+  height: 22px;
+  pointer-events: none;
+  z-index: 0;
+}
+.glass-shelf-ledge::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 10px;
+  background: var(--glass-shelf-top);
+  border-top: 1px solid var(--glass-shelf-border-top);
+  transform: perspective(500px) rotateX(24deg);
+  transform-origin: bottom center;
+}
+.glass-shelf-ledge::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 13px;
+  background: var(--glass-shelf-bg);
+  -webkit-backdrop-filter: blur(18px) saturate(1.5);
+  backdrop-filter: blur(18px) saturate(1.5);
+  border-top: 1px solid var(--glass-shelf-border-top);
+  border-bottom: 1px solid var(--glass-shelf-border-bottom);
+  box-shadow: var(--glass-shelf-shadow);
+}
+.glass-shelf-ledge.is-row-start {
+  left: -11px;
+}
+.glass-shelf-ledge.is-row-start::before {
+  left: 4px;
+  border-radius: var(--radius-sm) 0 0 0;
+  border-left: 1px solid var(--glass-shelf-border-top);
+}
+.glass-shelf-ledge.is-row-start::after {
+  border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+  border-left: 1px solid var(--glass-shelf-border-top);
+}
+.glass-shelf-ledge.is-row-end {
+  right: -11px;
+}
+.glass-shelf-ledge.is-row-end::before {
+  right: 4px;
+  border-radius: 0 var(--radius-sm) 0 0;
+  border-right: 1px solid var(--glass-shelf-border-top);
+}
+.glass-shelf-ledge.is-row-end::after {
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  border-right: 1px solid var(--glass-shelf-border-top);
+}
+.book-card.glass-shelf .title {
+  margin-top: 12px;
+}
+.book-card.glass-shelf:hover .title {
+  color: var(--brand);
 }
 </style>

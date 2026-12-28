@@ -9,6 +9,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { t } from '../i18n'
 import { toast } from '../services/toast'
 import { getPlugin, isUnauthorizedError } from '../services/comicPlugin'
+import { clearSourceSession } from '../services/comicPlugin/sourceSession'
 import {
   clearLocalLogin, loadCapabilities, loadLoginBundle, loadPluginSettings, loadUserInfo,
   runCapability, saveSettingValue, submitLogin,
@@ -96,6 +97,7 @@ async function doLogin() {
   error.value = ''
   try {
     await submitLogin(uuid, loginBundle.value.fnPath, { ...loginValues })
+    clearSourceSession(uuid)
     showLogin.value = false
     notice.value = t('comics.loginSuccess')
     await loadAll()
@@ -111,6 +113,7 @@ async function saveSettings() {
     for (const [key, value] of Object.entries(settingValues)) {
       await saveSettingValue(uuid, key, value)
     }
+    clearSourceSession(uuid)
     notice.value = t('comics.settingsSaved')
     await loadAll()
   } catch (e) { error.value = messageOf(e) }
@@ -125,9 +128,18 @@ async function doCapability(cap: PluginCapability) {
     // 退出登录 / 清除会话类动作成功后, 清掉本地「已登录」标记, 避免下次误判
     if (/退出|登出|注销|清除会话|clear.?session|logout|sign.?out/i.test(`${cap.key} ${cap.title}`)) {
       clearLocalLogin(uuid)
+      clearSourceSession(uuid)
     }
     await loadAll()
   } catch (e) { error.value = messageOf(e) }
+}
+
+function goBack() {
+  if (window.history.length > 1) {
+    router.back()
+    return
+  }
+  void router.push(uuid ? `/comics/source/${encodeURIComponent(uuid)}` : '/comic-sources')
 }
 
 function goCloudFavorite() {
@@ -144,9 +156,9 @@ function updateField(target: Record<string, unknown>, key: string, event: Event)
 <template>
   <div class="plugin-settings">
     <header class="toolbar">
-      <button class="btn btn-ghost back-btn" @click="router.push('/comics')">
+      <button class="btn btn-ghost back-btn" @click="goBack">
         <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m15 18-6-6 6-6"/></svg>
-        {{ t('nav.comics') }}
+        {{ t('common.back') }}
       </button>
       <div class="heading"><h1>{{ plugin?.name ?? t('comics.pluginSettings') }}</h1></div>
       <div class="spacer" />
@@ -253,12 +265,18 @@ function updateField(target: Record<string, unknown>, key: string, event: Event)
   display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
   margin: 0 calc(-1 * var(--page-x)) 18px;
   padding: calc(var(--page-top) + 20px) calc(var(--page-x) + var(--chrome-inset-right)) 16px var(--page-x);
-  background: color-mix(in srgb, var(--bg) 88%, transparent);
-  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+  background: color-mix(in srgb, var(--bg) 78%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  backdrop-filter: blur(24px) saturate(1.4);
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .toolbar { background: var(--bg); }
 }
 .toolbar h1 { font-size: var(--page-title); font-weight: 700; white-space: nowrap; }
 .spacer { flex: 1; }
-.back-btn { padding-left: 8px; }
+.back-btn { padding: 0 10px 0 6px; gap: 3px; }
+.back-btn svg { display: block; flex-shrink: 0; }
 .hint { color: var(--text-3); font-size: 13px; line-height: 1.6; margin: 0; }
 .loading-hint { padding: 12px 0; }
 .error-text { color: var(--danger, #d9534f); font-size: 13px; padding: 8px 0; margin: 0; }
@@ -282,9 +300,12 @@ function updateField(target: Record<string, unknown>, key: string, event: Event)
 .field-label { display: block; font-size: 13px; margin-bottom: 6px; color: var(--text-2); }
 .field-desc { display: block; margin-top: 4px; font-size: 12px; }
 .input {
-  width: 100%; max-width: 420px; padding: 9px 12px; font-size: 14px;
-  border: 1px solid var(--border, var(--surface-2)); border-radius: 8px;
+  width: 100%; max-width: 420px; height: var(--control-h); padding: 0 10px; font-size: var(--fs-small);
+  border: 1px solid var(--border, var(--surface-2)); border-radius: var(--radius-sm);
   background: var(--bg); color: var(--text);
+}
+select.input {
+  padding-right: 30px;
 }
 .checkbox { width: 18px; height: 18px; }
 .cap-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }

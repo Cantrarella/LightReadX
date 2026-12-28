@@ -14,6 +14,8 @@ import type {
   ComicDetailResult,
   ComicPluginInfo,
   ComicSearchResult,
+  FavoriteActionType,
+  FavoriteWorkflowResult,
   InstalledComicPlugin,
   PluginRequestInit,
   PluginResponse,
@@ -170,8 +172,87 @@ export async function search(uuid: string, keyword: string, page = 1): Promise<N
 export async function detail(uuid: string, comicId: string): Promise<NormalizedDetail> {
   return withPlugin(uuid, async host => {
     const result = await host.call<ComicDetailResult>('getComicDetail', { comicId }, { timeoutMs: 45_000 })
-    return normalizeDetail(result)
+    const normalized = normalizeDetail(result)
+    normalized.supportsFavorite = host.hasFn('startFavoriteAction')
+    return normalized
   })
+}
+
+export async function supportsFavorite(uuid: string): Promise<boolean> {
+  try {
+    return await withPlugin(uuid, async host => host.hasFn('startFavoriteAction'))
+  } catch {
+    return false
+  }
+}
+
+export interface FavoriteWorkflowSession {
+  result: FavoriteWorkflowResult
+  continueWith: (input: { value?: string; created?: boolean; cancelled?: boolean }) => Promise<FavoriteWorkflowResult>
+  dispose: () => void
+}
+
+/**
+ * 启动 Breeze 云收藏两步工作流。
+ * 若插件返回 awaitingInput (需要用户选择/新建收藏夹), 保持同一沙箱宿主实例直到 continueWith 完成或 dispose 释放。
+ */
+export async function startFavoriteWorkflow(
+  uuid: string,
+  payload: { comicId: string; action: FavoriteActionType; extern?: Record<string, unknown> },
+): Promise<FavoriteWorkflowSession> {
+  const host = await openPlugin(uuid)
+  let disposed = false
+  const dispose = () => {
+    if (disposed) return
+    disposed = true
+    host.dispose()
+  }
+  try {
+    if (!host.hasFn('startFavoriteAction')) {
+      dispose()
+      return {
+        result: { status: 'failed', message: t('comics.favoriteUnsupported') },
+        continueWith: async () => ({ status: 'failed', message: t('comics.favoriteUnsupported') }),
+        dispose,
+      }
+    }
+    const first = await host.call<FavoriteWorkflowResult>('startFavoriteAction', payload, { timeoutMs: 30_000 })
+    if (!first || first.status !== 'awaitingInput' || !host.hasFn('continueFavoriteAction')) {
+      dispose()
+      const finalResult: FavoriteWorkflowResult = first ?? { status: 'failed' }
+      return {
+        result: finalResult,
+        continueWith: async () => finalResult,
+        dispose,
+      }
+    }
+    let currentToken = first.continuationToken ?? ''
+    const continueWith = async (input: { value?: string; created?: boolean; cancelled?: boolean }): Promise<FavoriteWorkflowResult> => {
+      if (disposed) return { status: 'cancelled' }
+      try {
+        const next = await host.call<FavoriteWorkflowResult>('continueFavoriteAction', {
+          comicId: payload.comicId,
+          action: payload.action,
+          continuationToken: currentToken,
+          input,
+          extern: payload.extern,
+        }, { timeoutMs: 30_000 })
+        if (next?.status === 'awaitingInput' && next.continuationToken) {
+          currentToken = next.continuationToken
+        } else {
+          dispose()
+        }
+        return next ?? { status: 'failed' }
+      } catch (e) {
+        dispose()
+        throw e
+      }
+    }
+    return { result: first, continueWith, dispose }
+  } catch (e) {
+    dispose()
+    throw e
+  }
 }
 
 export async function chapter(uuid: string, comicId: string, chapterId: string): Promise<NormalizedChapter> {

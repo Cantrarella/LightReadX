@@ -18,10 +18,13 @@
   margin: 0 calc(-1 * var(--page-x)) 18px;
   /* --chrome-inset-right: Windows 自绘窗口按钮浮在右上角, 吸顶工具栏右侧让开 (styles/main.css) */
   padding: calc(var(--page-top) + 20px) calc(var(--page-x) + var(--chrome-inset-right)) 12px var(--page-x);
-  background: color-mix(in srgb, var(--bg) 88%, transparent);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
-  border-bottom: 1px solid transparent;
+  background: color-mix(in srgb, var(--bg) 78%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  backdrop-filter: blur(24px) saturate(1.4);
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .toolbar { background: var(--bg); }
 }
 .heading {
   display: flex;
@@ -177,6 +180,99 @@
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
   gap: 22px 16px;
+}
+.grid.shelf-grid {
+  grid-template-columns: repeat(var(--shelf-cols, 5), minmax(0, 1fr));
+  row-gap: 34px;
+  column-gap: 0;
+  margin: 0;
+}
+.grid.shelf-grid.density-compact {
+  row-gap: 26px;
+}
+.grid.shelf-grid.density-large {
+  row-gap: 36px;
+}
+.density-pills {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  gap: 2px;
+}
+.density-pill {
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--fs-caption);
+  font-weight: var(--fw-medium);
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+}
+.density-pill:hover {
+  color: var(--text);
+}
+.density-pill.active {
+  background: var(--card);
+  color: var(--text);
+  font-weight: var(--fw-semibold);
+  box-shadow: var(--shadow-sm);
+}
+.hero-resume {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--border-strong) 55%, transparent);
+  transition: transform var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
+}
+.hero-resume:hover {
+  transform: translateY(-2px);
+}
+.hero-ambient {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  overflow: hidden;
+  background: radial-gradient(520px 240px at 12% 50%, color-mix(in srgb, var(--brand) 14%, transparent), transparent 70%);
+}
+.hero-ambient-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: blur(44px) saturate(1.45);
+  transform: scale(1.25);
+  opacity: var(--hero-ambient-opacity);
+}
+.hero-cover-wrap {
+  position: relative;
+  z-index: 1;
+  flex-shrink: 0;
+  padding-right: 6px;
+  transform: perspective(640px) rotateY(-8deg);
+  transform-origin: left center;
+  transition: transform var(--dur-slow) var(--ease);
+}
+.hero-resume:hover .hero-cover-wrap {
+  transform: perspective(640px) rotateY(-12deg) translateY(-2px);
+}
+.hero-cover-wrap::before {
+  content: '';
+  position: absolute;
+  top: 4px;
+  right: 2px;
+  bottom: 4px;
+  left: 8px;
+  border-radius: var(--radius-sm);
+  z-index: 0;
+  background: color-mix(in srgb, var(--card) 92%, var(--border));
+  border: 1px solid color-mix(in srgb, var(--border-strong) 70%, transparent);
+}
+.hero-resume .resume-info,
+.hero-resume .resume-stats {
+  position: relative;
+  z-index: 1;
 }
 .skeleton-card {
   display: flex;

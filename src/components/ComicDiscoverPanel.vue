@@ -27,13 +27,18 @@ const props = defineProps<{
   uuid: string
   initialTab?: string
   quickDownloadingIds?: string[]
+  favoritingComicId?: string
   downloadedComicIds?: string[]
   activeComicIds?: string[]
+  favoritedComicIds?: string[]
+  supportsFavorite?: boolean
 }>()
 const emit = defineEmits<{
   (e: 'openComic', payload: { comicId: string; title?: string }): void
   (e: 'openSearch', payload: { keyword: string }): void
   (e: 'quickDownload', payload: { comicId: string; title?: string; cover?: string }): void
+  (e: 'quickFavorite', payload: { comicId: string; title?: string; favorited: boolean }): void
+  (e: 'syncFavorites', comicIds: string[]): void
 }>()
 const router = useRouter()
 const plugin = computed(() => getPlugin(props.uuid))
@@ -100,9 +105,22 @@ function loadCovers(list: Array<{ id: string; cover: string }>) {
 }
 
 function syncSession() {
+  const topTabScene = !overlay.value && currentTab.value?.kind === 'scene'
+    ? {
+        tabId: activeTab.value,
+        items: sceneItems.value,
+        page: scenePage.value,
+        max: sceneMax.value,
+        extern: sceneExtern.value,
+        filters: filters.value,
+        filterSelection: { ...filterSelection },
+        childSelection: { ...childSelection },
+      }
+    : null
   saveSourceSession(props.uuid, {
     discoverHome: home.value,
     discoverTab: activeTab.value,
+    discoverTabScene: topTabScene,
     discoverHomeScrollTop: homeScrollTop,
     discoverSceneScrollTop: sceneScrollTop,
     discoverOverlay: overlay.value?.kind === 'scene'
@@ -134,6 +152,7 @@ async function loadHome() {
   loading.value = true
   error.value = ''
   needLogin.value = false
+  loadMoreFailed.value = false
   overlay.value = null
   try {
     const res = await loadDiscoverHome(props.uuid)
@@ -163,8 +182,17 @@ function initPanel() {
     home.value = session.discoverHome
     homeScrollTop = session.discoverHomeScrollTop ?? 0
     sceneScrollTop = session.discoverSceneScrollTop ?? 0
-    activeTab.value = session.discoverTab ?? session.discoverHome.tabs[0]?.id ?? ''
-    if (session.discoverOverlay?.kind === 'scene') {
+    const requested = String(props.initialTab ?? '')
+    const requestedMatch = requested
+      ? (session.discoverHome.tabs.find(tab => tab.id === requested)
+        ?? (requested === 'cloudFavorite' ? session.discoverHome.tabs.find(tab => tab.id.startsWith('cloudFavorite:')) : undefined))
+      : undefined
+    activeTab.value = requestedMatch?.id ?? session.discoverTab ?? session.discoverHome.tabs[0]?.id ?? ''
+    if (requestedMatch) {
+      overlay.value = null
+      sceneItems.value = []
+      functionPage.value = null
+    } else if (session.discoverOverlay?.kind === 'scene') {
       const ov = session.discoverOverlay
       overlay.value = { kind: 'scene', scene: ov.scene, title: ov.title }
       sceneItems.value = ov.items
@@ -180,9 +208,36 @@ function initPanel() {
       functionPage.value = ov.page
     } else {
       overlay.value = null
+      const tabScene = session.discoverTabScene
+      if (tabScene && tabScene.tabId === activeTab.value && tabScene.items.length) {
+        sceneItems.value = tabScene.items
+        scenePage.value = tabScene.page
+        sceneMax.value = tabScene.max
+        sceneExtern.value = tabScene.extern
+        filters.value = tabScene.filters
+        Object.assign(filterSelection, tabScene.filterSelection)
+        Object.assign(childSelection, tabScene.childSelection)
+      } else {
+        sceneItems.value = []
+      }
     }
-    restoredViewKey = currentViewKey()
-    void loadCovers(visibleCovers())
+    const activeTabDef = session.discoverHome.tabs.find(tab => tab.id === activeTab.value)
+    const needsSceneLoad = !overlay.value && activeTabDef?.kind === 'scene' && sceneItems.value.length === 0
+    if (!needsSceneLoad) {
+      restoredViewKey = currentViewKey()
+      void loadCovers(visibleCovers())
+      const top = overlay.value ? sceneScrollTop : homeScrollTop
+      if (top > 0) {
+        const apply = () => {
+          const el = getScrollContainer()
+          if (el) el.scrollTop = top
+        }
+        void nextTick(() => {
+          apply()
+          requestAnimationFrame(apply)
+        })
+      }
+    }
     return
   }
   void loadHome()
@@ -225,6 +280,17 @@ watch(() => props.uuid, () => {
   functionPage.value = null
   filters.value = []
   initPanel()
+})
+
+watch(() => props.initialTab, requested => {
+  if (!requested || !home.value) return
+  const match = home.value.tabs.find(tab => tab.id === requested)
+    ?? (requested === 'cloudFavorite' ? home.value.tabs.find(tab => tab.id.startsWith('cloudFavorite:')) : undefined)
+  if (!match) return
+  overlay.value = null
+  activeTab.value = match.id
+  // 消费完一次性的 ?tab= 参数后清掉 query，避免切走再切回时被反复重置回该 tab
+  void router.replace({ path: router.currentRoute.value.path })
 })
 
 const currentTab = computed(() => home.value?.tabs.find(tab => tab.id === activeTab.value))
@@ -275,6 +341,7 @@ function handleError(e: unknown) {
 }
 
 function goToSettings() {
+  saveCurrentScroll()
   void router.push(`/comics/settings/${encodeURIComponent(props.uuid)}`)
 }
 
@@ -298,6 +365,7 @@ async function reloadView() {
   const seq = ++requestSeq
   error.value = ''
   needLogin.value = false
+  loadMoreFailed.value = false
   const scene = currentScene.value
   const fn = overlay.value?.kind === 'function' ? overlay.value : null
   if (!scene && !fn) {
@@ -367,6 +435,11 @@ async function fetchScenePage(page: number, seq = requestSeq) {
   sceneMax.value = result.hasReachedMax || result.items.length === 0
   loadMoreFailed.value = false
   sceneExtern.value = result.extern
+  // 云端收藏 tab 加载后，把已收藏漫画 ID 同步给父视图用于徽章展示
+  if (!overlay.value && activeTab.value.startsWith('cloudFavorite')) {
+    const ids = sceneItems.value.map(comicIdOf).filter(Boolean)
+    if (ids.length) emit('syncFavorites', ids)
+  }
 }
 
 async function loadMore() {
@@ -470,14 +543,42 @@ function isComicActive(item: DiscoverItem): boolean {
   return !!id && !!props.activeComicIds?.includes(id)
 }
 
+function isQuickFavoriting(item: DiscoverItem): boolean {
+  const id = comicIdOf(item)
+  return !!id && props.favoritingComicId === id
+}
+
+function isComicFavorited(item: DiscoverItem): boolean {
+  const id = comicIdOf(item)
+  return !!id && !!props.favoritedComicIds?.includes(id)
+}
+
+function quickFavoriteItem(item: DiscoverItem) {
+  const id = comicIdOf(item)
+  if (!id) return
+  closeCardMenu()
+  emit('quickFavorite', { comicId: id, title: item.title, favorited: isComicFavorited(item) })
+}
+
 function openCardMenu(ev: MouseEvent, item: DiscoverItem) {
   const id = comicIdOf(item)
   if (!id) return
   cardMenu.value = {
     x: Math.min(ev.clientX, window.innerWidth - 180),
-    y: Math.min(ev.clientY, window.innerHeight - 100),
+    y: Math.min(ev.clientY, window.innerHeight - 140),
     item,
     comicId: id,
+  }
+}
+
+function invalidateCloudFavorite() {
+  if (!overlay.value && activeTab.value.startsWith('cloudFavorite')) {
+    void reloadView()
+  } else {
+    const session = getSourceSession(props.uuid)
+    if (session?.discoverTabScene?.tabId.startsWith('cloudFavorite')) {
+      saveSourceSession(props.uuid, { discoverTabScene: null })
+    }
   }
 }
 
@@ -486,6 +587,8 @@ defineExpose({
   overlayTitle: () => overlay.value?.title ?? '',
   closeOverlay,
   saveScroll: saveCurrentScroll,
+  reloadFromScratch: () => { void loadHome() },
+  invalidateCloudFavorite,
 })
 
 function openComic(item: DiscoverItem) {
@@ -633,11 +736,15 @@ function onSectionMore(block: DiscoverBlock, sectionIndex: number) {
                   :title="item.title"
                   :subtitle="item.subtitle"
                   :show-quick-download="!!comicIdOf(item)"
+                  :show-quick-favorite="!!supportsFavorite && !!comicIdOf(item)"
                   :downloading="isQuickDownloading(item)"
+                  :favoriting="isQuickFavoriting(item)"
                   :is-active="isComicActive(item)"
                   :is-done="isComicDownloaded(item)"
+                  :is-favorited="isComicFavorited(item)"
                   @open="onItemClick(item)"
                   @quick-download="quickDownloadItem(item)"
+                  @quick-favorite="quickFavoriteItem(item)"
                   @contextmenu="openCardMenu($event, item)"
                 />
               </div>
@@ -654,11 +761,15 @@ function onSectionMore(block: DiscoverBlock, sectionIndex: number) {
               :title="item.title"
               :subtitle="item.subtitle"
               :show-quick-download="!!comicIdOf(item)"
+              :show-quick-favorite="!!supportsFavorite && !!comicIdOf(item)"
               :downloading="isQuickDownloading(item)"
+              :favoriting="isQuickFavoriting(item)"
               :is-active="isComicActive(item)"
               :is-done="isComicDownloaded(item)"
+              :is-favorited="isComicFavorited(item)"
               @open="onItemClick(item)"
               @quick-download="quickDownloadItem(item)"
+              @quick-favorite="quickFavoriteItem(item)"
               @contextmenu="openCardMenu($event, item)"
             />
           </div>
@@ -676,11 +787,15 @@ function onSectionMore(block: DiscoverBlock, sectionIndex: number) {
             :title="item.title"
             :subtitle="item.subtitle"
             :show-quick-download="!!comicIdOf(item)"
+            :show-quick-favorite="!!supportsFavorite && !!comicIdOf(item)"
             :downloading="isQuickDownloading(item)"
+            :favoriting="isQuickFavoriting(item)"
             :is-active="isComicActive(item)"
             :is-done="isComicDownloaded(item)"
+            :is-favorited="isComicFavorited(item)"
             @open="onItemClick(item)"
             @quick-download="quickDownloadItem(item)"
+            @quick-favorite="quickFavoriteItem(item)"
             @contextmenu="openCardMenu($event, item)"
           />
         </div>
@@ -716,6 +831,10 @@ function onSectionMore(block: DiscoverBlock, sectionIndex: number) {
           <button type="button" class="card-context-item" @click="quickDownloadItem(cardMenu.item)">
             <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg>
             {{ t('comics.quickDownloadAll') }}
+          </button>
+          <button v-if="supportsFavorite" type="button" class="card-context-item" @click="quickFavoriteItem(cardMenu.item)">
+            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path :fill="isComicFavorited(cardMenu.item) ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M12 3l2.7 5.5 6.1.9-4.4 4.3 1 6.1L12 16.9 6.6 19.8l1-6.1-4.4-4.3 6.1-.9L12 3z"/></svg>
+            {{ isComicFavorited(cardMenu.item) ? t('comics.unfavoriteCloud') : t('comics.favoriteCloud') }}
           </button>
           <button type="button" class="card-context-item" @click="closeCardMenu(); onItemClick(cardMenu.item)">
             <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 10v6M12 7h.01"/></svg>

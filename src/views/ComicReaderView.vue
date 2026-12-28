@@ -805,7 +805,7 @@ onBeforeUnmount(() => {
     <footer class="bar bottom" :class="{ hidden: !barsVisible }" @mouseenter="showBars()">
       <button v-if="!isLocal" class="btn btn-ghost" :disabled="chapterIndex <= 0" @click="switchChapter(-1)">{{ t('comics.prevChapter') }}</button>
       <div class="progress-row">
-        <button class="icon-btn" :disabled="pageIndex <= 0" @click="setPage(pageIndex - 1)">
+        <button class="icon-btn" :disabled="(currentSpread[0] ?? pageIndex) <= 0" @click="goPage(-1)">
           <svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M15 6l-6 6 6 6z"/></svg>
         </button>
         <input
@@ -817,7 +817,7 @@ onBeforeUnmount(() => {
           :disabled="total <= 1"
           @input="setPage(Number(($event.target as HTMLInputElement).value))"
         />
-        <button class="icon-btn" :disabled="pageIndex >= total - 1" @click="setPage(pageIndex + 1)">
+        <button class="icon-btn" :disabled="(currentSpread[currentSpread.length - 1] ?? pageIndex) >= total - 1" @click="goPage(1)">
           <svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M9 6l6 6-6 6z"/></svg>
         </button>
       </div>
@@ -1080,16 +1080,21 @@ onBeforeUnmount(() => {
 /* ---- 阅读模式面板 (漫画专属) ---- */
 .reader-mode {
   position: absolute; top: calc(48px + var(--lr-safe-top)); right: 12px; z-index: 25;
-  width: min(360px, calc(100% - 24px));
+  width: min(352px, calc(100% - 24px));
   max-height: calc(100% - 72px - var(--lr-safe-top) - var(--lr-safe-bottom));
   overflow-y: auto;
   display: flex; flex-direction: column; gap: 14px;
   padding: 14px 16px;
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg, 12px);
+  background: color-mix(in srgb, var(--card) 88%, transparent);
+  -webkit-backdrop-filter: blur(26px) saturate(1.45);
+  backdrop-filter: blur(26px) saturate(1.45);
+  border: 1px solid color-mix(in srgb, var(--border-strong) 68%, transparent);
+  border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
   color: var(--text);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .reader-mode { background: var(--card); }
 }
 .rm-head {
   display: flex; align-items: center; justify-content: space-between;

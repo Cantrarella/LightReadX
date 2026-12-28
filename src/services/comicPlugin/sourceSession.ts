@@ -5,7 +5,19 @@ export type DiscoverOverlaySnapshot =
   | { kind: 'scene'; scene: ComicListScene; title: string; items: DiscoverItem[]; page: number; max: boolean; extern?: Record<string, unknown>; filters: FilterField[]; filterSelection: Record<string, number>; childSelection: Record<string, number> }
   | { kind: 'function'; id: string; title: string; page: DiscoverPage | null }
 
+export interface DiscoverTabSceneSnapshot {
+  tabId: string
+  items: DiscoverItem[]
+  page: number
+  max: boolean
+  extern?: Record<string, unknown>
+  filters: FilterField[]
+  filterSelection: Record<string, number>
+  childSelection: Record<string, number>
+}
+
 export interface ComicSourceSession {
+  activeView?: 'browse' | 'search'
   detailOrigin: 'browse' | 'search'
   keyword: string
   page: number
@@ -14,6 +26,7 @@ export interface ComicSourceSession {
   viewScrollTop: { browse: number; search: number }
   discoverHome?: DiscoverHome | null
   discoverTab?: string
+  discoverTabScene?: DiscoverTabSceneSnapshot | null
   discoverOverlay?: DiscoverOverlaySnapshot | null
   discoverHomeScrollTop?: number
   discoverSceneScrollTop?: number
@@ -65,4 +78,9 @@ export function saveSourceSession(uuid: string, patch: Partial<ComicSourceSessio
 /** 彻底离开漫画源回到漫画列表时清理会话 */
 export function clearSourceSession(uuid: string): void {
   sessions.delete(uuid)
+}
+
+/** 清理全部漫画源的浏览会话快照 */
+export function clearAllSourceSessions(): void {
+  sessions.clear()
 }

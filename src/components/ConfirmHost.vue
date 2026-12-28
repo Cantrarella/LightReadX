@@ -20,7 +20,21 @@ onBeforeUnmount(() => settleConfirmation(false))
   </AppModal>
 </template>
 <style scoped>
-.confirm-message { margin: 0; padding: 20px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; }
-.confirm-actions { display: flex; justify-content: flex-end; gap: 12px; }
-.confirm-actions .btn { min-height: 44px; min-width: 88px; }
+.confirm-message {
+  margin: 0;
+  padding: 16px 18px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+.confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+.confirm-actions .btn {
+  min-width: 72px;
+}
 </style>

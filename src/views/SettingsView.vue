@@ -25,6 +25,10 @@ import AboutLinks from '../components/settings/AboutLinks.vue'
 import { fetchRemote } from '../services/net'
 import { toast } from '../services/toast'
 import { cacheClear, cacheStats } from '../services/comicPlugin/imageCache'
+import { downloadCacheClear, downloadCacheStats } from '../services/comicPlugin/downloadCache'
+import { clearAllSourceSessions } from '../services/comicPlugin/sourceSession'
+import { clearAllComicCoverMemory, getComicCoverMemoryCount } from '../composables/useComicCovers'
+import { clearReflowCache, reflowCacheStats } from '../services/pdfReflow/cache'
 import { clearFinished, downloadState, initDownloads } from '../services/comicPlugin/downloadCenter'
 import { errorText, redactUrls } from '../services/errorText'
 import {
@@ -661,8 +665,12 @@ async function doCheckUpdate(manual = true) {
 
 const fmtSize = (bytes: number) => `${(bytes / 1048576).toFixed(0)} MB`
 
-// ---- 存储与缓存 (在线漫画阅读缓存 / 下载记录 / 商店索引) ----
+// ---- 存储与缓存 (在线漫画阅读缓存 / 下载断点 / 封面内存 / PDF 重排 / 下载记录 / 商店索引) ----
 const cacheInfo = reactive({ count: 0, bytes: 0, ready: false })
+const dlCacheInfo = reactive({ count: 0, bytes: 0 })
+const reflowCacheInfo = reactive({ count: 0, bytes: 0 })
+const coverMemoryCount = ref(0)
+const clearingAllCache = ref(false)
 const downloadInfo = reactive({ total: 0, failed: 0, active: 0 })
 
 function fmtCacheSize(bytes: number): string {
@@ -671,16 +679,40 @@ function fmtCacheSize(bytes: number): string {
   return `${(bytes / 1048576).toFixed(1)} MB`
 }
 const cacheSizeText = computed(() => fmtCacheSize(cacheInfo.bytes))
+const dlCacheSizeText = computed(() => fmtCacheSize(dlCacheInfo.bytes))
+const reflowCacheSizeText = computed(() => fmtCacheSize(reflowCacheInfo.bytes))
+const totalCacheBytes = computed(() => cacheInfo.bytes + dlCacheInfo.bytes + reflowCacheInfo.bytes)
+const totalCacheSizeText = computed(() => fmtCacheSize(totalCacheBytes.value))
+const hasAnyCache = computed(() => (
+  cacheInfo.count > 0 || dlCacheInfo.count > 0 || reflowCacheInfo.count > 0 || coverMemoryCount.value > 0
+))
+
+function activeDownloadTaskIds(): Set<string> {
+  return new Set(
+    downloadState.tasks
+      .filter(task => task.status === 'queued' || task.status === 'running' || task.status === 'paused')
+      .map(task => task.id),
+  )
+}
 
 function refreshStorageInfo() {
   initDownloads()
   downloadInfo.total = downloadState.tasks.length
   downloadInfo.failed = downloadState.tasks.filter(t => t.status === 'failed' || t.status === 'interrupted').length
   downloadInfo.active = downloadState.tasks.filter(t => t.status === 'queued' || t.status === 'running').length
-  void cacheStats().then(stats => {
-    cacheInfo.count = stats.count
-    cacheInfo.bytes = stats.bytes
+  coverMemoryCount.value = getComicCoverMemoryCount()
+  void Promise.all([
+    cacheStats(),
+    downloadCacheStats(),
+    reflowCacheStats(),
+  ]).then(([reader, dl, reflow]) => {
+    cacheInfo.count = reader.count
+    cacheInfo.bytes = reader.bytes
     cacheInfo.ready = true
+    dlCacheInfo.count = dl.count
+    dlCacheInfo.bytes = dl.bytes
+    reflowCacheInfo.count = reflow.count
+    reflowCacheInfo.bytes = reflow.bytes
   })
 }
 
@@ -688,6 +720,50 @@ async function clearReaderCache() {
   await cacheClear()
   refreshStorageInfo()
   toast(t('settings.storageCleared'), 'success')
+}
+
+async function clearDownloadCheckpointCache() {
+  await downloadCacheClear(activeDownloadTaskIds())
+  refreshStorageInfo()
+  toast(t('settings.storageCleared'), 'success')
+}
+
+function clearCoverMemoryCache() {
+  clearAllComicCoverMemory()
+  clearAllSourceSessions()
+  refreshStorageInfo()
+  toast(t('settings.storageCleared'), 'success')
+}
+
+async function clearPdfReflowCache() {
+  await clearReflowCache()
+  refreshStorageInfo()
+  toast(t('settings.storageCleared'), 'success')
+}
+
+async function clearAllCaches() {
+  if (clearingAllCache.value) return
+  clearingAllCache.value = true
+  const beforeBytes = totalCacheBytes.value
+  try {
+    await Promise.all([
+      cacheClear(),
+      downloadCacheClear(activeDownloadTaskIds()),
+      clearReflowCache(),
+    ])
+    clearAllComicCoverMemory()
+    clearAllSourceSessions()
+    try { localStorage.removeItem('lightread.comicStore.cache.v1') } catch { /* 忽略 */ }
+    refreshStorageInfo()
+    toast(
+      beforeBytes > 0
+        ? t('settings.storageClearAllDoneWithSize', { size: fmtCacheSize(beforeBytes) })
+        : t('settings.storageCleared'),
+      'success',
+    )
+  } finally {
+    clearingAllCache.value = false
+  }
 }
 
 async function clearDownloadRecords() {
@@ -1517,16 +1593,46 @@ const APPEARANCE_OPTIONS = [
       <div v-if="busy && busyScope === 'local'" class="busy">{{ busy }}</div>
     </section>
 
-    <!-- 存储: 在线漫画阅读缓存 / 下载记录 / 商店索引 -->
+    <!-- 存储: 一键清理缓存 / 在线漫画阅读缓存 / 下载断点 / 封面内存 / PDF 重排 / 下载记录 / 商店索引 -->
     <section v-show="showSection('storage')" id="settings-storage" class="card section" aria-labelledby="settings-storage-heading">
       <h2 id="settings-storage-heading" tabindex="-1">{{ t('settings.storage') }}</h2>
       <p class="section-desc">{{ t('settings.storageDesc') }}</p>
+      <div class="row">
+        <div class="row-text">
+          <div class="row-title">{{ t('settings.storageClearAll') }}</div>
+          <div class="row-desc">{{ t('settings.storageClearAllDesc', { size: totalCacheSizeText, covers: coverMemoryCount }) }}</div>
+        </div>
+        <button class="btn btn-primary" :disabled="clearingAllCache || !hasAnyCache" @click="clearAllCaches">
+          {{ clearingAllCache ? t('settings.storageClearing') : t('settings.storageClearAllBtn') }}
+        </button>
+      </div>
       <div class="row">
         <div class="row-text">
           <div class="row-title">{{ t('settings.storageReaderCache') }}</div>
           <div class="row-desc">{{ t('settings.storageReaderCacheDesc', { count: cacheInfo.count, size: cacheSizeText }) }}</div>
         </div>
         <button class="btn" :disabled="!cacheInfo.count" @click="clearReaderCache">{{ t('settings.storageClear') }}</button>
+      </div>
+      <div class="row">
+        <div class="row-text">
+          <div class="row-title">{{ t('settings.storageDlCache') }}</div>
+          <div class="row-desc">{{ t('settings.storageDlCacheDesc', { count: dlCacheInfo.count, size: dlCacheSizeText }) }}</div>
+        </div>
+        <button class="btn" :disabled="!dlCacheInfo.count" @click="clearDownloadCheckpointCache">{{ t('settings.storageClear') }}</button>
+      </div>
+      <div class="row">
+        <div class="row-text">
+          <div class="row-title">{{ t('settings.storageCoverCache') }}</div>
+          <div class="row-desc">{{ t('settings.storageCoverCacheDesc', { count: coverMemoryCount }) }}</div>
+        </div>
+        <button class="btn" :disabled="!coverMemoryCount" @click="clearCoverMemoryCache">{{ t('settings.storageClear') }}</button>
+      </div>
+      <div v-if="reflowCacheInfo.count" class="row">
+        <div class="row-text">
+          <div class="row-title">{{ t('settings.storageReflowCache') }}</div>
+          <div class="row-desc">{{ t('settings.storageReflowCacheDesc', { count: reflowCacheInfo.count, size: reflowCacheSizeText }) }}</div>
+        </div>
+        <button class="btn" @click="clearPdfReflowCache">{{ t('settings.storageClear') }}</button>
       </div>
       <div class="row">
         <div class="row-text">

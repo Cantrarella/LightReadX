@@ -25,6 +25,7 @@ import { isComicFormat } from '../services/comicFormat'
 import { loadDaily, localDay, onReadingLogChange } from '../services/readingLog'
 import { weekStartOf } from '../services/readingStats'
 import BookCard from '../components/BookCard.vue'
+import { useShelfColumns, type ShelfDensity } from '../composables/useShelfColumns'
 import LibraryUploadDialog from '../components/LibraryUploadDialog.vue'
 import FolderPickDialog from '../components/FolderPickDialog.vue'
 import { addFolderBooklists } from '../services/folderBooklists'
@@ -129,12 +130,21 @@ async function convertBooks(ids: string[]) {
   if (skipped) toast(t('convert.skipped', { count: skipped }), 'info', 5000)
 }
 
-// 批量管理
+// 批量管理与封面密度
 const manageMode = ref(false)
 const selectedIds = ref<Set<string>>(new Set())
 const tagFilter = ref('')
 const showTagModal = ref(false)
 const tagDraft = ref('')
+const LIBRARY_DENSITY_KEY = 'lightread.library.density.v1'
+const savedLibDensity = localStorage.getItem(LIBRARY_DENSITY_KEY)
+const shelfDensity = ref<ShelfDensity>(
+  savedLibDensity === 'compact' || savedLibDensity === 'large' ? savedLibDensity : 'normal',
+)
+watch(shelfDensity, val => {
+  try { localStorage.setItem(LIBRARY_DENSITY_KEY, val) } catch { /* 忽略 */ }
+})
+const shelfGridRef = ref<HTMLElement | null>(null)
 
 // 书单
 const activeBooklistId = ref('')
@@ -277,6 +287,8 @@ const filtered = computed(() => {
     ...sorted.filter(b => !b.pinnedAt),
   ]
 })
+const filteredCount = computed(() => filtered.value.length)
+const { cols: shelfCols, emptySlots: shelfEmptySlots } = useShelfColumns(shelfGridRef, shelfDensity, filteredCount)
 
 async function handleFiles(files: FileList | Array<File | LazyImportFile | NativeImportFile>, folder?: { name: string; entries: FolderFile[] }) {
   if (!files.length || importing.value) return
@@ -977,7 +989,7 @@ async function batchClearTags() {
           :aria-label="t(paperMode ? 'library.importPapers' : 'library.import')"
           @click="chooseFiles()"
         >
-          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M11 13H5a1 1 0 1 1 0-2h6V5a1 1 0 1 1 2 0v6h6a1 1 0 1 1 0 2h-6v6a1 1 0 1 1-2 0v-6z"/></svg>
+          <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M12 5v14M5 12h14"/></svg>
           <span class="hide-narrow">{{ t(paperMode ? 'library.importPapers' : 'library.import') }}</span>
           <span class="only-narrow">{{ t('library.importShort') }}</span>
         </button>
@@ -1028,11 +1040,16 @@ async function batchClearTags() {
     <!-- 手机端的格式说明在添加面板里 -->
     <p v-if="!phone && activeBooklist" class="add-books-hint">{{ t('library.addIntoBooklist', { name: activeBooklist.name }) }}</p>
 
-    <!-- 手机: 继续阅读 (最近打开的书) -->
-    <section v-if="resumeBook" class="resume card" role="button" tabindex="0" :aria-label="`${t('library.continueReading')}: ${resumeBook.title}`" @click="openBook(resumeBook)" @keydown.enter.prevent="openBook(resumeBook)">
-      <div class="resume-cover" aria-hidden="true">
-        <img v-if="library.coverUrls[resumeBook.id]" :src="library.coverUrls[resumeBook.id]" alt="" decoding="async" />
-        <span v-else class="resume-cover-title">{{ shortTitle(resumeBook.title) }}</span>
+    <!-- 继续阅读 Hero (封面氛围柔光 + 立体叠页书封) -->
+    <section v-if="resumeBook" class="resume hero-resume card" role="button" tabindex="0" :aria-label="`${t('library.continueReading')}: ${resumeBook.title}`" @click="openBook(resumeBook)" @keydown.enter.prevent="openBook(resumeBook)">
+      <div v-if="!phone" class="hero-ambient" aria-hidden="true">
+        <img v-if="library.coverUrls[resumeBook.id]" :src="library.coverUrls[resumeBook.id]" class="hero-ambient-img" alt="" decoding="async" />
+      </div>
+      <div class="hero-cover-wrap" aria-hidden="true">
+        <div class="resume-cover">
+          <img v-if="library.coverUrls[resumeBook.id]" :src="library.coverUrls[resumeBook.id]" alt="" decoding="async" />
+          <span v-else class="resume-cover-title">{{ shortTitle(resumeBook.title) }}</span>
+        </div>
       </div>
       <div class="resume-info">
         <span class="resume-eyebrow">{{ t('library.continueReadingAgo', { time: agoText(resumeBook.lastReadAt!) }) }}</span>
@@ -1083,7 +1100,7 @@ async function batchClearTags() {
           <span class="booklist-count">{{ booklistCount(item.id) }}</span>
         </button>
         <button class="booklist-add-chip" :title="t('library.newBooklist')" :aria-label="t('library.newBooklist')" @click="openCreateBooklist">
-          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M11 13H5a1 1 0 1 1 0-2h6V5a1 1 0 1 1 2 0v6h6a1 1 0 1 1 0 2h-6v6a1 1 0 1 1-2 0v-6z"/></svg>
+          <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M12 5v14M5 12h14"/></svg>
         </button>
         <!-- 桌面: 书单的其余操作收进「⋯」 -->
         <div v-if="!phone" class="booklist-heading" @click.stop>
@@ -1135,6 +1152,11 @@ async function batchClearTags() {
       <button v-if="allTags.length" class="paper-chip ghost" @click="openTagManage">{{ t('library.manageTags') }}</button>
     </div>
     <div v-if="!phone && library.loaded && kindBooks.length" class="shelf-tools">
+      <div class="density-pills" role="group" :aria-label="t('comics.coverDensity')">
+        <button type="button" class="density-pill" :class="{ active: shelfDensity === 'compact' }" @click="shelfDensity = 'compact'">{{ t('comics.densityCompact') }}</button>
+        <button type="button" class="density-pill" :class="{ active: shelfDensity === 'normal' }" @click="shelfDensity = 'normal'">{{ t('comics.densityNormal') }}</button>
+        <button type="button" class="density-pill" :class="{ active: shelfDensity === 'large' }" @click="shelfDensity = 'large'">{{ t('comics.densityLarge') }}</button>
+      </div>
       <AppSelect v-model="sortBy" class="input sort" :aria-label="t('common.sortBy')">
         <option value="recent">{{ t('library.sortRecent') }}</option>
         <option value="added">{{ t('library.sortAdded') }}</option>
@@ -1229,7 +1251,7 @@ async function batchClearTags() {
       </p>
       <div class="empty-actions">
         <button class="btn btn-primary" @click="chooseFiles()">
-          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M11 13H5a1 1 0 1 1 0-2h6V5a1 1 0 1 1 2 0v6h6a1 1 0 1 1 0 2h-6v6a1 1 0 1 1-2 0v-6z"/></svg>
+          <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M12 5v14M5 12h14"/></svg>
           {{ t(paperMode ? 'library.importPapers' : 'library.import') }}
         </button>
         <button v-if="folderSupported" class="btn" @click="chooseFolder()">{{ t('folder.choose') }}</button>
@@ -1319,12 +1341,21 @@ async function batchClearTags() {
       </li>
     </ul>
 
-    <div v-else-if="filtered.length" class="grid">
+    <div
+      v-else-if="filtered.length"
+      ref="shelfGridRef"
+      class="grid"
+      :class="[!phone && 'shelf-grid', !phone && `density-${shelfDensity}`]"
+      :style="!phone ? { '--shelf-cols': shelfCols } : undefined"
+    >
       <BookCard
-        v-for="book in filtered"
+        v-for="(book, idx) in filtered"
         :key="book.id"
         :book="book"
         :cover-url="library.coverUrls[book.id]"
+        :glass-shelf="!phone"
+        :row-start="!phone && idx % shelfCols === 0"
+        :row-end="!phone && idx % shelfCols === shelfCols - 1"
         :selectable="manageMode"
         :selected="selectedIds.has(book.id)"
         :show-booklists="!paperMode"
@@ -1345,6 +1376,20 @@ async function batchClearTags() {
         @send="sendBookToDevices(book.id)"
         @toggle-private="setPrivate([book.id], !book.noSync)"
       />
+      <template v-if="!phone">
+        <div
+          v-for="n in shelfEmptySlots"
+          :key="`empty-${n}`"
+          class="shelf-empty-slot"
+          :class="{ 'is-row-end': n === shelfEmptySlots }"
+          aria-hidden="true"
+        >
+          <div class="shelf-empty-stage">
+            <div class="shelf-empty-spacer"><div class="shelf-empty-box" /></div>
+            <div class="shelf-empty-ledge" />
+          </div>
+        </div>
+      </template>
     </div>
 
     <!-- 书单里还不在藏书中的书 (待找) -->

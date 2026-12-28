@@ -740,7 +740,7 @@ function onAutoSpeedExact(e: Event) {
   top: calc(52px + var(--safe-top, 0px));
   right: 12px;
   z-index: 25;
-  width: min(400px, calc(100% - 24px));
+  width: min(380px, calc(100% - 24px));
   max-height: calc(100% - 72px - var(--safe-top, 0px) - var(--safe-bottom, 0px));
   overflow-y: auto;
   padding: 14px 16px;
@@ -748,6 +748,15 @@ function onAutoSpeedExact(e: Event) {
   flex-direction: column;
   gap: 12px;
   color: var(--text);
+  background: color-mix(in srgb, var(--card) 88%, transparent);
+  -webkit-backdrop-filter: blur(26px) saturate(1.45);
+  backdrop-filter: blur(26px) saturate(1.45);
+  border: 1px solid color-mix(in srgb, var(--border-strong) 68%, transparent);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .rm-panel { background: var(--card); }
 }
 .rm-head {
   display: flex;

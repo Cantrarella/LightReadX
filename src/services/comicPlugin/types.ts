@@ -181,3 +181,37 @@ export interface PluginResponse {
   /** 兼容旧注入实现: 只给 base64 时由沙箱侧 atob 兜底解码 */
   bodyBase64?: string
 }
+
+/** Breeze 云收藏动作类型 */
+export type FavoriteActionType = 'add' | 'move' | 'removeAll' | 'removeFromTarget'
+
+/** 云收藏交互弹窗中的单个选项 (如收藏夹) */
+export interface FavoriteWorkflowOption {
+  id: string
+  label: string
+  description?: string
+  [key: string]: unknown
+}
+
+/** 云收藏工作流等待用户输入时的表单描述 */
+export interface FavoriteWorkflowInput {
+  type?: string
+  key?: string
+  title?: string
+  description?: string
+  placeholder?: string
+  allowCreate?: boolean
+  options?: FavoriteWorkflowOption[]
+  [key: string]: unknown
+}
+
+/** startFavoriteAction / continueFavoriteAction 的标准返回 */
+export interface FavoriteWorkflowResult {
+  status: 'completed' | 'awaitingInput' | 'cancelled' | 'failed'
+  favorited?: boolean
+  committed?: boolean
+  message?: string
+  continuationToken?: string
+  input?: FavoriteWorkflowInput
+  [key: string]: unknown
+}
