@@ -26,6 +26,7 @@ import {
   type ComicPluginHost,
 } from '../services/comicPlugin'
 import { bytesToObjectUrl } from '../services/comicPlugin/download'
+import { maybeDescrambleJmImage, parseJmPhotoUrl } from '../services/comicPlugin/jmDescramble'
 import { cacheGet, cachePut } from '../services/comicPlugin/imageCache'
 import type { ComicChapter, ComicChapterResult, ComicDetailResult, ComicPage } from '../services/comicPlugin/types'
 
@@ -322,8 +323,9 @@ async function loadPage(index: number, force = false) {
       evict()
       return
     }
-    // 先看本地缓存: 同一话重看不用再走一遍插件抓图
-    const cached = await cacheGet(page.url)
+    // 先看本地缓存: 同一话重看不用再走一遍插件抓图（禁漫混淆图用独立缓存前缀避免命中旧版未还原缓存）
+    const cacheKey = parseJmPhotoUrl(page.url) ? `jm-clean:${page.url}` : page.url
+    const cached = await cacheGet(cacheKey)
     if (!isRequestActive()) return
     if (cached?.length) {
       urls[index] = bytesToObjectUrl(cached, page.url)
@@ -331,12 +333,14 @@ async function loadPage(index: number, force = false) {
       evict()
       return
     }
-    const bytes = await activeHost!.callBytes('fetchImageBytes', { url: page.url }, { timeoutMs: 60_000 })
+    const rawBytes = await activeHost!.callBytes('fetchImageBytes', { url: page.url }, { timeoutMs: 60_000 })
     if (!isRequestActive()) return
-    if (!bytes?.length) throw new Error('empty')
+    if (!rawBytes?.length) throw new Error('empty')
+    const bytes = await maybeDescrambleJmImage(rawBytes, page.url)
+    if (!isRequestActive()) return
     urls[index] = bytesToObjectUrl(bytes, page.url)
     delete errors[index]
-    void cachePut(page.url, bytes)
+    void cachePut(cacheKey, bytes)
     evict()
   } catch {
     if (isRequestActive()) errors[index] = true

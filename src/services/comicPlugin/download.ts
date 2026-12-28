@@ -9,6 +9,7 @@ import { importFile } from '../importer'
 import { openPlugin, downloadConcurrency } from './index'
 import { chapterKey, chapterRequestId, normalizeChapter, pageFileName } from './normalize'
 import { cacheGetPage, cachePutPage } from './downloadCache'
+import { maybeDescrambleJmImage } from './jmDescramble'
 import type { ComicChapter, ComicChapterResult } from './types'
 
 export type DownloadPhase = 'chapter' | 'images' | 'packing' | 'importing' | 'done' | 'cancelled' | 'error'
@@ -233,12 +234,13 @@ export async function downloadChapterAsCbz(
           if (group.has(key) || isDownloadPaused(key)) return
           if (attempt > 0) await backoff(attempt - 1)
           try {
-            bytes = await host!.callBytes(
+            const rawBytes = await host!.callBytes(
               'fetchImageBytes',
               { url: pages[index].url, taskGroupKey: key },
               { timeoutMs: 60_000 },
             )
-            if (!bytes?.length) throw new Error('图片内容为空')
+            if (!rawBytes?.length) throw new Error('图片内容为空')
+            bytes = await maybeDescrambleJmImage(rawBytes, pages[index].url)
             break
           } catch (err) {
             lastError = err

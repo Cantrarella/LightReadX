@@ -84,3 +84,13 @@ test('manually imported chapter joins existing series and local multi-volume com
   const csm = items.find(i => i.cardBook.title === '电锯人')
   assert.deepEqual(csm.chapters.map(c => c.chapterName), ['第1卷', '第2卷'])
 })
+
+test('numeric-only series title falls back to real title inferred from chapter names', () => {
+  const books = [
+    makeComic('j1', '1482243 - [xixi避難所] [灰同(灰司)] 白薔薇伯母さんの秘め事 第1話', { description: 'jm · 1482243 · j1' }),
+    makeComic('j2', '1482243 - [xixi避難所] [灰同(灰司)] 白薔薇伯母さんの秘め事 第2話', { description: 'jm · 1482243 · j2' }),
+  ]
+  const items = groupComicShelf(books)
+  assert.equal(items.length, 1)
+  assert.equal(items[0].cardBook.title, '[xixi避難所] [灰同(灰司)] 白薔薇伯母さんの秘め事')
+})

@@ -1531,6 +1531,7 @@ async function updateAllPlugins() {
   font-weight: var(--fw-medium);
   color: var(--text);
   line-height: 1.35;
+  padding-right: 18px;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;

@@ -106,7 +106,7 @@ function extractSeriesTitleAndChapters(books: BookMeta[]): { seriesTitle: string
     }
   }
 
-  const seriesTitle = commonPrefix || (candidates[0] ?? first)
+  let seriesTitle = commonPrefix || (candidates[0] ?? first)
   const normPrefix = normSeriesName(seriesTitle)
   const rawEntries = books.map(book => {
     const trimmed = book.title.trim()
@@ -122,6 +122,12 @@ function extractSeriesTitleAndChapters(books: BookMeta[]): { seriesTitle: string
     return { book, chapterName }
   })
 
+  // 若提取出的合集名仅为纯数字作品 ID（如禁漫车牌号 1482243），从章节名里提取真正的作品标题
+  if (/^\d+$/.test(seriesTitle)) {
+    const inferred = inferTitleFromChapterNames(rawEntries.map(e => e.chapterName))
+    if (inferred) seriesTitle = inferred
+  }
+
   rawEntries.sort((a, b) =>
     naturalCollator.compare(a.chapterName, b.chapterName)
     || (a.book.addedAt - b.book.addedAt)
@@ -134,6 +140,32 @@ function extractSeriesTitleAndChapters(books: BookMeta[]): { seriesTitle: string
     order: i + 1,
   }))
   return { seriesTitle, chapters }
+}
+
+/** 从一组章节名里还原公共作品名（用于兜底纯数字 comicId 标题，例如 1482243） */
+function inferTitleFromChapterNames(names: string[]): string {
+  const cleaned = names
+    .map(n => n.replace(/^第\s*\d+\s*[话話卷册冊回章部集]\s*/, '').replace(/^[《「『【]\s*/, '').trim())
+    .filter(Boolean)
+  if (!cleaned.length) return ''
+  // 取全部章节的最长公共前缀
+  let prefix = cleaned[0]
+  for (let i = 1; i < cleaned.length; i++) {
+    let k = 0
+    const cur = cleaned[i]
+    while (k < prefix.length && k < cur.length && prefix[k] === cur[k]) k++
+    prefix = prefix.slice(0, k)
+  }
+  const trimmedPrefix = prefix
+    .replace(/[\s\-_·:：,，(（[【《「『]+$/, '')
+    .replace(/\s*第\s*\d*$/, '')
+    .trim()
+  if (trimmedPrefix.length >= 4 && !/^\d+$/.test(trimmedPrefix)) return trimmedPrefix
+  // 回退到第一章去掉末尾话号后的标题
+  const fallback = cleaned[0]
+    .replace(/\s*(?:第\s*\d+\s*[话話卷册冊回章部集]|(?:ch(?:apter)?|vol(?:ume)?|ep)\.?\s*\d+|\(\d+\)|#\d+)\s*$/i, '')
+    .trim()
+  return fallback && !/^\d+$/.test(fallback) ? fallback : ''
 }
 
 /**
