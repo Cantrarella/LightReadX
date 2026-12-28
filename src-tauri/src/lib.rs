@@ -28,6 +28,7 @@ mod model_download;
 mod diagnostics;
 mod tts_device;
 mod txt_epub;
+mod web_ota;
 
 use std::{collections::HashSet, path::Path, sync::Mutex};
 use tauri::{Emitter, Manager};
@@ -199,6 +200,9 @@ pub fn run() {
   let builder = tauri::Builder::default();
 
   let app = builder
+    .register_uri_scheme_protocol("lrota", |ctx, req| {
+      web_ota::handle_protocol(ctx.app_handle(), req)
+    })
     .manage(OpenFilesState::default())
     .manage(babeldoc::BabeldocState::default())
     .manage(stealth::StealthState::default())
@@ -240,6 +244,10 @@ pub fn run() {
       backup_zip::backup_read_entry,
       app_update::update_download,
       app_update::update_finish,
+      web_ota::web_ota_status,
+      web_ota::web_ota_install,
+      web_ota::web_ota_clear,
+      web_ota::web_ota_restart,
       calibre::calibre_list_books,
       comic::comic_cbr_cache,
       txt_epub::txt_epub_cache,
@@ -293,7 +301,11 @@ pub fn run() {
         }
         let window_config = app.config().app.windows.iter().find(|window| window.label == "main")
           .ok_or_else(|| std::io::Error::other("missing main window configuration"))?;
-        tauri::WebviewWindowBuilder::from_config(app.handle(), window_config)?.build()?;
+        let mut win_builder = tauri::WebviewWindowBuilder::from_config(app.handle(), window_config)?;
+        if let Some(script) = web_ota::init_script_for(app.handle()) {
+          win_builder = win_builder.initialization_script(&script);
+        }
+        win_builder.build()?;
       }
       diagnostics::install(app.handle())?;
       // Windows: 无系统标题栏 + 圆角 (与 macOS 对齐), 超出工作区的窗口缩进来
@@ -313,6 +325,9 @@ pub fn run() {
     if matches!(&event, tauri::RunEvent::Exit) {
       local_tts::clear_crash_marker_on_exit(app_handle);
       local_llm::shutdown(app_handle);
+      // Windows 退出时窗口与前端数据均已落盘，直接以 0 退出以规避原生 C++ FFI / WebView2 静态析构空指针竞态弹窗
+      #[cfg(target_os = "windows")]
+      std::process::exit(0);
     }
     // macOS/移动端通过系统 Opened 事件交付关联文件；冷启动事件同样先进入队列。
     #[cfg(any(target_os = "macos", target_os = "ios", target_os = "android"))]

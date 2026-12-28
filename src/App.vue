@@ -58,14 +58,8 @@ const routerViewKey = computed(() =>
    不再把设置页 / 阅读记录的滚动偏移带进藏书、书源。同一路径只改查询参数 (设置分区等) 不动 */
 const mainEl = ref<HTMLElement | null>(null)
 const pageScroll = new Map<string, number>()
-const LAST_COMIC_SOURCES_KEY = 'lightread.comicSources.lastPath'
+// 仅在本次运行内存中记住上次停留的漫画源路径；重开软件默认回到漫画源列表首页
 const lastComicSourcesPath = ref('/comic-sources')
-try {
-  const saved = localStorage.getItem(LAST_COMIC_SOURCES_KEY)
-  if (saved && (saved.startsWith('/comic-sources') || saved.startsWith('/comics/source') || saved.startsWith('/comics/store'))) {
-    lastComicSourcesPath.value = saved
-  }
-} catch { /* 隐私模式下拿不到就算了 */ }
 
 router.beforeEach((to, from) => {
   if (mainEl.value && to.path !== from.path) pageScroll.set(from.path, mainEl.value.scrollTop)
@@ -73,7 +67,6 @@ router.beforeEach((to, from) => {
 router.afterEach((to, from) => {
   if (to.path.startsWith('/comic-sources') || to.path.startsWith('/comics/source') || to.path.startsWith('/comics/store')) {
     lastComicSourcesPath.value = to.fullPath
-    try { localStorage.setItem(LAST_COMIC_SOURCES_KEY, to.fullPath) } catch { /* 忽略 */ }
   }
   if (to.path === from.path) return
   const top = pageScroll.get(to.path) ?? 0

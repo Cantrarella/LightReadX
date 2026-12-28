@@ -262,13 +262,17 @@ impl Drop for CrashGuard {
     }
 }
 
+/// 是否曾在本进程中启动过本机模型推理；未启动过则退出时无需触碰 C++ FFI 卸载
+#[cfg(llm_engine)]
+static ENGINE_USED: AtomicBool = AtomicBool::new(false);
+
 /// 应用正常退出时调用:
 /// - 停下正在进行的推理并释放模型。llama.cpp 的 Metal 后端在进程退出时若还有模型没释放会直接 abort
 ///   (`GGML_ASSERT([rsets->data count] == 0)`, 2026-11-12 MacAir 实测), 表现为「退出时闪退」;
 /// - 退出时恰好在推理的标记不算闪退。
 pub fn shutdown(app: &AppHandle) {
     #[cfg(llm_engine)]
-    {
+    if ENGINE_USED.load(Ordering::SeqCst) {
         engine::cancel_all();
         tts::cancel_all();
         // 推理循环每个 token / 每帧检查一次取消, 很快就会放开锁
@@ -758,6 +762,7 @@ pub async fn local_llm_speak(
 /// 模型加载与推理放独立线程 (不占异步运行时), 原生库里的 panic 转成错误
 #[cfg(llm_engine)]
 async fn run_engine_task<T: Send + 'static>(task: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    ENGINE_USED.store(true, Ordering::SeqCst);
     let (tx, rx) = tokio::sync::oneshot::channel();
     std::thread::Builder::new()
         .name("lightread-llm".into())

@@ -152,12 +152,17 @@ export interface ComicDownloadPrefs {
   restFor: number
 }
 
+/** 漫画翻页动效: 无缝滑动 / 叠层覆盖 / 3D 翻页 / 极速瞬切 */
+export type ComicTurnEffect = 'slide' | 'cover' | 'flip' | 'instant'
+
 /** 漫画阅读偏好 (漫画阅读器「阅读模式」面板, 先做骨架 + 常用项) */
 export interface ComicReaderPrefs {
   /** 翻页方向: 'ltr' 从左到右 (点击右侧翻下一页), 'rtl' 从右到左 (日漫常见) */
   direction: 'ltr' | 'rtl'
-  /** 翻页方式: 'paged' 仿真翻页 (带翻页动画), 'scroll' 连续滚动 (长条) */
+  /** 翻页方式: 'paged' 分页翻页, 'scroll' 连续滚动 (长条) */
   pageMode: 'paged' | 'scroll'
+  /** 分页翻页动效: 无缝滑动 / 叠层覆盖 / 3D 翻页 / 极速瞬切 */
+  turnEffect: ComicTurnEffect
   /** 页面视图: 单页 / 对页 (双页并排) / 自动 (宽窗口双页、窄窗口单页) */
   spreadMode: 'single' | 'facing' | 'auto'
   /** 自动裁白边 (骨架阶段仅记录, 渲染裁剪后续补) */
@@ -500,6 +505,7 @@ const defaults: SettingsState = {
   comicReader: {
     direction: 'ltr',
     pageMode: 'paged',
+    turnEffect: 'slide',
     spreadMode: 'auto',
     trimMargins: false,
     splitDoublePage: true,
@@ -586,6 +592,9 @@ function load(): SettingsState {
     if (merged.reader.firstLineIndent !== 'two') merged.reader.firstLineIndent = 'original'
     merged.aiProfiles = normalizeAiProfiles(merged.aiProfiles)
     merged.cloudTtsKeys = normalizeCloudKeys(merged.cloudTtsKeys)
+    if (!['slide', 'cover', 'flip', 'instant'].includes(merged.comicReader.turnEffect)) {
+      merged.comicReader.turnEffect = 'slide'
+    }
     // v2: PDF 阅读默认翻页+适高 (纠正早期版本持久化下来的滚动模式)
     if ((saved.version ?? 1) < 2) {
       merged.pdf.mode = 'paged'

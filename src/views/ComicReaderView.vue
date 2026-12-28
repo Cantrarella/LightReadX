@@ -12,7 +12,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { t } from '../i18n'
 import { toast } from '../services/toast'
 import { getStorage, isTauri, type AnnotationRec } from '../storage'
-import { useSettings } from '../stores/settings'
+import { useSettings, type ComicTurnEffect } from '../stores/settings'
 import { useLibrary } from '../stores/library'
 import { useReadingTimer } from '../composables/useReadingTimer'
 import { useAmbient } from '../services/ambient'
@@ -63,14 +63,21 @@ let barsTimer: number | undefined
 function showBars(autoHide = false) {
   window.clearTimeout(barsTimer)
   barsVisible.value = true
-  if (autoHide) barsTimer = window.setTimeout(() => { barsVisible.value = false }, 2600)
+  // 浮层面板打开期间不自动收起顶栏，避免页面或锚点跳动
+  if (autoHide && !readerModeOpen.value && !ambientPanel.value && !tocOpen.value) {
+    barsTimer = window.setTimeout(() => { barsVisible.value = false }, 2600)
+  }
 }
 function hideBars() { window.clearTimeout(barsTimer); barsVisible.value = false }
-/** 目录打开时把工具栏收掉, 免得压住抽屉 */
 function toggleToc() {
   tocOpen.value = !tocOpen.value
-  if (tocOpen.value) hideBars()
-  else showBars(true)
+  if (tocOpen.value) {
+    readerModeOpen.value = false
+    ambientPanel.value = false
+    showBars(false)
+  } else {
+    showBars(true)
+  }
 }
 
 const loading = ref(true)
@@ -83,13 +90,61 @@ const pageIndex = ref(0)
 const zoom = ref(1)
 const tocOpen = ref(false)
 
-// ---- 翻页方式 / 页面视图 (持久化在 settings.comicReader) ----
-// pageMode: 'paged' 仿真翻页 / 'scroll' 连续滚动 (即旧「长条」)
-// spreadMode: 'auto' 自动 (宽窗口双页、窄窗口单页) / 'single' 单页 / 'facing' 对页 / 'book' 书籍视图
+// ---- 翻页方式 / 页面视图 / 翻页动效 (持久化在 settings.comicReader) ----
+// pageMode: 'paged' 分页翻页 / 'scroll' 连续滚动 (即旧「长条」)
+// turnEffect: 'slide' 无缝滑动 / 'cover' 叠层覆盖 / 'flip' 3D 翻页 / 'instant' 极速瞬切
+// spreadMode: 'auto' 自动 (宽窗口双页、窄窗口单页) / 'single' 单页 / 'facing' 对页
 const pageMode = computed(() => settings.comicReader.pageMode)
+const turnEffect = computed<ComicTurnEffect>(() => settings.comicReader.turnEffect ?? 'slide')
 const spreadMode = computed(() => settings.comicReader.spreadMode)
+const isRtl = computed(() => settings.comicReader.direction === 'rtl')
 /** 旧「单页 / 长条」模式: 现在由 pageMode 驱动 (paged→单页, scroll→长条) */
 const mode = computed<'single' | 'long'>(() => pageMode.value === 'scroll' ? 'long' : 'single')
+
+/** 翻页动效状态: 保留上一页快照做无缝同屏过渡，连点快速翻页时立刻打断上一帧 */
+const prevSpread = ref<number[] | null>(null)
+const turnDir = ref<1 | -1>(1)
+const animating = ref(false)
+const animEpoch = ref(0)
+let animTimer: number | undefined
+
+const TURN_DURATION_MS: Record<ComicTurnEffect, number> = {
+  slide: 260,
+  cover: 280,
+  flip: 340,
+  instant: 0,
+}
+
+function stopTurnAnim() {
+  window.clearTimeout(animTimer)
+  animTimer = undefined
+  prevSpread.value = null
+  animating.value = false
+}
+
+function startTurnAnim(oldSpread: number[], visualDir: 1 | -1) {
+  const effect = turnEffect.value
+  const duration = TURN_DURATION_MS[effect]
+  if (!duration || !oldSpread.length) {
+    stopTurnAnim()
+    return
+  }
+  window.clearTimeout(animTimer)
+  prevSpread.value = oldSpread
+  turnDir.value = visualDir
+  animEpoch.value++
+  animating.value = true
+  animTimer = window.setTimeout(() => {
+    prevSpread.value = null
+    animating.value = false
+    animTimer = undefined
+  }, duration + 20)
+}
+
+const turnMotionClass = computed(() => {
+  if (!animating.value || turnEffect.value === 'instant') return ''
+  return `fx-${turnEffect.value} ${turnDir.value > 0 ? 'dir-fwd' : 'dir-bwd'}`
+})
 
 /** 宽窗口: 宽度达应用默认窗口宽度 (1180px, 见 tauri.conf.json) 即并排双页; 拉伸窗口实时响应。
  *  用 window.innerWidth + resize 事件直接判断 (比 matchMedia 更可靠, WebView2 / 浏览器均稳定触发) */
@@ -177,7 +232,13 @@ const ambient = useAmbient()
 const ambientPanel = ref(false)
 function toggleAmbientPanel() {
   ambientPanel.value = !ambientPanel.value
-  if (ambientPanel.value) hideBars()
+  if (ambientPanel.value) {
+    readerModeOpen.value = false
+    tocOpen.value = false
+    showBars(false)
+  } else {
+    showBars(true)
+  }
 }
 
 // ---- 一键全屏 ----
@@ -203,11 +264,17 @@ function syncFullscreenState() {
   if (!isTauri()) isFullscreen.value = !!document.fullscreenElement
 }
 
-// ---- 阅读模式面板 (漫画专属, 先做骨架 + 常用项) ----
+// ---- 阅读模式面板 (漫画专属) ----
 const readerModeOpen = ref(false)
 function toggleReaderMode() {
   readerModeOpen.value = !readerModeOpen.value
-  if (readerModeOpen.value) hideBars()
+  if (readerModeOpen.value) {
+    ambientPanel.value = false
+    tocOpen.value = false
+    showBars(false)
+  } else {
+    showBars(true)
+  }
 }
 
 const total = computed(() => pages.value.length)
@@ -291,6 +358,13 @@ function evict(budget = MAX_CACHED) {
   }
 }
 
+/** 提前解码图片位图到浏览器缓存，翻页切入瞬间零白闪 */
+function predecodeUrl(url: string) {
+  const img = new Image()
+  img.src = url
+  void img.decode?.().catch(() => { /* 忽略解码取消 */ })
+}
+
 async function loadPage(index: number, force = false) {
   const page = pages.value[index]
   if (!page) return
@@ -319,6 +393,7 @@ async function loadPage(index: number, force = false) {
         return
       }
       urls[index] = url
+      predecodeUrl(url)
       delete errors[index]
       evict()
       return
@@ -328,7 +403,9 @@ async function loadPage(index: number, force = false) {
     const cached = await cacheGet(cacheKey)
     if (!isRequestActive()) return
     if (cached?.length) {
-      urls[index] = bytesToObjectUrl(cached, page.url)
+      const url = bytesToObjectUrl(cached, page.url)
+      urls[index] = url
+      predecodeUrl(url)
       delete errors[index]
       evict()
       return
@@ -338,7 +415,9 @@ async function loadPage(index: number, force = false) {
     if (!rawBytes?.length) throw new Error('empty')
     const bytes = await maybeDescrambleJmImage(rawBytes, page.url)
     if (!isRequestActive()) return
-    urls[index] = bytesToObjectUrl(bytes, page.url)
+    const url = bytesToObjectUrl(bytes, page.url)
+    urls[index] = url
+    predecodeUrl(url)
     delete errors[index]
     void cachePut(cacheKey, bytes)
     evict()
@@ -383,6 +462,7 @@ function setupObserver() {
 }
 
 function clearPages() {
+  stopTurnAnim()
   pageEpoch++
   observer?.disconnect()
   observer = null
@@ -598,6 +678,8 @@ function goPage(delta: number) {
 }
 
 function setPage(index: number) {
+  const oldPage = pageIndex.value
+  const oldSpread = [...currentSpread.value]
   pageIndex.value = index
   saveProgress()
   scheduleLibraryProgress()
@@ -605,6 +687,12 @@ function setPage(index: number) {
   if (mode.value === 'long') {
     scrollToPage(index)
   } else {
+    const nextSpread = currentSpread.value
+    if (oldSpread.join('-') !== nextSpread.join('-')) {
+      const logicalDir = index >= oldPage ? 1 : -1
+      const visualDir: 1 | -1 = isRtl.value ? (logicalDir > 0 ? -1 : 1) : logicalDir
+      startTurnAnim(oldSpread, visualDir)
+    }
     preloadAround(index)
     pan.x = 0
     pan.y = 0
@@ -721,6 +809,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   unmounted = true
   window.clearTimeout(barsTimer)
+  stopTurnAnim()
   // 离开阅读器: 防抖中的进度立刻落库, 不然最后几页会漏记
   flushLibraryProgress()
   window.removeEventListener('keydown', onKey)
@@ -782,11 +871,11 @@ onBeforeUnmount(() => {
       </button>
     </header>
 
-    <!-- 单页 / 淡出翻页 (对页·书籍视图时并排显示双页) -->
+    <!-- 单页 / 分页翻页 (对页视图时并排显示双页；支持无缝滑动 / 叠层覆盖 / 3D 翻页 / 极速瞬切) -->
     <div
       v-if="mode === 'single'"
       class="stage"
-      :class="{ zoomable: zoom > 1, 'bars-open': barsVisible }"
+      :class="{ zoomable: zoom > 1, 'fs-immersive': isFullscreen && !barsVisible }"
       @wheel.prevent="onWheel"
       @pointerdown="onPointerDown"
       @pointermove="onPointerMove"
@@ -797,28 +886,49 @@ onBeforeUnmount(() => {
     >
       <p v-if="loading" class="stage-hint">{{ t('comics.loadingChapter') }}</p>
       <p v-else-if="bootError" class="stage-hint error">{{ bootError }}</p>
-      <Transition v-else name="comic-fade" mode="out-in">
-        <div :key="currentSpread.join('-')" class="page-box" :class="{ spread: currentSpread.length > 1 }" :style="stageStyle">
-          <div
-            v-for="p in currentSpread"
-            :key="p"
-            class="page-cell"
-            :class="{ current: p === pageIndex }"
-          >
-            <img
-              v-if="urls[p]"
-              :src="urls[p]"
-              :alt="String(p + 1)"
-              draggable="false"
-            />
-            <div v-else-if="errors[p]" class="page-fallback">
-              <span>{{ t('comics.imageFailed') }}</span>
-              <button class="btn btn-sm" @click.stop="retry(p)">{{ t('comics.readerRetry') }}</button>
+      <div v-else class="turn-viewport" :class="[turnMotionClass, { 'has-3d': turnEffect === 'flip' }]">
+        <!-- 离场旧页层 (仅在翻页动效进行期间渲染，支持快速连点打断) -->
+        <div
+          v-if="prevSpread && animating"
+          :key="'out-' + animEpoch"
+          class="page-layer layer-out"
+          aria-hidden="true"
+        >
+          <div class="page-box" :class="{ spread: prevSpread.length > 1, rtl: isRtl }">
+            <div v-for="p in prevSpread" :key="p" class="page-cell">
+              <img v-if="urls[p]" :src="urls[p]" :alt="String(p + 1)" draggable="false" />
+              <div v-else class="page-fallback">{{ t('comics.loadingChapter') }}</div>
             </div>
-            <div v-else class="page-fallback">{{ t('comics.loadingChapter') }}</div>
           </div>
         </div>
-      </Transition>
+
+        <!-- 当前页层 -->
+        <div
+          :key="'in-' + (animating ? animEpoch : 'idle')"
+          class="page-layer layer-in"
+        >
+          <div class="page-box" :class="{ spread: currentSpread.length > 1, rtl: isRtl }" :style="stageStyle">
+            <div
+              v-for="p in currentSpread"
+              :key="p"
+              class="page-cell"
+              :class="{ current: p === pageIndex }"
+            >
+              <img
+                v-if="urls[p]"
+                :src="urls[p]"
+                :alt="String(p + 1)"
+                draggable="false"
+              />
+              <div v-else-if="errors[p]" class="page-fallback">
+                <span>{{ t('comics.imageFailed') }}</span>
+                <button class="btn btn-sm" @click.stop="retry(p)">{{ t('comics.readerRetry') }}</button>
+              </div>
+              <div v-else class="page-fallback">{{ t('comics.loadingChapter') }}</div>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
 
     <!-- 长条 -->
@@ -890,13 +1000,13 @@ onBeforeUnmount(() => {
     </aside>
 
     <!-- 背景音面板 (复用全局单例 useAmbient) -->
-    <AmbientPanel v-if="ambientPanel" @close="ambientPanel = false" />
+    <AmbientPanel v-if="ambientPanel" @close="ambientPanel = false; showBars(true)" />
 
-    <!-- 阅读模式面板 (漫画专属, 骨架 + 常用项) -->
+    <!-- 阅读模式面板 (漫画专属) -->
     <aside v-if="readerModeOpen" class="reader-mode" role="dialog" :aria-label="t('comics.readerMode')">
       <div class="rm-head">
         <strong>{{ t('comics.readerMode') }}</strong>
-        <button class="icon-btn" @click="readerModeOpen = false">
+        <button class="icon-btn" @click="readerModeOpen = false; showBars(true)">
           <svg viewBox="0 0 24 24" width="16" height="16"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
         </button>
       </div>
@@ -914,6 +1024,16 @@ onBeforeUnmount(() => {
         <div class="rm-segmented">
           <button :class="{ active: settings.comicReader.pageMode === 'paged' }" @click="settings.comicReader.pageMode = 'paged'">{{ t('comics.readerPagePaged') }}</button>
           <button :class="{ active: settings.comicReader.pageMode === 'scroll' }" @click="settings.comicReader.pageMode = 'scroll'">{{ t('comics.readerPageScroll') }}</button>
+        </div>
+      </div>
+
+      <div v-if="settings.comicReader.pageMode === 'paged'" class="rm-section">
+        <span class="rm-title">{{ t('comics.readerTurnEffect') }}</span>
+        <div class="rm-segmented rm-segmented-grid">
+          <button :class="{ active: turnEffect === 'slide' }" @click="settings.comicReader.turnEffect = 'slide'">{{ t('comics.readerTurnSlide') }}</button>
+          <button :class="{ active: turnEffect === 'cover' }" @click="settings.comicReader.turnEffect = 'cover'">{{ t('comics.readerTurnCover') }}</button>
+          <button :class="{ active: turnEffect === 'flip' }" @click="settings.comicReader.turnEffect = 'flip'">{{ t('comics.readerTurnFlip') }}</button>
+          <button :class="{ active: turnEffect === 'instant' }" @click="settings.comicReader.turnEffect = 'instant'">{{ t('comics.readerTurnInstant') }}</button>
         </div>
       </div>
 
@@ -1018,24 +1138,50 @@ onBeforeUnmount(() => {
   min-height: 0;
   display: flex; align-items: center; justify-content: center;
   overflow: hidden;
-  padding: calc(10px + var(--lr-safe-top)) 12px calc(10px + var(--lr-safe-bottom));
-  transition: padding 0.25s var(--ease);
+  /* 固定保留上下安全区，顶栏/底栏自动隐显或打开浮层面板时页面绝不跳动放大 */
+  padding: calc(54px + var(--lr-safe-top)) 12px calc(54px + var(--lr-safe-bottom));
   cursor: pointer;
 }
-/* 顶栏与底栏可见时给舞台留出完整上下安全区，避免遮挡漫画内容 */
-.stage.bars-open {
-  padding-top: calc(54px + var(--lr-safe-top));
-  padding-bottom: calc(54px + var(--lr-safe-bottom));
+/* 仅全屏沉浸且工具栏隐藏时释放上下边距 */
+.stage.fs-immersive {
+  padding: calc(10px + var(--lr-safe-top)) 12px calc(10px + var(--lr-safe-bottom));
 }
 .stage.zoomable { cursor: grab; }
 .stage.zoomable:active { cursor: grabbing; }
+
+.turn-viewport {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+.turn-viewport.has-3d {
+  perspective: 1800px;
+}
+.page-layer {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  will-change: transform, opacity;
+}
+.page-layer.layer-out {
+  pointer-events: none;
+  z-index: 1;
+}
+.page-layer.layer-in {
+  z-index: 2;
+}
+
 .page-box {
   display: flex; align-items: center; justify-content: center; gap: 10px;
   max-width: 100%; max-height: 100%; height: 100%;
   transition: transform 0.12s ease-out; transform-origin: center center; will-change: transform;
 }
-/* 对页 / 书籍视图: 双页并排 */
+/* 对页视图: 双页并排；日漫从右到左时首图居右 */
 .page-box.spread { gap: 12px; }
+.page-box.spread.rtl { flex-direction: row-reverse; }
 .page-cell { display: flex; align-items: center; justify-content: center; max-height: 100%; height: 100%; }
 .page-cell img {
   display: block;
@@ -1048,18 +1194,81 @@ onBeforeUnmount(() => {
 }
 /* 双页并排时, 单张图最多占一半宽度 (留出并排空间) */
 .page-box.spread .page-cell img { max-width: calc(50vw - 32px); }
-/* 书籍视图: 封面 (第 0 页) 单独占右页, 视觉上右侧留白 (书脊在左) */
-.page-cell.book-cover { order: 1; }
-.page-box.spread .page-cell.book-cover img { max-width: calc(50vw - 32px); }
-/* 淡出翻页过渡: 旧页平滑淡出后再淡入新页，避免原 1→0.25→1 的闪白 */
-.comic-fade-enter-active { transition: opacity 150ms var(--ease); }
-.comic-fade-leave-active { transition: opacity 100ms ease-out; }
-.comic-fade-enter-from,
-.comic-fade-leave-to { opacity: 0; }
-.stage.flip-back .page-box { animation: comic-flip-back 0.22s ease-out; }
-@keyframes comic-flip-back {
-  from { opacity: 0.25; }
-  to { opacity: 1; }
+
+/* ---- 动效 1: 无缝滑动 (Slide) ---- */
+.fx-slide.dir-fwd .layer-out { animation: comic-slide-out-left 260ms cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+.fx-slide.dir-fwd .layer-in  { animation: comic-slide-in-right 260ms cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+.fx-slide.dir-bwd .layer-out { animation: comic-slide-out-right 260ms cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+.fx-slide.dir-bwd .layer-in  { animation: comic-slide-in-left 260ms cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+@keyframes comic-slide-out-left  { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(-100%, 0, 0); } }
+@keyframes comic-slide-in-right  { from { transform: translate3d(100%, 0, 0); } to { transform: translate3d(0, 0, 0); } }
+@keyframes comic-slide-out-right { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(100%, 0, 0); } }
+@keyframes comic-slide-in-left   { from { transform: translate3d(-100%, 0, 0); } to { transform: translate3d(0, 0, 0); } }
+
+/* ---- 动效 2: 叠层覆盖 (Cover Stack) ---- */
+.fx-cover.dir-fwd .layer-out { z-index: 1; animation: comic-cover-under-out 280ms cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+.fx-cover.dir-fwd .layer-in  { z-index: 3; animation: comic-cover-over-in 280ms cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+.fx-cover.dir-fwd .layer-in .page-cell img { box-shadow: var(--shadow-lg); }
+.fx-cover.dir-bwd .layer-out { z-index: 3; animation: comic-cover-over-out 280ms cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+.fx-cover.dir-bwd .layer-out .page-cell img { box-shadow: var(--shadow-lg); }
+.fx-cover.dir-bwd .layer-in  { z-index: 1; animation: comic-cover-under-in 280ms cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+@keyframes comic-cover-under-out {
+  from { transform: scale(1); opacity: 1; }
+  to   { transform: scale(0.955); opacity: 0.45; }
+}
+@keyframes comic-cover-over-in {
+  from { transform: translate3d(100%, 0, 0); }
+  to   { transform: translate3d(0, 0, 0); }
+}
+@keyframes comic-cover-over-out {
+  from { transform: translate3d(0, 0, 0); }
+  to   { transform: translate3d(100%, 0, 0); }
+}
+@keyframes comic-cover-under-in {
+  from { transform: scale(0.955); opacity: 0.45; }
+  to   { transform: scale(1); opacity: 1; }
+}
+
+/* ---- 动效 3: 3D 书页翻折 (Page Flip) ---- */
+.fx-flip .layer-out {
+  z-index: 3;
+  backface-visibility: hidden;
+  transform-style: preserve-3d;
+}
+.fx-flip .layer-in {
+  z-index: 1;
+}
+.fx-flip.dir-fwd .layer-out {
+  transform-origin: left center;
+  animation: comic-flip-out-fwd 340ms cubic-bezier(0.32, 0.72, 0.24, 1) forwards;
+}
+.fx-flip.dir-fwd .layer-in {
+  animation: comic-flip-reveal 340ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.fx-flip.dir-bwd .layer-out {
+  transform-origin: right center;
+  animation: comic-flip-out-bwd 340ms cubic-bezier(0.32, 0.72, 0.24, 1) forwards;
+}
+.fx-flip.dir-bwd .layer-in {
+  animation: comic-flip-reveal 340ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+@keyframes comic-flip-out-fwd {
+  0%   { transform: rotateY(0deg); filter: brightness(1); opacity: 1; }
+  70%  { transform: rotateY(-78deg); filter: brightness(0.76); opacity: 0.92; }
+  100% { transform: rotateY(-95deg); filter: brightness(0.6); opacity: 0; }
+}
+@keyframes comic-flip-out-bwd {
+  0%   { transform: rotateY(0deg); filter: brightness(1); opacity: 1; }
+  70%  { transform: rotateY(78deg); filter: brightness(0.76); opacity: 0.92; }
+  100% { transform: rotateY(95deg); filter: brightness(0.6); opacity: 0; }
+}
+@keyframes comic-flip-reveal {
+  from { transform: scale(0.985); filter: brightness(0.88); }
+  to   { transform: scale(1); filter: brightness(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .turn-viewport .page-layer { animation-duration: 1ms !important; }
 }
 .stage-hint { color: var(--text-3); font-size: var(--fs-sm); }
 .stage-hint.error { color: var(--danger, #d9534f); }
@@ -1151,6 +1360,7 @@ onBeforeUnmount(() => {
 .rm-section { display: flex; flex-direction: column; gap: 8px; }
 .rm-title { font-size: var(--fs-xs); color: var(--text-3); }
 .rm-segmented { display: flex; gap: 6px; }
+.rm-segmented-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .rm-segmented button {
   flex: 1; padding: 8px 10px; font-size: var(--fs-sm); cursor: pointer;
   border: 1px solid var(--border); border-radius: var(--radius);

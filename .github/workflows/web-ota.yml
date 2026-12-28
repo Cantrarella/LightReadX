@@ -1,0 +1,58 @@
+name: Web OTA Hot-Update
+
+on:
+  push:
+    tags:
+      - 'ota-*'
+  workflow_dispatch:
+    inputs:
+      ota_version:
+        description: '热更版本号（留空则自动生成）'
+        required: false
+        default: ''
+      notes:
+        description: '本次前端热更新说明'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  pack-and-publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: 安装依赖并构建前端
+        run: |
+          npm ci
+          npm run build
+
+      - name: 打包前端热更补丁
+        env:
+          INPUT_VER: ${{ github.event.inputs.ota_version }}
+          INPUT_NOTES: ${{ github.event.inputs.notes }}
+        run: |
+          VER="${INPUT_VER:-${GITHUB_REF_NAME#ota-}}"
+          if [ "$VER" = "main" ] || [ -z "$VER" ]; then
+            VER="$(node -p "require('./package.json').version")-ota.$(date -u +%Y%m%d%H%M)"
+          fi
+          node scripts/pack-web-ota.mjs --version "$VER" --notes "${INPUT_NOTES:-前端在线热更新}"
+
+      - name: 发布到 web-ota-latest Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view web-ota-latest >/dev/null 2>&1; then
+            gh release upload web-ota-latest ota-out/web-ota.zip ota-out/ota-manifest.json ota-out/SHA256SUMS --clobber
+          else
+            gh release create web-ota-latest ota-out/web-ota.zip ota-out/ota-manifest.json ota-out/SHA256SUMS \
+              --title "前端在线热更新通道 (Web OTA)" \
+              --notes "本通道用于纯前端秒级热更新，无需重新下载完整安装包。"
+          fi

@@ -41,6 +41,10 @@ import { t } from '../i18n'
 import { bossKeyLabel, shortcutFromEvent, stealthSupported, STEALTH_BG_MIN, STEALTH_TEXT_MIN } from '../services/stealth'
 import { providerById, chatStream } from '../services/ai'
 import { UI_STYLE_OPTIONS } from '../services/uiStyle'
+import {
+  checkWebOtaUpdate, clearWebOta, getWebOtaStatus, installWebOta, restartAppForOta,
+  type WebOtaRemoteInfo, type WebOtaStatus,
+} from '../services/webOta'
 import AiProviderPicker from '../components/settings/AiProviderPicker.vue'
 import LocalModelPack from '../components/LocalModelPack.vue'
 
@@ -589,6 +593,7 @@ async function testProxy() {
 onMounted(async () => {
   parseProxyUrl(settings.httpProxy)
   doCheckUpdate(false)
+  otaStatus.value = await getWebOtaStatus()
   const storage = await getStorage()
   storageKind.value = storage.kind
 })
@@ -657,6 +662,52 @@ async function testAi() {
 const updateInfo = ref<UpdateInfo | null>(null)
 const checking = ref(false)
 const checkError = ref('')
+const otaStatus = ref<WebOtaStatus | null>(null)
+const otaRemote = ref<WebOtaRemoteInfo | null>(null)
+const otaBusy = ref(false)
+
+async function doCheckOta() {
+  if (otaBusy.value) return
+  otaBusy.value = true
+  try {
+    const info = await checkWebOtaUpdate()
+    otaRemote.value = info
+    if (info.hasUpdate) toast(`发现前端热更新 ${info.otaVersion}`, 'success')
+    else toast('当前前端补丁已是最新', 'info')
+  } catch (e: any) {
+    toast(e?.message ?? '检查热更新失败', 'error', 6000)
+  } finally {
+    otaBusy.value = false
+  }
+}
+
+async function doApplyOta() {
+  if (!otaRemote.value || otaBusy.value) return
+  otaBusy.value = true
+  try {
+    await installWebOta(otaRemote.value)
+    toast('热更新已就绪，正在重启生效…', 'success')
+    await restartAppForOta()
+  } catch (e: any) {
+    toast(e?.message ?? '热更新安装失败', 'error', 6000)
+  } finally {
+    otaBusy.value = false
+  }
+}
+
+async function doResetOta() {
+  if (otaBusy.value) return
+  otaBusy.value = true
+  try {
+    await clearWebOta()
+    toast('已清除热更补丁，正在重启还原内置版本…', 'success')
+    await restartAppForOta()
+  } catch (e: any) {
+    toast(e?.message ?? '还原失败', 'error', 6000)
+  } finally {
+    otaBusy.value = false
+  }
+}
 /** 手动检查过才显示"已是最新", 静默检查只在有新版时提示 */
 const checkedManually = ref(false)
 const downloads = computed(() => updateInfo.value ? pickDownloads(updateInfo.value.assets) : [])
@@ -1775,14 +1826,32 @@ const APPEARANCE_OPTIONS = [
           <div class="app-name">
             LightRead 轻阅
             <span class="version-chip">v{{ CURRENT_VERSION }}</span>
+            <span v-if="otaStatus?.active && otaStatus.otaVersion" class="env-chip">热更 {{ otaStatus.otaVersion }}</span>
             <span class="env-chip">{{ !isTauri() ? t('settings.webVersion') : isAndroid ? t('settings.androidVersion') : t('settings.desktopVersion') }}</span>
           </div>
           <div class="app-tagline">{{ t('settings.tagline') }}</div>
         </div>
         <div class="about-actions">
           <button class="btn" @click="$router.push('/manual')">{{ t('manual.title') }}</button>
+          <button v-if="isTauri()" class="btn" :disabled="otaBusy" @click="doCheckOta">
+            {{ otaBusy ? '处理中…' : '前端热更新' }}
+          </button>
+          <button v-if="otaStatus?.active" class="btn btn-ghost" :disabled="otaBusy" @click="doResetOta">还原内置版</button>
           <button class="btn" :disabled="checking" @click="doCheckUpdate()">
             {{ checking ? t('update.checking') : t('update.check') }}
+          </button>
+        </div>
+      </div>
+
+      <div v-if="otaRemote?.hasUpdate" class="update-card">
+        <div class="update-head">
+          <span class="update-badge">前端热更新</span>
+          <strong>{{ otaRemote.otaVersion }}</strong>
+        </div>
+        <pre v-if="otaRemote.notes" class="update-notes">{{ otaRemote.notes }}</pre>
+        <div class="update-actions">
+          <button class="btn btn-sm btn-primary" :disabled="otaBusy" @click="doApplyOta">
+            {{ otaBusy ? '正在下载并校验…' : '立即热更并重启' }}
           </button>
         </div>
       </div>
