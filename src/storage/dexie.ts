@@ -102,6 +102,28 @@ export class DexieStorage implements LibraryStorage {
     return id
   }
 
+  async replaceBookFile(id: string, meta: NewBookMeta, file: Blob, cover?: Blob) {
+    if (!cover?.size) cover = undefined
+    const old = await this.db.books.get(id)
+    await this.db.books.update(id, {
+      title: meta.title,
+      author: meta.author,
+      format: meta.format,
+      fileName: meta.fileName,
+      description: meta.description ?? old?.description,
+      language: meta.language ?? old?.language,
+      source: meta.source ?? old?.source,
+      hasCover: !!cover,
+      file: await file.arrayBuffer(),
+      cover: cover ? await cover.arrayBuffer() : undefined,
+    })
+    const url = this.coverUrls.get(id)
+    if (url) {
+      URL.revokeObjectURL(url)
+      this.coverUrls.delete(id)
+    }
+  }
+
   async updateBook(id: string, patch: Partial<Omit<BookMeta, 'id'>>) {
     await this.db.books.update(id, patch)
   }

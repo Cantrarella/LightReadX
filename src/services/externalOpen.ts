@@ -48,7 +48,9 @@ async function drainOpenFiles(router: Router) {
           ? `/read-paper/${lastBookId}`
           : lastFormat === 'djvu'
             ? `/read-djvu/${lastBookId}`
-            : `/read/${lastBookId}`
+            : lastFormat === 'cbz' || lastFormat === 'cbr'
+              ? `/read/comic-local/${lastBookId}`
+              : `/read/${lastBookId}`
         await router.push(target)
       }
     } while (rerun)

@@ -7,9 +7,10 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useLibrary } from '../stores/library'
 import { useSettings } from '../stores/settings'
-import { importFiles } from '../services/importer'
+import { createInteractiveDuplicateHandler, importFiles } from '../services/importer'
 import { readerPath } from '../services/readerRoute'
 import { isComicFormat } from '../services/comicFormat'
+import { groupComicShelf, type ComicShelfItem } from '../services/comicSeries'
 import { toast } from '../services/toast'
 import { askConfirm, deleteConfirmOptions } from '../services/confirm'
 import { t } from '../i18n'
@@ -94,17 +95,26 @@ const fileInput = ref<HTMLInputElement>()
 const pluginFileInput = ref<HTMLInputElement>()
 
 const localComics = computed(() => library.books.filter(b => isComicFormat(b.format)))
+const shelfItems = computed(() => groupComicShelf(localComics.value))
+const activeSeriesKey = ref<string | null>(null)
+const activeSeries = computed<ComicShelfItem | null>(() => {
+  if (!activeSeriesKey.value) return null
+  return shelfItems.value.find(item => item.key === activeSeriesKey.value && item.isSeries) ?? null
+})
+watch(activeSeries, val => {
+  if (activeSeriesKey.value && !val) activeSeriesKey.value = null
+})
 const statusCounts = computed(() => {
   let reading = 0
   let unread = 0
   let done = 0
-  for (const b of localComics.value) {
-    const pct = Math.round((b.progress ?? 0) * 100)
+  for (const item of shelfItems.value) {
+    const pct = Math.round((item.cardBook.progress ?? 0) * 100)
     if (pct >= 99) done++
     else if (pct > 0) reading++
     else unread++
   }
-  return { all: localComics.value.length, reading, unread, done }
+  return { all: shelfItems.value.length, reading, unread, done }
 })
 const allTags = computed(() => {
   const set = new Set<string>()
@@ -113,7 +123,8 @@ const allTags = computed(() => {
 })
 const filtered = computed(() => {
   const kw = keyword.value.trim().toLowerCase()
-  const list = localComics.value.filter(b => {
+  const list = shelfItems.value.filter(item => {
+    const b = item.cardBook
     if (statusFilter.value !== 'all') {
       const pct = Math.round((b.progress ?? 0) * 100)
       if (statusFilter.value === 'done' && pct < 99) return false
@@ -126,17 +137,20 @@ const filtered = computed(() => {
       b.title.toLowerCase().includes(kw)
       || b.author.toLowerCase().includes(kw)
       || b.tags.some(tag => tag.toLowerCase().includes(kw))
+      || item.chapters.some(c => c.chapterName.toLowerCase().includes(kw) || c.book.title.toLowerCase().includes(kw))
     )
   })
   return [...list].sort((a, b) => {
-    const pa = a.pinnedAt ?? 0
-    const pb = b.pinnedAt ?? 0
+    const ba = a.cardBook
+    const bb = b.cardBook
+    const pa = ba.pinnedAt ?? 0
+    const pb = bb.pinnedAt ?? 0
     if (pa !== pb) return pb - pa
     switch (sortBy.value) {
-      case 'added': return b.addedAt - a.addedAt
-      case 'title': return a.title.localeCompare(b.title, 'zh')
-      case 'author': return a.author.localeCompare(b.author, 'zh')
-      default: return (b.lastReadAt ?? b.addedAt) - (a.lastReadAt ?? a.addedAt)
+      case 'added': return bb.addedAt - ba.addedAt
+      case 'title': return ba.title.localeCompare(bb.title, 'zh')
+      case 'author': return ba.author.localeCompare(bb.author, 'zh')
+      default: return (bb.lastReadAt ?? bb.addedAt) - (ba.lastReadAt ?? ba.addedAt)
     }
   })
 })
@@ -160,7 +174,104 @@ function agoText(at: number) {
 }
 
 function openBook(book: BookMeta) {
+  activeSeriesKey.value = null
   router.push(readerPath(book))
+}
+
+function openShelfItem(item: ComicShelfItem) {
+  if (item.isSeries) {
+    activeSeriesKey.value = item.key
+    return
+  }
+  openBook(item.resumeBook)
+}
+
+function isItemSelected(item: ComicShelfItem): boolean {
+  return item.chapters.every(c => selectedIds.value.has(c.book.id))
+}
+
+function toggleSelectItem(item: ComicShelfItem) {
+  const next = new Set(selectedIds.value)
+  const allIn = item.chapters.every(c => next.has(c.book.id))
+  for (const c of item.chapters) {
+    if (allIn) next.delete(c.book.id)
+    else next.add(c.book.id)
+  }
+  selectedIds.value = next
+}
+
+async function removeShelfItem(item: ComicShelfItem) {
+  if (!item.isSeries) {
+    await removeBook(item.resumeBook)
+    return
+  }
+  const count = item.chapters.length
+  const ok = await askConfirm(
+    `确定删除《${item.cardBook.title}》下的全部 ${count} 个章节吗？删除后本地文件将一并清除。`,
+    deleteConfirmOptions('删除整部漫画'),
+  )
+  if (!ok) return
+  const ids = item.chapters.map(c => c.book.id)
+  for (const id of ids) await library.removeBook(id)
+  cleanupLocalProgress(ids)
+  if (activeSeriesKey.value === item.key) activeSeriesKey.value = null
+  if (tagFilter.value && !allTags.value.includes(tagFilter.value)) tagFilter.value = ''
+  toast(`已删除整部漫画（共 ${count} 话）`, 'success')
+}
+
+async function removeSingleChapter(book: BookMeta, chapterName: string) {
+  const ok = await askConfirm(
+    `确定删除章节「${chapterName}」吗？`,
+    deleteConfirmOptions('删除章节'),
+  )
+  if (!ok) return
+  await removeBook(book)
+  toast(`已删除「${chapterName}」`, 'success')
+}
+
+async function togglePinItem(item: ComicShelfItem) {
+  const storage = await (await import('../storage')).getStorage()
+  const pinnedAt = item.cardBook.pinnedAt ? 0 : Date.now()
+  for (const ch of item.chapters) {
+    await storage.updateBook(ch.book.id, { pinnedAt })
+    ch.book.pinnedAt = pinnedAt || undefined
+  }
+  toast(pinnedAt ? t('library.pinned') : t('library.unpinned'), 'success')
+}
+
+async function exportShelfItem(item: ComicShelfItem) {
+  if (!item.isSeries) {
+    await exportBook(item.resumeBook)
+    return
+  }
+  try {
+    const res = await exportBooksToFolder(item.chapters.map(c => c.book))
+    if (!res) return
+    if (res.failed) {
+      toast(t('library.batchExportPartial', { exported: res.exported, failed: res.failed, msg: res.firstError ?? '' }), 'error', 7000)
+    } else {
+      toast(t('library.batchExportDone', { count: res.exported }), 'success')
+    }
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : String(error)
+    toast(t('library.exportFailed', { msg }), 'error', 6000)
+  }
+}
+
+async function setPrivateItem(item: ComicShelfItem, on: boolean) {
+  await setPrivate(item.chapters.map(c => c.book.id), on)
+}
+
+function seriesDoneCount(item: ComicShelfItem): number {
+  return item.chapters.filter(c => Math.round((c.book.progress ?? 0) * 100) >= 99).length
+}
+
+function seriesResumeChapterOrder(item: ComicShelfItem): number {
+  return item.chapters.find(c => c.book.id === item.resumeBook.id)?.order ?? 1
+}
+
+function chapterPercent(book: BookMeta): number {
+  return Math.min(100, Math.max(0, Math.round((book.progress ?? 0) * 100)))
 }
 
 function cleanupLocalProgress(ids: string[]) {
@@ -192,32 +303,25 @@ function toggleManage() {
   selectedIds.value = new Set()
 }
 
-function toggleSelect(id: string) {
-  const next = new Set(selectedIds.value)
-  if (next.has(id)) next.delete(id)
-  else next.add(id)
-  selectedIds.value = next
-}
-
 const allVisibleSelected = computed(() =>
-  filtered.value.length > 0 && filtered.value.every(b => selectedIds.value.has(b.id)))
+  filtered.value.length > 0 && filtered.value.every(item => isItemSelected(item)))
 
 function selectAll() {
   selectedIds.value = allVisibleSelected.value
     ? new Set()
-    : new Set(filtered.value.map(b => b.id))
+    : new Set(filtered.value.flatMap(item => item.chapters.map(c => c.book.id)))
 }
 
 watch(filtered, list => {
   if (!selectedIds.value.size) return
-  const visible = new Set(list.map(b => b.id))
+  const visible = new Set(list.flatMap(item => item.chapters.map(c => c.book.id)))
   const next = new Set([...selectedIds.value].filter(id => visible.has(id)))
   if (next.size !== selectedIds.value.size) selectedIds.value = next
 })
 
-function onLongPress(book: BookMeta) {
+function onLongPressItem(item: ComicShelfItem) {
   manageMode.value = true
-  selectedIds.value = new Set([book.id])
+  selectedIds.value = new Set(item.chapters.map(c => c.book.id))
 }
 
 const selectedComics = computed(() => localComics.value.filter(b => selectedIds.value.has(b.id)))
@@ -249,30 +353,31 @@ async function batchDelete() {
   }
 }
 
-async function togglePin(book: BookMeta) {
-  const storage = await (await import('../storage')).getStorage()
-  const pinnedAt = book.pinnedAt ? 0 : Date.now()
-  await storage.updateBook(book.id, { pinnedAt })
-  book.pinnedAt = pinnedAt || undefined
-  toast(pinnedAt ? t('library.pinned') : t('library.unpinned'), 'success')
-}
-
-const renameTarget = ref<BookMeta | null>(null)
+const renameTarget = ref<ComicShelfItem | null>(null)
 const renameDraft = ref('')
 
-function openRename(book: BookMeta) {
-  renameTarget.value = book
-  renameDraft.value = book.title
+function openRenameItem(item: ComicShelfItem) {
+  renameTarget.value = item
+  renameDraft.value = item.cardBook.title
 }
 
 async function confirmRename() {
-  const book = renameTarget.value
+  const item = renameTarget.value
   const title = renameDraft.value.trim()
-  if (!book || !title) return
-  if (title === book.title) { renameTarget.value = null; return }
+  if (!item || !title) return
+  if (title === item.cardBook.title) { renameTarget.value = null; return }
   const storage = await (await import('../storage')).getStorage()
-  await storage.updateBook(book.id, { title })
-  book.title = title
+  if (item.isSeries) {
+    for (const ch of item.chapters) {
+      const nextTitle = `${title} - ${ch.chapterName}`
+      await storage.updateBook(ch.book.id, { title: nextTitle })
+      ch.book.title = nextTitle
+    }
+  } else {
+    const book = item.resumeBook
+    await storage.updateBook(book.id, { title })
+    book.title = title
+  }
   renameTarget.value = null
   toast(t('book.renamed'), 'success')
 }
@@ -365,6 +470,10 @@ async function batchClearTags() {
 
 function onKeyDown(event: KeyboardEvent) {
   if (event.key !== 'Escape') return
+  if (activeSeriesKey.value) {
+    activeSeriesKey.value = null
+    return
+  }
   if (showInstall.value || showTagModal.value) return
   if (manageMode.value) {
     manageMode.value = false
@@ -379,10 +488,17 @@ async function onFiles(event: Event) {
   if (!files.length) return
   importing.value = true
   try {
-    const results = await importFiles(files, '本地导入')
+    const results = await importFiles(files, '本地导入', undefined, undefined, {
+      onDuplicate: createInteractiveDuplicateHandler(files.length),
+    })
     await library.refresh()
-    const ok = results.filter(r => r.ok).length
-    if (ok) toast(t('comics.importSuccess', { count: ok }), 'success')
+    const added = results.filter(r => r.ok && !r.replaced && !r.skipped).length
+    const replaced = results.filter(r => r.ok && r.replaced).length
+    const skipped = results.filter(r => r.ok && r.skipped).length
+    if (added && replaced) toast(`已导入 ${added} 部，覆盖替换 ${replaced} 部`, 'success')
+    else if (replaced) toast(`已覆盖替换 ${replaced} 部漫画`, 'success')
+    else if (added) toast(t('comics.importSuccess', { count: added }), 'success')
+    else if (skipped) toast(`已跳过 ${skipped} 部重复漫画`, 'info')
     for (const f of results.filter(r => !r.ok)) toast(`${f.fileName}: ${f.error}`, 'error', 5000)
   } catch (e: any) {
     toast(e?.message ?? t('common.unknownError'), 'error', 6000)
@@ -560,7 +676,7 @@ async function updateAllPlugins() {
     <header class="toolbar">
       <div class="heading">
         <h1>{{ activeTab === 'sources' ? t('nav.comicSources') : t('comics.local') }}</h1>
-        <span v-if="activeTab === 'local' && localComics.length" class="count">{{ t('comics.totalCount', { count: localComics.length }) }}</span>
+        <span v-if="activeTab === 'local' && shelfItems.length" class="count">{{ t('comics.totalCount', { count: shelfItems.length }) }}</span>
       </div>
       <div class="spacer" />
       <div v-if="activeTab === 'local'" class="search-field">
@@ -592,7 +708,7 @@ async function updateAllPlugins() {
           {{ t('comics.import') }}
         </button>
       </template>
-      <input ref="fileInput" type="file" accept=".cbz,.cbr,application/x-cbz,application/x-cbr" multiple hidden @change="onFiles" />
+      <input ref="fileInput" type="file" accept=".cbz,.cbr,.zip,application/x-cbz,application/x-cbr,application/zip" multiple hidden @change="onFiles" />
     </header>
 
     <!-- 最近阅读 Hero: 封面同源氛围柔光 + 立体叠页书封 + 今日/本周/藏漫统计 -->
@@ -626,7 +742,7 @@ async function updateAllPlugins() {
           <span>{{ t('library.statWeek') }}</span>
         </router-link>
         <div class="resume-stat">
-          <b>{{ localComics.length }}<small>{{ t('comics.unitVolume') }}</small></b>
+          <b>{{ shelfItems.length }}<small>{{ t('comics.unitVolume') }}</small></b>
           <span>{{ t('comics.local') }}</span>
         </div>
       </div>
@@ -670,25 +786,26 @@ async function updateAllPlugins() {
         :style="{ '--shelf-cols': shelfCols }"
       >
         <BookCard
-          v-for="(book, idx) in filtered"
-          :key="book.id"
-          :book="book"
-          :cover-url="library.coverUrls[book.id]"
+          v-for="(item, idx) in filtered"
+          :key="item.key"
+          :book="item.cardBook"
+          :cover-url="library.coverUrls[item.coverBookId]"
+          :series-count="item.isSeries ? item.chapters.length : undefined"
           glass-shelf
           :row-start="idx % shelfCols === 0"
           :row-end="idx % shelfCols === shelfCols - 1"
           :selectable="manageMode"
-          :selected="selectedIds.has(book.id)"
-          :sendable="settings.features.transfer"
-          @open="openBook(book)"
-          @remove="removeBook(book)"
-          @long-press="onLongPress(book)"
-          @toggle-select="toggleSelect(book.id)"
-          @toggle-pin="togglePin(book)"
-          @rename="openRename(book)"
-          @export="exportBook(book)"
-          @send="sendBookToDevices(book.id)"
-          @toggle-private="setPrivate([book.id], !book.noSync)"
+          :selected="isItemSelected(item)"
+          :sendable="settings.features.transfer && !item.isSeries"
+          @open="openShelfItem(item)"
+          @remove="removeShelfItem(item)"
+          @long-press="onLongPressItem(item)"
+          @toggle-select="toggleSelectItem(item)"
+          @toggle-pin="togglePinItem(item)"
+          @rename="openRenameItem(item)"
+          @export="exportShelfItem(item)"
+          @send="sendBookToDevices(item.resumeBook.id)"
+          @toggle-private="setPrivateItem(item, !item.cardBook.noSync)"
         />
         <div
           v-for="n in shelfEmptySlots"
@@ -828,6 +945,96 @@ async function updateAllPlugins() {
         </div>
       </div>
     </AppModal>
+
+    <!-- 方案 C：本地多话漫画居中 Liquid Glass 作品详情弹窗（每章展示独立缩略封面） -->
+    <Teleport to="body">
+      <div v-if="activeSeries" class="series-mask" @click.self="activeSeriesKey = null">
+        <section class="series-modal" role="dialog" aria-modal="true" :aria-label="activeSeries.cardBook.title">
+          <div class="series-hero">
+            <div v-if="library.coverUrls[activeSeries.coverBookId]" class="series-hero-ambient" aria-hidden="true">
+              <img :src="library.coverUrls[activeSeries.coverBookId]" alt="" decoding="async" />
+            </div>
+            <div class="series-hero-cover">
+              <img v-if="library.coverUrls[activeSeries.coverBookId]" :src="library.coverUrls[activeSeries.coverBookId]" alt="" decoding="async" />
+              <span v-else class="series-hero-fallback">{{ shortTitle(activeSeries.cardBook.title) }}</span>
+            </div>
+            <div class="series-hero-meta">
+              <div class="series-hero-top">
+                <h2 class="series-hero-title">{{ activeSeries.cardBook.title }}</h2>
+                <button type="button" class="btn btn-ghost series-close" :aria-label="t('common.close')" @click="activeSeriesKey = null">
+                  <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+                </button>
+              </div>
+              <div class="series-hero-stats">
+                <span v-if="activeSeries.cardBook.author">{{ activeSeries.cardBook.author }}</span>
+                <span>共 {{ activeSeries.chapters.length }} 话</span>
+                <span>已读完 {{ seriesDoneCount(activeSeries) }} / {{ activeSeries.chapters.length }} 话</span>
+              </div>
+              <div class="series-hero-actions">
+                <button type="button" class="btn btn-primary" @click="openBook(activeSeries.resumeBook)">
+                  继续阅读 · 第 {{ seriesResumeChapterOrder(activeSeries) }} 话
+                </button>
+                <button type="button" class="btn" @click="exportShelfItem(activeSeries)">整部导出</button>
+                <button type="button" class="btn btn-danger" @click="removeShelfItem(activeSeries)">删除整部</button>
+              </div>
+            </div>
+          </div>
+          <div class="series-chapters">
+            <div class="series-chapters-head">
+              <span>本地章节目录（阅读器内支持上一话 / 下一话连续切换）</span>
+              <span>{{ activeSeries.chapters.length }} 话</span>
+            </div>
+            <div class="series-chapter-grid">
+              <div
+                v-for="ch in activeSeries.chapters"
+                :key="ch.book.id"
+                class="series-ch-card"
+                :class="{ 'is-current': ch.book.id === activeSeries.resumeBook.id }"
+                role="button"
+                tabindex="0"
+                @click="openBook(ch.book)"
+                @keydown.enter.prevent="openBook(ch.book)"
+              >
+                <div class="series-ch-thumb">
+                  <img
+                    v-if="library.coverUrls[ch.book.id] || library.coverUrls[activeSeries.coverBookId]"
+                    :src="library.coverUrls[ch.book.id] || library.coverUrls[activeSeries.coverBookId]"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                  />
+                  <span v-else class="series-ch-thumb-num">{{ ch.order }}</span>
+                  <span
+                    v-if="library.coverUrls[ch.book.id] || library.coverUrls[activeSeries.coverBookId]"
+                    class="series-ch-badge"
+                  >{{ ch.order }}</span>
+                </div>
+                <div class="series-ch-info">
+                  <div class="series-ch-name" :title="ch.chapterName">{{ ch.chapterName }}</div>
+                  <div class="series-ch-meta">
+                    <span :class="{ 'is-done': chapterPercent(ch.book) >= 99 }">
+                      {{ chapterPercent(ch.book) >= 99 ? t('library.finished') : chapterPercent(ch.book) > 0 ? `${chapterPercent(ch.book)}%` : t('library.unread') }}
+                    </span>
+                    <span class="series-ch-bar" :class="{ 'is-done': chapterPercent(ch.book) >= 99 }">
+                      <i :style="{ width: `${chapterPercent(ch.book)}%` }" />
+                    </span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  class="series-ch-del"
+                  :title="t('common.delete')"
+                  :aria-label="t('common.delete')"
+                  @click.stop="removeSingleChapter(ch.book, ch.chapterName)"
+                >
+                  <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </Teleport>
   </div>
 </template>
 
@@ -1112,5 +1319,270 @@ async function updateAllPlugins() {
   .resume-stat > span.done { color: var(--success); }
   .resume-stat:hover b { color: var(--brand); }
   .resume-stat:focus-visible { outline: none; box-shadow: var(--ring); }
+}
+
+/* ---- 方案 C：本地多话漫画作品详情 Liquid Glass 居中弹窗 ---- */
+.series-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 1050;
+  background: var(--overlay-bg);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  display: grid;
+  place-items: center;
+  padding: 20px;
+}
+.series-modal {
+  width: min(760px, calc(100vw - 36px));
+  max-height: min(620px, calc(100vh - 56px));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--card) 86%, transparent);
+  -webkit-backdrop-filter: blur(28px) saturate(1.55);
+  backdrop-filter: blur(28px) saturate(1.55);
+  border: 1px solid color-mix(in srgb, var(--border-strong) 70%, transparent);
+  box-shadow: var(--shadow-lg);
+  color: var(--text);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .series-modal { background: var(--card); }
+}
+.series-hero {
+  position: relative;
+  display: flex;
+  gap: 18px;
+  padding: 20px 22px;
+  border-bottom: 1px solid var(--border);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.series-hero-ambient {
+  position: absolute;
+  inset: -24px;
+  pointer-events: none;
+  opacity: var(--hero-ambient-opacity);
+  filter: blur(38px) saturate(1.4);
+}
+.series-hero-ambient img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.series-hero-cover {
+  position: relative;
+  z-index: 1;
+  width: 84px;
+  height: 118px;
+  flex: none;
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-md);
+  display: grid;
+  place-items: center;
+}
+.series-hero-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.series-hero-fallback {
+  padding: 6px;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+  text-align: center;
+}
+.series-hero-meta {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+}
+.series-hero-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.series-hero-title {
+  margin: 0;
+  font-size: var(--fs-title);
+  font-weight: var(--fw-semibold);
+  line-height: 1.35;
+  color: var(--text);
+}
+.series-close {
+  width: var(--control-h-sm);
+  height: var(--control-h-sm);
+  padding: 0;
+  flex: none;
+}
+.series-hero-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+.series-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.series-chapters {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 22px 20px;
+}
+.series-chapters-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  margin-bottom: 12px;
+}
+.series-chapter-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
+  gap: 10px;
+}
+.series-ch-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+}
+.series-ch-card:hover {
+  border-color: var(--brand);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-sm);
+}
+.series-ch-card.is-current {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+.series-ch-thumb {
+  position: relative;
+  width: 44px;
+  height: 60px;
+  flex: none;
+  border-radius: var(--radius-xs);
+  overflow: hidden;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  display: grid;
+  place-items: center;
+}
+.series-ch-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.series-ch-thumb-num {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  color: var(--text-3);
+}
+.series-ch-badge {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: var(--radius-pill);
+  background: rgba(15, 23, 42, 0.72);
+  color: #fff;
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-semibold);
+  display: grid;
+  place-items: center;
+}
+.series-ch-card.is-current .series-ch-badge {
+  background: var(--brand);
+}
+.series-ch-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.series-ch-name {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+  color: var(--text);
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.series-ch-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.series-ch-meta .is-done {
+  color: var(--success);
+}
+.series-ch-bar {
+  flex: 1;
+  max-width: 56px;
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.series-ch-bar > i {
+  display: block;
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--brand);
+}
+.series-ch-bar.is-done > i {
+  background: var(--success);
+}
+.series-ch-del {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  color: var(--text-3);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+.series-ch-card:hover .series-ch-del,
+.series-ch-del:focus-visible {
+  opacity: 1;
+}
+.series-ch-del:hover {
+  color: var(--danger);
 }
 </style>

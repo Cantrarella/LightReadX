@@ -9,6 +9,7 @@ const EXT_MAP: Record<string, BookFormat> = {
   fbz: 'fbz',
   cbz: 'cbz',
   cbr: 'cbr',
+  zip: 'cbz',
   djvu: 'djvu',
   djv: 'djvu',
   pdf: 'pdf',

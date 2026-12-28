@@ -185,7 +185,15 @@ globalThis.crypto = {
   },
 };
 
-globalThis.console = { log:(...a)=>__hostLog(...a), warn:(...a)=>__hostLog(...a), error:(...a)=>__hostLog(...a) };
+globalThis.console = {
+  log: (...a) => __hostLog(...a),
+  info: (...a) => __hostLog(...a),
+  debug: (...a) => __hostLog(...a),
+  warn: (...a) => __hostLog(...a),
+  error: (...a) => __hostLog(...a),
+  trace: (...a) => __hostLog(...a),
+  dir: (...a) => __hostLog(...a),
+};
 globalThis.module = { exports: {} };
 globalThis.exports = globalThis.module.exports;
 

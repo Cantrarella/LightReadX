@@ -17,6 +17,7 @@ import {
   type FavoriteWorkflowSession,
 } from '../services/comicPlugin'
 import { clearSourceSession, getSourceSession, saveSourceSession } from '../services/comicPlugin/sourceSession'
+import { syncCloudFavoriteIds } from '../services/comicPlugin/discover'
 import { useComicCovers } from '../composables/useComicCovers'
 import { cancel as cancelTask, downloadState, enqueue, findTask, initDownloads, matchesDownloadedBook, resume } from '../services/comicPlugin/downloadCenter'
 import type { DetailChip, DetailMetaGroup } from '../services/comicPlugin/normalize'
@@ -101,10 +102,25 @@ const favoriteModal = ref<{
   title: string
   action: FavoriteActionType
   input: FavoriteWorkflowInput
-  selected: string
+  selected: string | null
   newFolder: string
   submitting: boolean
 } | null>(null)
+
+const FAVORITE_CACHE_PREFIX = 'lightread.comicFavorites.v1.'
+function readCachedFavorites(targetUuid: string): string[] {
+  if (!targetUuid) return []
+  try {
+    const raw = JSON.parse(localStorage.getItem(FAVORITE_CACHE_PREFIX + targetUuid) ?? '[]')
+    return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string' && !!x) : []
+  } catch {
+    return []
+  }
+}
+function writeCachedFavorites(targetUuid: string, ids: string[]) {
+  if (!targetUuid) return
+  try { localStorage.setItem(FAVORITE_CACHE_PREFIX + targetUuid, JSON.stringify(ids)) } catch { /* 忽略 */ }
+}
 
 const canFavorite = computed(() => detailSupportsFavorite.value || sourceSupportsFavorite.value)
 const isDetailDownloaded = computed(() => {
@@ -118,6 +134,7 @@ function markComicFavorited(id: string, value: boolean) {
   if (value) set.add(id)
   else set.delete(id)
   favoritedComicIds.value = [...set]
+  writeCachedFavorites(uuid.value, favoritedComicIds.value)
   if (id === comicId.value) detailFavorited.value = value
 }
 
@@ -128,13 +145,31 @@ function mergeFavoritedIds(ids: string[]) {
   for (const id of ids) {
     if (id && !set.has(id)) { set.add(id); changed = true }
   }
-  if (changed) favoritedComicIds.value = [...set]
+  if (changed) {
+    favoritedComicIds.value = [...set]
+    writeCachedFavorites(uuid.value, favoritedComicIds.value)
+    if (comicId.value && set.has(comicId.value)) detailFavorited.value = true
+  }
 }
 
 async function probeFavoriteSupport(targetUuid: string) {
   if (!targetUuid) { sourceSupportsFavorite.value = false; return }
+  // 先读本地缓存让封面角标瞬时显示，再在后台静默向漫画源同步云收藏 ID
+  const cached = readCachedFavorites(targetUuid)
+  if (cached.length && targetUuid === uuid.value) {
+    favoritedComicIds.value = cached
+  }
   const ok = await supportsFavorite(targetUuid)
-  if (targetUuid === uuid.value) sourceSupportsFavorite.value = ok
+  if (targetUuid !== uuid.value) return
+  sourceSupportsFavorite.value = ok
+  if (!ok) return
+  const remoteIds = await syncCloudFavoriteIds(targetUuid)
+  if (targetUuid !== uuid.value) return
+  if (remoteIds.length) {
+    favoritedComicIds.value = remoteIds
+    writeCachedFavorites(targetUuid, remoteIds)
+    if (comicId.value && remoteIds.includes(comicId.value)) detailFavorited.value = true
+  }
 }
 
 function closeFavoriteModal(notifyCancel = true) {
@@ -181,7 +216,7 @@ async function runFavoriteAction(targetComicId: string, action: FavoriteActionTy
     const res = session.result
     if (res.status === 'awaitingInput' && res.input) {
       activeFavoriteSession = session
-      const firstOpt = res.input.options?.[0]?.id ?? ''
+      const firstOpt = res.input.options?.length ? res.input.options[0].id : null
       favoriteModal.value = {
         comicId: targetComicId,
         title: title || info.value?.title || targetComicId,
@@ -212,17 +247,51 @@ async function submitFavoriteModal(createNew = false) {
   const modal = favoriteModal.value
   const session = activeFavoriteSession
   if (!modal || !session || modal.submitting) return
-  const value = createNew ? modal.newFolder.trim() : modal.selected
-  if (!value) {
+  if (createNew) {
+    const folderName = modal.newFolder.trim()
+    if (!folderName) {
+      toast(t('comics.favoritePickRequired'), 'info')
+      return
+    }
+    modal.submitting = true
+    try {
+      // Breeze 协议 (如 JM) 的 created 字段传新收藏夹名称字符串
+      const res = await session.continueWith({ created: folderName, value: folderName })
+      if (res.status === 'awaitingInput' && res.input) {
+        modal.input = res.input
+        modal.selected = res.input.options?.length ? res.input.options[0].id : null
+        modal.newFolder = ''
+        modal.submitting = false
+        return
+      }
+      activeFavoriteSession = null
+      favoriteModal.value = null
+      session.dispose()
+      applyFavoriteOutcome(modal.comicId, modal.action, res, modal.title)
+    } catch (e: unknown) {
+      activeFavoriteSession = null
+      favoriteModal.value = null
+      session.dispose()
+      if (isUnauthorizedError(e)) {
+        toast(t('comics.favoriteLoginRequired'), 'error', 6000, { label: t('comics.goLogin'), run: goSettings })
+      } else {
+        const msg = e instanceof Error ? e.message : String(e)
+        toast(msg || t('comics.favoriteFailed'), 'error', 5000)
+      }
+    }
+    return
+  }
+  // 默认收藏夹的 id 可能是空字符串 ""，不能用 !modal.selected 判空
+  if (modal.selected === null) {
     toast(t('comics.favoritePickRequired'), 'info')
     return
   }
   modal.submitting = true
   try {
-    const res = await session.continueWith(createNew ? { value, created: true } : { value })
+    const res = await session.continueWith({ value: modal.selected })
     if (res.status === 'awaitingInput' && res.input) {
       modal.input = res.input
-      modal.selected = res.input.options?.[0]?.id ?? ''
+      modal.selected = res.input.options?.length ? res.input.options[0].id : null
       modal.newFolder = ''
       modal.submitting = false
       return
@@ -302,7 +371,7 @@ function loadCovers(list: ComicSearchItem[]) {
   const mapped = list
     .map(item => ({ key: item.id, url: coverUrl(item.cover) }))
     .filter((entry): entry is { key: string; url: string } => !!entry.url)
-  return loadCoverList(mapped, '.result-card[data-cover-id]')
+  return loadCoverList(mapped, '[data-cover-id]')
 }
 
 /** 浏览/搜索与详情共用外层 .main 滚动容器, 切换视图前保存并在返回时恢复位置 */
@@ -667,10 +736,11 @@ onMounted(() => {
 onActivated(() => {
   leavingExplicitly = false
   bindScrollTopWatcher()
-  // KeepAlive 切回时: 若主动退出或插件设置页改了线路/登录态清空了 session，则重置并重新加载；否则直接恢复滚动位置
+  // KeepAlive 切回时: 若主动退出或插件设置页改了线路/登录态清空了 session，则重置并重新加载并同步云收藏
   if (!getSourceSession(uuid.value)) {
     view.value = 'browse'
     discoverPanel.value?.reloadFromScratch()
+    void probeFavoriteSupport(uuid.value)
     return
   }
   if (view.value === 'browse' || view.value === 'search') {
@@ -1181,7 +1251,7 @@ function openReader(chapter: ComicChapter) {
           <button
             type="button"
             class="btn btn-primary"
-            :disabled="favoriteModal.submitting || !favoriteModal.selected"
+            :disabled="favoriteModal.submitting || favoriteModal.selected === null"
             @click="submitFavoriteModal(false)"
           >{{ t('common.confirm') }}</button>
         </div>

@@ -138,10 +138,15 @@ export function normalizeDetail(result: ComicDetailResult | null | undefined): N
   const rootObj = obj(result)
   const favorited = [
     normalObj.isFavorite, normalObj.is_favorite, normalObj.favorited,
+    normalObj.isFavourite, normalObj.is_favourite, normalObj.favourited,
     infoObj.isFavorite, infoObj.is_favorite, infoObj.favorited,
+    infoObj.isFavourite, infoObj.is_favourite, infoObj.favourited,
     data.isFavorite, data.is_favorite, data.favorited,
+    data.isFavourite, data.is_favourite, data.favourited,
     raw.isFavorite, raw.is_favorite, raw.favorited,
+    raw.isFavourite, raw.is_favourite, raw.favourited,
     rootObj.isFavorite, rootObj.is_favorite, rootObj.favorited,
+    rootObj.isFavourite, rootObj.is_favourite, rootObj.favourited,
   ].some(bool)
   const titleMeta = arr(info?.titleMeta).map(detailChip)
     .filter((chip): chip is DetailChip => !!chip)

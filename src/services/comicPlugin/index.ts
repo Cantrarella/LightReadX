@@ -188,7 +188,7 @@ export async function supportsFavorite(uuid: string): Promise<boolean> {
 
 export interface FavoriteWorkflowSession {
   result: FavoriteWorkflowResult
-  continueWith: (input: { value?: string; created?: boolean; cancelled?: boolean }) => Promise<FavoriteWorkflowResult>
+  continueWith: (input: { value?: string; created?: string | boolean; cancelled?: boolean }) => Promise<FavoriteWorkflowResult>
   dispose: () => void
 }
 
@@ -227,7 +227,7 @@ export async function startFavoriteWorkflow(
       }
     }
     let currentToken = first.continuationToken ?? ''
-    const continueWith = async (input: { value?: string; created?: boolean; cancelled?: boolean }): Promise<FavoriteWorkflowResult> => {
+    const continueWith = async (input: { value?: string; created?: string | boolean; cancelled?: boolean }): Promise<FavoriteWorkflowResult> => {
       if (disposed) return { status: 'cancelled' }
       try {
         const next = await host.call<FavoriteWorkflowResult>('continueFavoriteAction', {

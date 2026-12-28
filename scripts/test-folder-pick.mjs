@@ -109,3 +109,9 @@ test('files already in the library (same file name) are not imported again', () 
   assert.deepEqual(names(r.alreadyInLibrary), ['x/三体.epub'])
   assert.equal(r.skippedDuplicates.length, 2)
 })
+
+test('zip comics are picked alongside cbz while fb2.zip stays fbz', () => {
+  const r = plan([f('comic 01.zip', 2000), f('comic 02.cbz', 1500), f('book.fb2.zip', 1000)])
+  assert.deepEqual(names(r.selected), ['book.fb2.zip', 'comic 01.zip', 'comic 02.cbz'])
+  assert.equal(r.unsupported, 0)
+})

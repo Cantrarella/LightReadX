@@ -338,8 +338,22 @@ export function assertNoDuplicateComicImagePaths(imageEntries: ComicZipImageEntr
   }
 }
 
+/** 排除明显不是漫画包的普通 ZIP（如改后缀的 EPUB 或轻阅书库备份包） */
+export function isNonComicZipArchive(entries: ReadonlyArray<{ filename: string; directory?: boolean }>): boolean {
+  let hasManifest = false
+  let hasBooksDir = false
+  for (const entry of entries) {
+    const normalized = entry.filename.replace(/\\/g, '/').replace(/^\/+/, '').toLowerCase()
+    if (!entry.directory && normalized === 'meta-inf/container.xml') return true
+    if (!entry.directory && normalized === 'manifest.json') hasManifest = true
+    if (normalized.startsWith('books/')) hasBooksDir = true
+    if (hasManifest && hasBooksDir) return true
+  }
+  return false
+}
+
 /**
- * 读取 CBZ（或由 CBR 转换得到的 CBZ）的内嵌书名与首页封面。
+ * 读取 CBZ / ZIP 漫画包（或由 CBR 转换得到的 CBZ）的内嵌书名与首页封面。
  * - 按阅读器的图片筛选和排序规则取实际首页，用 WebView 图片解码能力验证其可正常打开；解码失败则抛错。
  * - 读取 ComicInfo.xml 候选时启用 ZIP CRC 校验 (`checkSignature: true`)，只有 CRC 校验与 XML 解析都成功才采用该标题。
  */
@@ -353,8 +367,11 @@ export async function extractComicMeta(
     const session = await openComicZipSession(target)
     try {
       const { entries, imageEntries } = session
+      if (isNonComicZipArchive(entries)) {
+        throw new ComicImportError('该 ZIP 不是漫画压缩包（可能是 EPUB 或备份文件）')
+      }
       if (!imageEntries.length) {
-        throw new Error('No supported image files in archive')
+        throw new ComicImportError('压缩包内没有找到可读的漫画图片')
       }
 
       assertNoDuplicateComicImagePaths(imageEntries)

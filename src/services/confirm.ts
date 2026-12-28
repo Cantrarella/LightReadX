@@ -25,3 +25,31 @@ export function settleConfirmation(accepted: boolean) {
   confirmation.value = null
   current?.resolve(accepted)
 }
+
+export type DuplicateImportAction = 'replace' | 'keep' | 'skip'
+export interface DuplicateImportPrompt {
+  fileName: string
+  existingTitle: string
+  existingFileName: string
+  reason: 'content' | 'fileName' | 'title'
+  isComic: boolean
+  hasMore: boolean
+}
+export interface DuplicateImportDecision {
+  action: DuplicateImportAction
+  applyToAll: boolean
+}
+interface DuplicateImportState extends DuplicateImportPrompt {
+  resolve: (decision: DuplicateImportDecision) => void
+}
+export const duplicateImportPrompt = shallowRef<DuplicateImportState | null>(null)
+/** 导入检测到重复漫画/书籍时的三选一弹窗（覆盖替换 / 保留两本 / 跳过） */
+export function askDuplicateImport(prompt: DuplicateImportPrompt): Promise<DuplicateImportDecision> {
+  if (duplicateImportPrompt.value) return Promise.resolve({ action: 'skip', applyToAll: false })
+  return new Promise(resolve => { duplicateImportPrompt.value = { ...prompt, resolve } })
+}
+export function settleDuplicateImport(action: DuplicateImportAction, applyToAll = false) {
+  const current = duplicateImportPrompt.value
+  duplicateImportPrompt.value = null
+  current?.resolve({ action, applyToAll })
+}

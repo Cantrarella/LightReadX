@@ -119,6 +119,8 @@ export interface LibraryStorage {
   listBooks(): Promise<BookMeta[]>
   getBook(id: string): Promise<BookMeta | undefined>
   addBook(meta: NewBookMeta, file: Blob, cover?: Blob): Promise<string>
+  /** 覆盖替换已有书籍的文件、封面与基本元数据，保留原 id、阅读进度、标签、置顶与书单归属 */
+  replaceBookFile?(id: string, meta: NewBookMeta, file: Blob, cover?: Blob, staged?: LocalFileRef): Promise<void>
   updateBook(id: string, patch: Partial<Omit<BookMeta, 'id'>>): Promise<void>
   deleteBook(id: string): Promise<void>
   getBookFile(id: string): Promise<Blob>

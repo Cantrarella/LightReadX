@@ -129,6 +129,7 @@ async function doCapability(cap: PluginCapability) {
     if (/退出|登出|注销|清除会话|clear.?session|logout|sign.?out/i.test(`${cap.key} ${cap.title}`)) {
       clearLocalLogin(uuid)
       clearSourceSession(uuid)
+      try { localStorage.removeItem(`lightread.comicFavorites.v1.${uuid}`) } catch { /* 忽略 */ }
     }
     await loadAll()
   } catch (e) { error.value = messageOf(e) }

@@ -32,7 +32,7 @@
 }
 .paper.is-fullscreen .pane-left,
 .paper.is-fullscreen .paged-box {
-  padding: 20px;
+  padding: 20px 20px calc(68px + var(--lr-safe-bottom));
   background: #17191d;
 }
 /* 摸鱼模式: 页面外的底色全透明, 透出窗口后面; 页面按「背景浓淡 × 文字浓淡」淡化 */

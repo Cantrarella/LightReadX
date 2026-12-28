@@ -19,6 +19,7 @@ import { useAmbient } from '../services/ambient'
 import AmbientPanel from '../components/AmbientPanel.vue'
 import { setWindowFullscreen } from '../services/windowChrome'
 import { openLocalComicArchive, type LocalComicArchive } from '../services/comicLocal'
+import { findLocalComicSeries } from '../services/comicSeries'
 import { comicLocationOf, comicProgressOf, comicResumeIndex } from '../services/comicProgress'
 import {
   chapterRequestId, normalizeChapter, normalizeDetail, openPlugin,
@@ -40,7 +41,13 @@ const bookId = computed(() => String(route.params.id ?? ''))
 /** 当前这本书的 id; 离开阅读器时 route 已经切走 (isLocal 变 false, params 也没了),
  *  不能再靠 route 判断, 否则卸载时的补存/时长冲账会被自己挡掉 */
 const activeBookId = ref(isLocal.value ? bookId.value : '')
-watch(bookId, id => { if (isLocal.value && id) activeBookId.value = id })
+watch(bookId, (id, prev) => {
+  if (!isLocal.value || !id || id === prev) return
+  flushLibraryProgress()
+  activeBookId.value = id
+  void bootLocal()
+  void loadBookmarks()
+})
 
 /** 阅读时长 (今日/本周): 只有本地漫画在书库里有记录, 在线漫画没有 bookId 就不计 */
 const { ping: pingReading } = useReadingTimer(() => activeBookId.value)
@@ -93,10 +100,6 @@ const effectiveSpreadMode = computed<'single' | 'facing'>(() => {
   if (spreadMode.value === 'auto') return wideWindow.value ? 'facing' : 'single'
   return spreadMode.value
 })
-
-/** 翻页动画: 仿真翻页时的过渡状态 (方向 + 目标页), 用于 CSS 过渡 */
-/** 翻页动画触发标记: 非空时给 .stage 挂 flip 类触发 CSS 动画; dir 决定方向 (往前翻 = 回翻动画) */
-const flip = ref<{ dir: -1 | 1; from: number } | null>(null)
 
 /** 当前页所在的「页对」(对页时双页并排): 单页 = [当前页], 对页 = 1-2/3-4 顺序配对 */
 const currentSpread = computed<number[]>(() => {
@@ -207,8 +210,10 @@ function toggleReaderMode() {
 }
 
 const total = computed(() => pages.value.length)
-const chapterIndex = computed(() => chapters.value.findIndex(c => chapterRequestId(c) === chapterId.value))
+const activeChapterId = computed(() => isLocal.value ? activeBookId.value : chapterId.value)
+const chapterIndex = computed(() => chapters.value.findIndex(c => chapterRequestId(c) === activeChapterId.value))
 const currentChapter = computed(() => chapters.value[chapterIndex.value])
+const hasChapterNav = computed(() => !isLocal.value || chapters.value.length > 1)
 const progressText = computed(() => `${Math.min(pageIndex.value + 1, Math.max(total.value, 1))} / ${Math.max(total.value, 1)}`)
 const stageStyle = computed(() => mode.value === 'single'
   ? { transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom.value})` }
@@ -496,6 +501,12 @@ async function boot() {
 
 /** 本地漫画: 仅扫描目录建立页表, 阅读时按页按需解压并配合 LRU 回收 (不走插件) */
 async function bootLocal() {
+  loading.value = true
+  bootError.value = ''
+  clearPages()
+  pan.x = 0
+  pan.y = 0
+  zoom.value = 1
   try {
     localArchive?.close()
     localArchive = await openLocalComicArchive(activeBookId.value)
@@ -504,8 +515,21 @@ async function bootLocal() {
       localArchive = null
       return
     }
-    comicTitle.value = localArchive.title || comicTitle.value
-    chapterName.value = ''
+    const series = findLocalComicSeries(library.books, activeBookId.value)
+    if (series) {
+      comicTitle.value = series.seriesTitle
+      chapters.value = series.chapters.map(c => ({
+        id: c.book.id,
+        requestId: c.book.id,
+        name: c.chapterName,
+        order: c.order,
+      }))
+      chapterName.value = series.chapters.find(c => c.book.id === activeBookId.value)?.chapterName ?? ''
+    } else {
+      chapters.value = []
+      comicTitle.value = localArchive.title || comicTitle.value
+      chapterName.value = ''
+    }
     pages.value = localArchive.pageIds.map((id, i) => ({ id, url: `local:${i}` }))
     if (!pages.value.length) throw new Error(t('comics.noPages'))
 
@@ -545,21 +569,15 @@ function pageStep(): number {
 
 function goPage(delta: number) {
   if (mode.value === 'single') {
-    // 仿真翻页: 触发过渡动画
-    const dir = (delta > 0 ? 1 : -1) as -1 | 1
     const step = pageStep()
     const first = Math.floor(pageIndex.value / step) * step
     const next = first + delta * step
     if (next >= 0 && next < pages.value.length) {
-      // 先清空再下一帧设置, 强制 CSS animation 重新触发 (连续翻页也能播动画)
-      flip.value = null
       setPage(next)
-      requestAnimationFrame(() => { flip.value = { dir, from: next } })
-      window.setTimeout(() => { flip.value = null }, 260)
       return
     }
-    // 到头了: 在线翻章节; 本地书没有章节, 到头就停
-    if (isLocal.value) return
+    // 到头了: 有章节列表（在线或本地多话合集）自动切上一话/下一话
+    if (chapters.value.length <= 1) return
     if (delta > 0) switchChapter(1)
     else switchChapter(-1)
     return
@@ -570,7 +588,7 @@ function goPage(delta: number) {
     setPage(next)
     return
   }
-  if (isLocal.value) return
+  if (chapters.value.length <= 1) return
   if (delta > 0) switchChapter(1)
   else switchChapter(-1)
 }
@@ -593,6 +611,13 @@ function switchChapter(offset: number) {
   const target = chapters.value[chapterIndex.value + offset]
   if (!target) return
   tocOpen.value = false
+  if (isLocal.value) {
+    void router.replace({
+      path: `/read/comic-local/${encodeURIComponent(chapterRequestId(target))}`,
+      query: route.query,
+    })
+    return
+  }
   void router.replace({
     path: `/read/comic/${uuid.value}/${comicId.value}/${encodeURIComponent(chapterRequestId(target))}`,
     query: route.query,
@@ -600,8 +625,15 @@ function switchChapter(offset: number) {
 }
 
 function openChapter(chapter: ComicChapter) {
-  if (chapterRequestId(chapter) === chapterId.value) { tocOpen.value = false; return }
+  if (chapterRequestId(chapter) === activeChapterId.value) { tocOpen.value = false; return }
   tocOpen.value = false
+  if (isLocal.value) {
+    void router.replace({
+      path: `/read/comic-local/${encodeURIComponent(chapterRequestId(chapter))}`,
+      query: route.query,
+    })
+    return
+  }
   void router.replace({
     path: `/read/comic/${uuid.value}/${comicId.value}/${encodeURIComponent(chapterRequestId(chapter))}`,
     query: route.query,
@@ -725,7 +757,7 @@ onBeforeUnmount(() => {
         <svg v-if="mode === 'single'" viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M4 5h16v6H4zM4 13h16v6H4z"/></svg>
         <svg v-else viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M6 3h12a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zm1 2v14h10V5H7z"/></svg>
       </button>
-      <button class="icon-btn" :class="{ 'auto-on': tocOpen }" v-if="!isLocal" :title="t('comics.readerToc')" @click="toggleToc">
+      <button class="icon-btn" :class="{ 'auto-on': tocOpen }" v-if="hasChapterNav" :title="t('comics.readerToc')" @click="toggleToc">
         <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M4 6a1 1 0 0 1 1-1h1a1 1 0 0 1 0 2H5a1 1 0 0 1-1-1zm5 0a1 1 0 0 1 1-1h9a1 1 0 1 1 0 2h-9a1 1 0 0 1-1-1zM4 12a1 1 0 0 1 1-1h1a1 1 0 1 1 0 2H5a1 1 0 0 1-1-1zm5 0a1 1 0 0 1 1-1h9a1 1 0 1 1 0 2h-9a1 1 0 0 1-1-1zM4 18a1 1 0 0 1 1-1h1a1 1 0 1 1 0 2H5a1 1 0 0 1-1-1zm5 0a1 1 0 0 1 1-1h9a1 1 0 1 1 0 2h-9a1 1 0 0 1-1-1z"/></svg>
       </button>
       <button class="icon-btn" :class="{ 'auto-on': isBookmarked }" :title="isBookmarked ? t('reader.removeBookmark') : t('reader.addBookmark')" @click="toggleBookmark">
@@ -746,11 +778,11 @@ onBeforeUnmount(() => {
       </button>
     </header>
 
-    <!-- 单页 / 仿真翻页 (对页·书籍视图时并排显示双页) -->
+    <!-- 单页 / 淡出翻页 (对页·书籍视图时并排显示双页) -->
     <div
       v-if="mode === 'single'"
       class="stage"
-      :class="{ zoomable: zoom > 1, flip: flip, 'flip-back': flip && flip.dir < 0 }"
+      :class="{ zoomable: zoom > 1, 'bars-open': barsVisible }"
       @wheel.prevent="onWheel"
       @pointerdown="onPointerDown"
       @pointermove="onPointerMove"
@@ -761,30 +793,32 @@ onBeforeUnmount(() => {
     >
       <p v-if="loading" class="stage-hint">{{ t('comics.loadingChapter') }}</p>
       <p v-else-if="bootError" class="stage-hint error">{{ bootError }}</p>
-      <div v-else class="page-box" :class="{ spread: currentSpread.length > 1 }" :style="stageStyle">
-        <div
-          v-for="p in currentSpread"
-          :key="p"
-          class="page-cell"
-          :class="{ current: p === pageIndex }"
-        >
-          <img
-            v-if="urls[p]"
-            :src="urls[p]"
-            :alt="String(p + 1)"
-            draggable="false"
-          />
-          <div v-else-if="errors[p]" class="page-fallback">
-            <span>{{ t('comics.imageFailed') }}</span>
-            <button class="btn btn-sm" @click.stop="retry(p)">{{ t('comics.readerRetry') }}</button>
+      <Transition v-else name="comic-fade" mode="out-in">
+        <div :key="currentSpread.join('-')" class="page-box" :class="{ spread: currentSpread.length > 1 }" :style="stageStyle">
+          <div
+            v-for="p in currentSpread"
+            :key="p"
+            class="page-cell"
+            :class="{ current: p === pageIndex }"
+          >
+            <img
+              v-if="urls[p]"
+              :src="urls[p]"
+              :alt="String(p + 1)"
+              draggable="false"
+            />
+            <div v-else-if="errors[p]" class="page-fallback">
+              <span>{{ t('comics.imageFailed') }}</span>
+              <button class="btn btn-sm" @click.stop="retry(p)">{{ t('comics.readerRetry') }}</button>
+            </div>
+            <div v-else class="page-fallback">{{ t('comics.loadingChapter') }}</div>
           </div>
-          <div v-else class="page-fallback">{{ t('comics.loadingChapter') }}</div>
         </div>
-      </div>
+      </Transition>
     </div>
 
     <!-- 长条 -->
-    <div v-else ref="scrollEl" class="long-strip" @scroll.passive="onScroll" @wheel="onLongWheel">
+    <div v-else ref="scrollEl" class="long-strip" :class="{ 'bars-open': barsVisible }" @scroll.passive="onScroll" @wheel="onLongWheel">
       <div
         v-for="(page, index) in pages"
         :key="page.id || index"
@@ -803,7 +837,7 @@ onBeforeUnmount(() => {
     </div>
 
     <footer class="bar bottom" :class="{ hidden: !barsVisible }" @mouseenter="showBars()">
-      <button v-if="!isLocal" class="btn btn-ghost" :disabled="chapterIndex <= 0" @click="switchChapter(-1)">{{ t('comics.prevChapter') }}</button>
+      <button v-if="hasChapterNav" class="btn btn-ghost" :disabled="chapterIndex <= 0" @click="switchChapter(-1)">{{ t('comics.prevChapter') }}</button>
       <div class="progress-row">
         <button class="icon-btn" :disabled="(currentSpread[0] ?? pageIndex) <= 0" @click="goPage(-1)">
           <svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M15 6l-6 6 6 6z"/></svg>
@@ -821,7 +855,7 @@ onBeforeUnmount(() => {
           <svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M9 6l6 6-6 6z"/></svg>
         </button>
       </div>
-      <button v-if="!isLocal" class="btn btn-ghost" :disabled="chapterIndex < 0 || chapterIndex >= chapters.length - 1" @click="switchChapter(1)">{{ t('comics.nextChapter') }}</button>
+      <button v-if="hasChapterNav" class="btn btn-ghost" :disabled="chapterIndex < 0 || chapterIndex >= chapters.length - 1" @click="switchChapter(1)">{{ t('comics.nextChapter') }}</button>
     </footer>
 
     <!-- 全屏时右上角悬浮退出按钮 -->
@@ -842,7 +876,7 @@ onBeforeUnmount(() => {
           v-for="chapter in chapters"
           :key="chapterRequestId(chapter)"
           class="toc-row"
-          :class="{ active: chapterRequestId(chapter) === chapterId }"
+          :class="{ active: chapterRequestId(chapter) === activeChapterId }"
           @click="openChapter(chapter)"
         >
           <span class="toc-order">{{ chapter.order ?? '' }}</span>
@@ -980,23 +1014,29 @@ onBeforeUnmount(() => {
   min-height: 0;
   display: flex; align-items: center; justify-content: center;
   overflow: hidden;
-  padding: calc(44px + var(--lr-safe-top)) 12px calc(52px + var(--lr-safe-bottom));
-  padding-top: calc(8px + var(--lr-safe-top));
+  padding: calc(10px + var(--lr-safe-top)) 12px calc(10px + var(--lr-safe-bottom));
+  transition: padding 0.25s var(--ease);
   cursor: pointer;
+}
+/* 顶栏与底栏可见时给舞台留出完整上下安全区，避免遮挡漫画内容 */
+.stage.bars-open {
+  padding-top: calc(54px + var(--lr-safe-top));
+  padding-bottom: calc(54px + var(--lr-safe-bottom));
 }
 .stage.zoomable { cursor: grab; }
 .stage.zoomable:active { cursor: grabbing; }
 .page-box {
   display: flex; align-items: center; justify-content: center; gap: 10px;
+  max-width: 100%; max-height: 100%; height: 100%;
   transition: transform 0.12s ease-out; transform-origin: center center; will-change: transform;
 }
 /* 对页 / 书籍视图: 双页并排 */
 .page-box.spread { gap: 12px; }
-.page-cell { display: flex; align-items: center; justify-content: center; }
+.page-cell { display: flex; align-items: center; justify-content: center; max-height: 100%; height: 100%; }
 .page-cell img {
   display: block;
   max-width: calc(100vw - 24px);
-  max-height: calc(100vh - 24px);
+  max-height: 100%;
   width: auto; height: auto;
   object-fit: contain;
   border-radius: var(--radius-xs);
@@ -1007,12 +1047,11 @@ onBeforeUnmount(() => {
 /* 书籍视图: 封面 (第 0 页) 单独占右页, 视觉上右侧留白 (书脊在左) */
 .page-cell.book-cover { order: 1; }
 .page-box.spread .page-cell.book-cover img { max-width: calc(50vw - 32px); }
-/* 仿真翻页动画: 翻页时新页从淡入, 只动 opacity 避免跟缩放/拖拽的内联 transform 冲突 */
-.stage.flip .page-box { animation: comic-flip 0.22s ease-out; }
-@keyframes comic-flip {
-  from { opacity: 0.25; }
-  to { opacity: 1; }
-}
+/* 淡出翻页过渡: 旧页平滑淡出后再淡入新页，避免原 1→0.25→1 的闪白 */
+.comic-fade-enter-active { transition: opacity 150ms var(--ease); }
+.comic-fade-leave-active { transition: opacity 100ms ease-out; }
+.comic-fade-enter-from,
+.comic-fade-leave-to { opacity: 0; }
 .stage.flip-back .page-box { animation: comic-flip-back 0.22s ease-out; }
 @keyframes comic-flip-back {
   from { opacity: 0.25; }
@@ -1035,7 +1074,12 @@ onBeforeUnmount(() => {
   overflow-x: hidden;
   display: flex; flex-direction: column; align-items: center;
   gap: 8px;
-  padding: calc(48px + var(--lr-safe-top)) 0 calc(56px + var(--lr-safe-bottom));
+  padding: calc(12px + var(--lr-safe-top)) 0 calc(16px + var(--lr-safe-bottom));
+  transition: padding 0.25s var(--ease);
+}
+.long-strip.bars-open {
+  padding-top: calc(54px + var(--lr-safe-top));
+  padding-bottom: calc(58px + var(--lr-safe-bottom));
 }
 .long-page { width: min(100%, 900px); }
 .long-page img { display: block; width: 100%; height: auto; }

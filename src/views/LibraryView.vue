@@ -7,7 +7,7 @@ import { shortAuthor, shortTitle } from '../services/displayTitle'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useLibrary } from '../stores/library'
-import { importFiles, type NativeImportFile, type LazyImportFile } from '../services/importer'
+import { createInteractiveDuplicateHandler, importFiles, type NativeImportFile, type LazyImportFile } from '../services/importer'
 import { IMPORT_FORMATS, planFolderPick, type FolderPlan } from '../services/folderPick'
 import { canPickFolder, loadFolderFile, scanNativePaths, scanFromFileList, scanNativeFolder, useNativeFolderPicker, type FolderFile, type FolderScan } from '../services/folderSource'
 import { nativeDragging, nativeDropQueue } from '../services/nativeDrop'
@@ -298,12 +298,20 @@ async function handleFiles(files: FileList | Array<File | LazyImportFile | Nativ
   try {
     const results = await importFiles(files, '本地导入', (done, total, current) => {
       importState.value = { done, total, current }
-    }, { kind })
+    }, { kind }, {
+      onDuplicate: createInteractiveDuplicateHandler(files.length),
+    })
     await library.refresh()
-    const ids = results.filter(r => r.ok && r.bookId).map(r => r.bookId!)
-    if (booklistId && ids.length) await library.addBooksToBooklist(booklistId, ids)
+    const addedIds = results.filter(r => r.ok && !r.skipped && r.bookId).map(r => r.bookId!)
+    const replacedCount = results.filter(r => r.ok && r.replaced).length
+    const addedCount = results.filter(r => r.ok && !r.replaced && !r.skipped).length
+    const skippedCount = results.filter(r => r.ok && r.skipped).length
+    if (booklistId && addedIds.length) await library.addBooksToBooklist(booklistId, addedIds)
     if (kind === 'book' && folder) await addFolderBooklists(library, folder.name, folder.entries, results)
-    if (ids.length) toast(t(kind === 'paper' ? 'library.importPapersSuccess' : 'library.importSuccess', { count: ids.length }), 'success')
+    if (addedCount && replacedCount) toast(`已导入 ${addedCount} 本，覆盖替换 ${replacedCount} 本`, 'success')
+    else if (replacedCount) toast(`已覆盖替换 ${replacedCount} 本`, 'success')
+    else if (addedCount) toast(t(kind === 'paper' ? 'library.importPapersSuccess' : 'library.importSuccess', { count: addedCount }), 'success')
+    else if (skippedCount) toast(`已跳过 ${skippedCount} 本重复文件`, 'info')
     for (const f of results.filter(r => !r.ok)) toast(`${f.fileName}: ${f.error}`, 'error', 5000)
   } catch (e: any) {
     toast(e?.message ?? t('common.unknownError'), 'error', 6000)

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
- * 公共漫画源卡片组件: 统一封装封面淡入、已入库/下载中角标、
- * 悬停快捷下载按钮及右键菜单触发，供发现面板与搜索结果共用。
+ * 公共漫画源卡片组件: 统一封装封面淡入、右上角纯图标状态徽章（已收藏/已下载/下载中）
+ * 与悬停快捷操作按钮及右键菜单触发，供发现面板与搜索结果共用。
  */
 import { onMounted, ref, watch } from 'vue'
 import { t } from '../i18n'
@@ -58,44 +58,44 @@ watch(() => props.coverSrc, src => {
         <div v-else class="lr-cover-placeholder" aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
         </div>
-        <div v-if="isActive || isDone || isFavorited" class="lr-badge-stack">
-          <span v-if="isActive" class="lr-state-pill is-active">{{ t('comics.downloading') }}</span>
-          <span v-else-if="isDone" class="lr-state-pill is-done">{{ t('comics.downloadedBadge') }}</span>
-          <span v-if="isFavorited" class="lr-state-pill is-fav">
-            <svg viewBox="0 0 24 24" width="10" height="10" aria-hidden="true"><path fill="currentColor" d="M12 2.5l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.3 6.2 20.4l1.1-6.5-4.7-4.6 6.5-.9L12 2.5z"/></svg>
-            {{ t('comics.favoritedBadge') }}
-          </span>
-        </div>
       </div>
       <span class="lr-comic-title">{{ title }}</span>
       <span v-if="subtitle" class="lr-comic-subtitle">{{ subtitle }}</span>
     </button>
-    <div v-if="showQuickDownload || showQuickFavorite" class="lr-quick-actions" :class="{ busy: downloading || favoriting }">
+
+    <!-- 右上角统一图标簇: 已收藏/已下载/下载中常驻纯图标展示，未触发操作悬停浮现 -->
+    <div v-if="showQuickDownload || showQuickFavorite || isFavorited || isDone || isActive" class="lr-quick-actions">
       <button
-        v-if="showQuickFavorite"
+        v-if="showQuickFavorite || isFavorited"
         type="button"
         class="lr-quick-btn lr-quick-fav-btn"
-        :class="{ 'is-favorited': isFavorited, busy: favoriting }"
-        :disabled="favoriting"
+        :class="{ 'is-favorited': isFavorited, 'always-show': isFavorited || favoriting, busy: favoriting }"
+        :disabled="favoriting || !showQuickFavorite"
         :title="isFavorited ? t('comics.unfavoriteCloud') : t('comics.favoriteCloud')"
         :aria-label="isFavorited ? t('comics.unfavoriteCloud') : t('comics.favoriteCloud')"
-        @click.stop="emit('quickFavorite')"
+        @click.stop="showQuickFavorite && emit('quickFavorite')"
       >
-        <svg v-if="!favoriting" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path :fill="isFavorited ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M12 3l2.7 5.5 6.1.9-4.4 4.3 1 6.1L12 16.9 6.6 19.8l1-6.1-4.4-4.3 6.1-.9L12 3z"/></svg>
+        <svg v-if="!favoriting" viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path :fill="isFavorited ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M12 3l2.7 5.5 6.1.9-4.4 4.3 1 6.1L12 16.9 6.6 19.8l1-6.1-4.4-4.3 6.1-.9L12 3z"/></svg>
         <span v-else class="lr-dl-spin" aria-hidden="true" />
       </button>
       <button
-        v-if="showQuickDownload"
+        v-if="showQuickDownload || isDone || isActive"
         type="button"
-        class="lr-quick-btn"
-        :class="{ busy: downloading }"
-        :disabled="downloading"
-        :title="t('comics.quickDownload')"
-        :aria-label="t('comics.quickDownload')"
-        @click.stop="emit('quickDownload')"
+        class="lr-quick-btn lr-quick-dl-btn"
+        :class="{
+          'is-active': isActive || downloading,
+          'is-done': !isActive && !downloading && isDone,
+          'always-show': isActive || downloading || isDone,
+          busy: downloading || isActive,
+        }"
+        :disabled="downloading || isActive || !showQuickDownload"
+        :title="isActive ? t('comics.downloading') : isDone ? t('comics.downloadedBadge') : t('comics.quickDownload')"
+        :aria-label="isActive ? t('comics.downloading') : isDone ? t('comics.downloadedBadge') : t('comics.quickDownload')"
+        @click.stop="showQuickDownload && emit('quickDownload')"
       >
-        <svg v-if="!downloading" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg>
-        <span v-else class="lr-dl-spin" aria-hidden="true" />
+        <span v-if="downloading || isActive" class="lr-dl-spin" aria-hidden="true" />
+        <svg v-else-if="isDone" viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="m5 12.5 4.5 4.5L19 7.5"/></svg>
+        <svg v-else viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg>
       </button>
     </div>
   </div>
@@ -177,59 +177,18 @@ watch(() => props.coverSrc, src => {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.lr-badge-stack {
-  position: absolute;
-  top: 6px;
-  left: 6px;
-  max-width: calc(100% - 40px);
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  pointer-events: none;
-}
-.lr-state-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 2px 7px;
-  border-radius: var(--radius-pill);
-  font-size: var(--fs-caption);
-  font-weight: var(--fw-semibold);
-  line-height: 1.2;
-  color: var(--on-brand);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
-}
-.lr-state-pill.is-done {
-  background: color-mix(in srgb, var(--success) 88%, transparent);
-}
-.lr-state-pill.is-active {
-  background: color-mix(in srgb, var(--brand) 90%, transparent);
-}
-.lr-state-pill.is-fav {
-  background: color-mix(in srgb, var(--warning) 90%, transparent);
-}
 .lr-quick-actions {
   position: absolute;
   top: 6px;
   right: 6px;
   display: flex;
   align-items: center;
-  gap: 4px;
-  opacity: 0;
-  transform: scale(0.92);
-  transform-origin: top right;
-  transition: opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
-}
-.lr-comic-card-wrap:hover .lr-quick-actions,
-.lr-comic-card-wrap:focus-within .lr-quick-actions,
-.lr-quick-actions.busy {
-  opacity: 1;
-  transform: none;
+  gap: 5px;
+  z-index: 2;
 }
 .lr-quick-btn {
-  width: var(--icon-btn);
-  height: var(--icon-btn);
+  width: 26px;
+  height: 26px;
   border-radius: var(--radius-pill);
   border: 1px solid color-mix(in srgb, #fff 28%, transparent);
   background: rgba(15, 23, 42, 0.72);
@@ -237,31 +196,58 @@ watch(() => props.coverSrc, src => {
   display: grid;
   place-items: center;
   cursor: pointer;
-  transition: transform var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  opacity: 0;
+  pointer-events: none;
+  transform: scale(0.9);
+  transition: opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: var(--shadow-sm);
+}
+.lr-quick-btn.always-show,
+.lr-comic-card-wrap:hover .lr-quick-btn,
+.lr-comic-card-wrap:focus-within .lr-quick-btn {
+  opacity: 1;
+  pointer-events: auto;
+  transform: none;
 }
 .lr-quick-btn:hover:not(:disabled) {
   background: rgba(15, 23, 42, 0.9);
-  transform: scale(1.06);
+  transform: scale(1.07);
 }
 .lr-quick-btn:active:not(:disabled) {
   transform: scale(0.94);
 }
 .lr-quick-btn:disabled {
+  cursor: default;
+}
+.lr-quick-btn.busy:disabled {
   cursor: wait;
 }
 .lr-quick-fav-btn.is-favorited {
-  background: color-mix(in srgb, var(--warning) 90%, transparent);
-  border-color: color-mix(in srgb, #fff 36%, transparent);
+  background: color-mix(in srgb, var(--warning) 92%, transparent);
+  border-color: color-mix(in srgb, #fff 40%, transparent);
   color: var(--on-brand);
 }
 .lr-quick-fav-btn.is-favorited:hover:not(:disabled) {
   background: var(--warning);
 }
+.lr-quick-dl-btn.is-done {
+  background: color-mix(in srgb, var(--success) 90%, transparent);
+  border-color: color-mix(in srgb, #fff 38%, transparent);
+  color: var(--on-brand);
+}
+.lr-quick-dl-btn.is-done:hover:not(:disabled) {
+  background: var(--success);
+}
+.lr-quick-dl-btn.is-active {
+  background: color-mix(in srgb, var(--brand) 92%, transparent);
+  border-color: color-mix(in srgb, #fff 38%, transparent);
+  color: var(--on-brand);
+}
 .lr-dl-spin {
-  width: 12px;
-  height: 12px;
+  width: 11px;
+  height: 11px;
   border-radius: var(--radius-pill);
   border: 2px solid rgba(255, 255, 255, 0.35);
   border-top-color: #fff;

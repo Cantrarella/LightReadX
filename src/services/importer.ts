@@ -5,7 +5,9 @@ import { detectReadableFormat, looksLikeText } from './plainText'
 import { convertToEpub } from './textToEpub'
 import { makeFoliateBook } from './foliateBook'
 import { ComicImportError, extractComicMeta } from './comicMeta'
-import { isTauri } from '../storage/types'
+import { isComicFormat } from './comicFormat'
+import { askDuplicateImport, type DuplicateImportAction } from './confirm'
+import { isTauri, type LibraryStorage } from '../storage/types'
 
 const isMobileUa = () => typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
 
@@ -106,6 +108,122 @@ export interface ImportResult {
   fileName: string
   bookId?: string
   error?: string
+  /** 命中已有书籍并选择「覆盖替换」 */
+  replaced?: boolean
+  /** 命中已有书籍并选择「跳过」 */
+  skipped?: boolean
+}
+
+export interface DuplicateMatch {
+  existing: BookMeta
+  reason: 'content' | 'fileName' | 'title'
+  incomingFileName: string
+  incomingTitle: string
+}
+
+export interface ImportOptions {
+  /** 检测到同名或同内容书籍时的处理策略（缺省则直接新增，不弹确认框） */
+  onDuplicate?: (match: DuplicateMatch) => Promise<DuplicateImportAction>
+  /** 批量导入内部复用的已入库文件哈希缓存 */
+  hashCache?: Map<string, string | null>
+}
+
+/** 创建带「对本次其余重复项应用相同选择」记忆的交互式重复处理回调 */
+export function createInteractiveDuplicateHandler(totalFiles: number): (match: DuplicateMatch) => Promise<DuplicateImportAction> {
+  let remembered: DuplicateImportAction | null = null
+  let remaining = Math.max(1, totalFiles)
+  return async match => {
+    remaining = Math.max(0, remaining - 1)
+    if (remembered) return remembered
+    const decision = await askDuplicateImport({
+      fileName: match.incomingFileName,
+      existingTitle: match.existing.title,
+      existingFileName: match.existing.fileName,
+      reason: match.reason,
+      isComic: isComicFormat(match.existing.format),
+      hasMore: remaining > 0,
+    })
+    if (decision.applyToAll) remembered = decision.action
+    return decision.action
+  }
+}
+
+function normKey(s: string): string {
+  return s.normalize('NFKC').trim().toLowerCase()
+}
+
+function fileStemKey(name: string): string {
+  const lower = name.normalize('NFKC').trim().toLowerCase()
+  if (lower.endsWith('.fb2.zip')) return lower.slice(0, -8)
+  const dot = lower.lastIndexOf('.')
+  return dot > 0 ? lower.slice(0, dot) : lower
+}
+
+async function sha256Hex(blob: Blob): Promise<string | null> {
+  if (typeof crypto === 'undefined' || !crypto.subtle?.digest) return null
+  try {
+    const digest = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer())
+    return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('')
+  } catch {
+    return null
+  }
+}
+
+async function findDuplicateBook(
+  storage: LibraryStorage,
+  meta: NewBookMeta,
+  file: Blob,
+  hashCache?: Map<string, string | null>,
+): Promise<DuplicateMatch | null> {
+  const all = await storage.listBooks()
+  const incomingIsComic = isComicFormat(meta.format)
+  const incomingKind = meta.kind ?? 'book'
+  const candidates = all.filter(b =>
+    isComicFormat(b.format) === incomingIsComic && (b.kind ?? 'book') === incomingKind,
+  )
+  if (!candidates.length) return null
+
+  const incomingFileKey = normKey(meta.fileName)
+  const incomingStem = fileStemKey(meta.fileName)
+  const incomingTitleKey = normKey(meta.title)
+
+  // 1. 文件名相同（漫画额外识别同主名不同后缀，如 .zip 与 .cbz）
+  const byFile = candidates.find(b => {
+    const k = normKey(b.fileName)
+    if (k === incomingFileKey) return true
+    return incomingIsComic && fileStemKey(b.fileName) === incomingStem
+  })
+  if (byFile) {
+    return { existing: byFile, reason: 'fileName', incomingFileName: meta.fileName, incomingTitle: meta.title }
+  }
+
+  // 2. 书名相同
+  if (incomingTitleKey) {
+    const byTitle = candidates.find(b => normKey(b.title) === incomingTitleKey)
+    if (byTitle) {
+      return { existing: byTitle, reason: 'title', incomingFileName: meta.fileName, incomingTitle: meta.title }
+    }
+  }
+
+  // 3. 文件内容 SHA-256 完全相同（仅在底层支持原生哈希时检测，避免把整库读入 JS 内存）
+  if (storage.hashBookFile) {
+    const incomingHash = await sha256Hex(file)
+    if (incomingHash) {
+      const cache = hashCache ?? new Map<string, string | null>()
+      for (const b of candidates) {
+        let existingHash = cache.get(b.id)
+        if (existingHash === undefined) {
+          existingHash = await storage.hashBookFile(b.id).catch(() => null)
+          cache.set(b.id, existingHash)
+        }
+        if (existingHash && existingHash.toLowerCase() === incomingHash) {
+          return { existing: b, reason: 'content', incomingFileName: meta.fileName, incomingTitle: meta.title }
+        }
+      }
+    }
+  }
+
+  return null
 }
 
 export interface MetaOverrides {
@@ -122,6 +240,7 @@ export async function importFile(
   source = '本地导入',
   overrides?: MetaOverrides,
   staged?: LocalFileRef,
+  options?: ImportOptions,
 ): Promise<ImportResult> {
   let format = detectReadableFormat(file.name)
   // 书籍格式以外的文本 (含认不出扩展名的): 看内容确实是文本才按 txt 收, 二进制照旧拒绝
@@ -200,9 +319,30 @@ export async function importFile(
   if (overrides?.description) meta.description = overrides.description
   meta.kind = overrides?.kind ?? 'book'
 
-  const bookId = staged && storage.addBookFromStaged
-    ? await storage.addBookFromStaged(meta, staged, cover)
-    : await storage.addBook(meta, file, cover)
+  let replaceTargetId: string | undefined
+  if (options?.onDuplicate) {
+    const dup = await findDuplicateBook(storage, meta, file, options.hashCache)
+    if (dup) {
+      const action = await options.onDuplicate(dup)
+      if (action === 'skip') {
+        return { ok: true, fileName: file.name, bookId: dup.existing.id, skipped: true }
+      }
+      if (action === 'replace' && storage.replaceBookFile) {
+        replaceTargetId = dup.existing.id
+      }
+    }
+  }
+
+  let bookId: string
+  if (replaceTargetId && storage.replaceBookFile) {
+    await storage.replaceBookFile(replaceTargetId, meta, file, cover, staged)
+    options?.hashCache?.delete(replaceTargetId)
+    bookId = replaceTargetId
+  } else {
+    bookId = staged && storage.addBookFromStaged
+      ? await storage.addBookFromStaged(meta, staged, cover)
+      : await storage.addBook(meta, file, cover)
+  }
   if (nativeEpub) {
     try {
       const m = (await storage.getEpubMeta!(bookId)) ?? await extractFoliateMeta(file)
@@ -215,7 +355,7 @@ export async function importFile(
       if (m.cover) await storage.setCover!(bookId, m.cover)
     } catch (e) {
       console.warn('[import]', file.name, e)
-      await storage.deleteBook(bookId).catch(() => { /* 尽力撤回 */ })
+      if (!replaceTargetId) await storage.deleteBook(bookId).catch(() => { /* 尽力撤回 */ })
       return { ok: false, fileName: file.name, error: t('library.importParseFailed') }
     }
   }
@@ -230,7 +370,7 @@ export async function importFile(
     } catch (e) {
       // 原生与 wasm 都打不开 (加密 / 无图片): 撤回入库, 与原来一样报解析失败
       console.warn('[import]', file.name, e)
-      await storage.deleteBook(bookId).catch(() => { /* 尽力撤回 */ })
+      if (!replaceTargetId) await storage.deleteBook(bookId).catch(() => { /* 尽力撤回 */ })
       return {
         ok: false,
         fileName: file.name,
@@ -238,12 +378,17 @@ export async function importFile(
       }
     }
   }
-  return { ok: true, fileName: file.name, bookId }
+  return { ok: true, fileName: file.name, bookId, replaced: !!replaceTargetId }
 }
 
 /** 本地路径由 Rust 复制到书库; 解析读取暂存快照, 不再把整本书从 JS 写回磁盘。 */
 export interface NativeImportFile { name: string; absPath: string }
-export async function importNativeFile(item: NativeImportFile, source = '本地导入', overrides?: MetaOverrides): Promise<ImportResult> {
+export async function importNativeFile(
+  item: NativeImportFile,
+  source = '本地导入',
+  overrides?: MetaOverrides,
+  options?: ImportOptions,
+): Promise<ImportResult> {
   const storage = await getStorage()
   if (!storage.stageBookFromPath || !storage.addBookFromStaged || !storage.discardStaged) {
     throw new Error('Native import storage unavailable')
@@ -251,7 +396,7 @@ export async function importNativeFile(item: NativeImportFile, source = '本地�
   const staged = await storage.stageBookFromPath(item.absPath)
   try {
     const file = new File([await staged.blob()], item.name)
-    return await importFile(file, source, overrides, staged)
+    return await importFile(file, source, overrides, staged, options)
   } finally {
     await storage.discardStaged(staged).catch(error => console.warn('[import cleanup]', error))
   }
@@ -269,16 +414,20 @@ export async function importFiles(
   source = '本地导入',
   onProgress?: (done: number, total: number, current: string) => void,
   overrides?: MetaOverrides,
+  options?: ImportOptions,
 ): Promise<ImportResult[]> {
   const list = Array.from(files)
+  const batchOptions = options?.onDuplicate
+    ? { ...options, hashCache: options.hashCache ?? new Map<string, string | null>() }
+    : options
   const results: ImportResult[] = []
   let done = 0
   for (const item of list) {
     onProgress?.(done, list.length, item.name)
     try {
       results.push('absPath' in item
-        ? await importNativeFile(item, source, overrides)
-        : await importFile('load' in item ? await item.load() : item, source, overrides))
+        ? await importNativeFile(item, source, overrides, batchOptions)
+        : await importFile('load' in item ? await item.load() : item, source, overrides, undefined, batchOptions))
     } catch (error: any) {
       // 单本存储失败也要继续其余文件，并让界面能正常退出进度状态。
       results.push({ ok: false, fileName: item.name, error: error?.message ?? t('library.saveFileFailed') })

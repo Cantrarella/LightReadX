@@ -235,6 +235,35 @@ export class TauriStorage implements LibraryStorage {
     return id
   }
 
+  async replaceBookFile(id: string, meta: NewBookMeta, file: Blob, cover?: Blob, staged?: LocalFileRef) {
+    const old = await this.getBook(id)
+    if (!old) throw new Error('书籍不存在')
+    const oldRel = this.bookPath(id, old.fileName)
+    const newRel = this.bookPath(id, meta.fileName)
+    await this.libraryFile('library_file_remove_derived', { rel: oldRel }).catch(() => { /* 尽力清理旧派生缓存 */ })
+    if (staged) {
+      await this.libraryFile('library_file_rename', { from: staged.rel, to: newRel })
+    } else {
+      await this.writeBookFile(newRel, file)
+    }
+    if (oldRel !== newRel) {
+      const [oldPath, oldOpts] = this.loc(oldRel)
+      await this.fs.remove(oldPath, oldOpts).catch(() => { /* 旧文件缺失不阻塞替换 */ })
+    }
+    if (cover?.size) {
+      await this.setCover(id, cover)
+    } else if (old.hasCover) {
+      await this.clearCover(id)
+    }
+    await this.db.execute(
+      `UPDATE books SET title = $1, author = $2, format = $3, file_name = $4,
+        description = $5, language = $6, source = $7 WHERE id = $8`,
+      [meta.title, meta.author, meta.format, meta.fileName,
+        meta.description ?? old.description ?? null, meta.language ?? old.language ?? null, meta.source ?? old.source ?? null, id],
+    )
+    this.evictCoverUrl(id)
+  }
+
   /** 写书籍文件. 安卓分块交给原生层写 (见 chunkedWrite.ts), 桌面 IPC 可直接传字节 */
   private async writeBookFile(rel: string, file: Blob) {
     if (!needsChunkedIpc()) {

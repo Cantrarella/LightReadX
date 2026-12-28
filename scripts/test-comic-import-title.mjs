@@ -483,6 +483,29 @@ test('importFiles + openLocalComicArchive 全链路：覆盖 4 项补修的所�
       if (cover) covers.set(id, cover)
       return id
     },
+    async replaceBookFile(id, meta, file, cover) {
+      const old = books.get(id)
+      books.set(id, {
+        ...old,
+        title: meta.title,
+        author: meta.author,
+        format: meta.format,
+        fileName: meta.fileName,
+        description: meta.description,
+        language: meta.language,
+        source: meta.source ?? old.source,
+        hasCover: !!cover,
+      })
+      bookFiles.set(id, file)
+      if (cover) covers.set(id, cover)
+      else covers.delete(id)
+    },
+    async hashBookFile(id) {
+      const file = bookFiles.get(id)
+      if (!file) return null
+      const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer())
+      return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('')
+    },
     async stageBookFromPath(absPath) {
       const file = globalThis.__comicImportFixture.diskFiles.get(absPath)
       return { kind: 'local-file', root: '', rel: `books/staged-${seq}`, blob: async () => file }
@@ -837,4 +860,102 @@ test('importFiles + openLocalComicArchive 全链路：覆盖 4 项补修的所�
   const subArchive = await openLocalComicArchive(resSubDir.bookId)
   assert.deepEqual(subArchive.pageIds, ['ch01/001.png', 'ch02/001.png'])
   subArchive.close()
+
+  // ZIP 漫画包无需改为 .cbz 即可直接导入并阅读
+  const zipComic = new File([
+    buildStoreZip([
+      ['ComicInfo.xml', '<ComicInfo><Title>直导ZIP漫画</Title></ComicInfo>'],
+      ['001.png', TINY_PNG],
+      ['002.png', PNG_PAGE_2],
+    ]),
+  ], 'raw_comic_archive.zip')
+  const [resZipOk] = await importFiles([zipComic])
+  assert.equal(resZipOk.ok, true, `ZIP 漫画应直接导入成功，实际: ${resZipOk.error}`)
+  assert.equal(books.get(resZipOk.bookId).format, 'cbz')
+  assert.equal(books.get(resZipOk.bookId).title, '直导ZIP漫画')
+  assert.equal(books.get(resZipOk.bookId).fileName, 'raw_comic_archive.zip')
+  const zipArchive = await openLocalComicArchive(resZipOk.bookId)
+  assert.deepEqual(zipArchive.pageIds, ['001.png', '002.png'])
+  zipArchive.close()
+
+  // 非漫画 ZIP（无图片、改后缀的 EPUB、轻阅备份包）应明确拒绝
+  const zipNoImages = new File([buildStoreZip([['readme.txt', 'not a comic']])], 'docs.zip')
+  const zipEpub = new File([
+    buildStoreZip([
+      ['META-INF/container.xml', '<container/>'],
+      ['cover.png', TINY_PNG],
+    ]),
+  ], 'renamed_epub.zip')
+  const zipBackup = new File([
+    buildStoreZip([
+      ['manifest.json', '{}'],
+      ['books/1.epub', 'dummy'],
+      ['covers/1.png', TINY_PNG],
+    ]),
+  ], 'lightread_backup.zip')
+  const [resNoImg, resEpubZip, resBackupZip] = await importFiles([zipNoImages, zipEpub, zipBackup])
+  assert.equal(resNoImg.ok, false)
+  assert.match(resNoImg.error ?? '', /没有找到可读的漫画图片/)
+  assert.equal(resEpubZip.ok, false)
+  assert.match(resEpubZip.error ?? '', /不是漫画压缩包/)
+  assert.equal(resBackupZip.ok, false)
+  assert.match(resBackupZip.error ?? '', /不是漫画压缩包/)
+
+  // 重复导入检测：覆盖替换（保留原 id / 进度 / 标签）、内容哈希跳过、保留两本
+  const origBook = books.get(resZipOk.bookId)
+  books.set(resZipOk.bookId, { ...origBook, progress: 0.65, tags: ['精选'], pinnedAt: 12345 })
+  const seenReasons = []
+  const updatedZip = new File([
+    buildStoreZip([
+      ['ComicInfo.xml', '<ComicInfo><Title>直导ZIP漫画</Title></ComicInfo>'],
+      ['001.png', PNG_PAGE_2],
+    ]),
+  ], 'raw_comic_archive.cbz')
+  const [resReplace] = await importFiles([updatedZip], '本地导入', undefined, undefined, {
+    onDuplicate: async match => {
+      seenReasons.push(match.reason)
+      return 'replace'
+    },
+  })
+  assert.equal(resReplace.ok, true)
+  assert.equal(resReplace.replaced, true)
+  assert.equal(resReplace.bookId, resZipOk.bookId, '覆盖替换应保留原 bookId')
+  assert.equal(books.get(resZipOk.bookId).progress, 0.65, '覆盖替换应保留阅读进度')
+  assert.deepEqual(books.get(resZipOk.bookId).tags, ['精选'], '覆盖替换应保留标签')
+  assert.equal(books.get(resZipOk.bookId).fileName, 'raw_comic_archive.cbz')
+  assert.deepEqual(new Uint8Array(await covers.get(resZipOk.bookId).arrayBuffer()), PNG_PAGE_2)
+  assert.equal(seenReasons[0], 'fileName')
+
+  // 改名但内容完全相同（不同文件名 + 不同 XML 标题？不，完全相同字节流但改文件名）→ 命中 content 并跳过
+  const renamedSameContent = new File([
+    buildStoreZip([
+      ['001.png', TINY_PNG],
+      ['002.png', PNG_PAGE_2],
+    ]),
+  ], 'completely_other_name.zip')
+  // 先导入一本无 XML 标题的对照漫画，再改名导入完全相同字节流
+  const [resBase] = await importFiles([renamedSameContent])
+  const countAfterBase = books.size
+  const renamedCopy = new File([await renamedSameContent.arrayBuffer()], 'renamed_brand_new.zip')
+  const [resSkip] = await importFiles([renamedCopy], '本地导入', undefined, undefined, {
+    onDuplicate: async match => {
+      seenReasons.push(match.reason)
+      return 'skip'
+    },
+  })
+  assert.equal(resSkip.ok, true)
+  assert.equal(resSkip.skipped, true)
+  assert.equal(resSkip.bookId, resBase.bookId)
+  assert.equal(books.size, countAfterBase, '选择跳过不应新增记录')
+  assert.equal(seenReasons[1], 'content')
+
+  // 选择保留两本 → 新增记录
+  const [resKeep] = await importFiles([renamedCopy], '本地导入', undefined, undefined, {
+    onDuplicate: async () => 'keep',
+  })
+  assert.equal(resKeep.ok, true)
+  assert.equal(resKeep.replaced, false)
+  assert.equal(resKeep.skipped, undefined)
+  assert.notEqual(resKeep.bookId, resBase.bookId)
+  assert.equal(books.size, countAfterBase + 1)
 })

@@ -27,6 +27,8 @@ const props = defineProps<{
   /** 书架行首 / 行尾标记，用于绘制圆角倒角边缘 */
   rowStart?: boolean
   rowEnd?: boolean
+  /** 漫画合集话数（>1 时在封面右上角展示合集胶囊并呈现叠册效果） */
+  seriesCount?: number
 }>()
 
 /** 解码失败的封面地址: 改显示文字封面, 换了新地址 (修复后) 再试 */
@@ -227,7 +229,7 @@ function onKeydown(e: KeyboardEvent) {
     @contextmenu="onContextMenu"
   >
     <div class="cover-stage">
-      <div class="cover-3d-wrap">
+      <div class="cover-3d-wrap" :class="{ 'is-series': (seriesCount ?? 0) > 1 }">
         <div v-if="glassShelf" class="cover-spine" aria-hidden="true">
           <img v-if="coverUrl && coverUrl !== brokenCover" :src="coverUrl" class="cover-spine-img" alt="" loading="lazy" decoding="async" />
           <div v-else class="cover-spine-fallback" :class="`tone-${fallbackTone}`" />
@@ -252,7 +254,8 @@ function onKeydown(e: KeyboardEvent) {
               :class="progress != null && progress >= 99 ? 'is-done' : progress != null && progress > 0 ? 'is-reading' : 'is-unread'"
               aria-hidden="true"
             >{{ progress != null && progress >= 99 ? t('library.finished') : progress != null && progress > 0 ? `${progress}%` : t('library.unread') }}</span>
-            <span v-if="book.pinnedAt" class="shelf-pin-pill" aria-hidden="true">
+            <span v-if="seriesCount && seriesCount > 1" class="shelf-series-pill" aria-hidden="true">{{ seriesCount }} 话</span>
+            <span v-else-if="book.pinnedAt" class="shelf-pin-pill" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="11" height="11"><path fill="currentColor" d="M12 2.5l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.3 6.2 20.4l1.1-6.5-4.7-4.6 6.5-.9L12 2.5z"/></svg>
             </span>
             <span v-if="!selectable" class="shelf-play-pill" aria-hidden="true">
@@ -852,16 +855,19 @@ function onKeydown(e: KeyboardEvent) {
 .book-card.glass-shelf:hover .cover-3d-wrap {
   transform: translateY(-10px) rotateY(5deg);
 }
-/* 左侧封面同源延展圆弧书脊 */
+/* 左侧封面同源延展圆弧书脊（与封面左侧零缝贴合、轻微柔化避免重复图案割裂感） */
 .cover-spine {
   position: absolute;
-  top: 1px;
+  top: 0;
   left: 0;
-  bottom: 1px;
-  width: 12px;
+  bottom: 0;
+  width: 11px;
   border-radius: var(--radius-sm) 0 0 var(--radius-sm);
   overflow: hidden;
-  z-index: 1;
+  z-index: 2;
+  border-top: 1px solid color-mix(in srgb, #fff 24%, var(--border));
+  border-bottom: 1px solid color-mix(in srgb, #fff 18%, var(--border));
+  border-left: 1px solid color-mix(in srgb, #fff 22%, var(--border));
   box-shadow: var(--shadow-md);
 }
 .cover-spine-img {
@@ -870,8 +876,8 @@ function onKeydown(e: KeyboardEvent) {
   object-fit: cover;
   object-position: left center;
   display: block;
-  filter: brightness(0.84) saturate(1.08);
-  transform: scaleX(1.6);
+  filter: blur(2.5px) brightness(0.84) saturate(1.12);
+  transform: scale(1.25);
   transform-origin: left center;
 }
 .cover-spine-fallback {
@@ -892,25 +898,26 @@ function onKeydown(e: KeyboardEvent) {
   pointer-events: none;
   background: linear-gradient(
     90deg,
-    rgba(0, 0, 0, 0.34) 0%,
-    rgba(255, 255, 255, 0.24) 36%,
-    rgba(255, 255, 255, 0.08) 62%,
-    rgba(0, 0, 0, 0.36) 100%
+    rgba(0, 0, 0, 0.28) 0%,
+    rgba(255, 255, 255, 0.22) 38%,
+    rgba(255, 255, 255, 0.06) 72%,
+    rgba(0, 0, 0, 0.26) 100%
   );
 }
 .book-card.glass-shelf .cover {
   position: relative;
   z-index: 2;
   aspect-ratio: 3 / 4;
-  border-radius: var(--radius);
-  border: 1px solid color-mix(in srgb, #fff 30%, var(--border));
+  border-radius: 0 var(--radius) var(--radius) 0;
+  border: 1px solid color-mix(in srgb, #fff 28%, var(--border));
+  border-left: 0;
   box-shadow: var(--shadow-md);
   transition: box-shadow var(--dur-slow) var(--ease);
 }
 .book-card.glass-shelf:hover .cover {
   box-shadow: var(--shadow-lg);
 }
-/* 书脊压痕 + 斜向玻璃高光 */
+/* 书脊压痕 + 斜向玻璃高光（顺滑衔接书脊折痕） */
 .book-card.glass-shelf .cover::before {
   content: '';
   position: absolute;
@@ -918,8 +925,8 @@ function onKeydown(e: KeyboardEvent) {
   z-index: 3;
   pointer-events: none;
   background:
-    linear-gradient(90deg, rgba(0, 0, 0, 0.22) 0%, rgba(255, 255, 255, 0.24) 3%, rgba(0, 0, 0, 0.12) 5.5%, transparent 11%),
-    linear-gradient(128deg, rgba(255, 255, 255, 0.2) 0%, transparent 36%, transparent 100%);
+    linear-gradient(90deg, rgba(0, 0, 0, 0.2) 0%, rgba(255, 255, 255, 0.16) 2.5%, rgba(0, 0, 0, 0.06) 4.5%, transparent 9%),
+    linear-gradient(128deg, rgba(255, 255, 255, 0.18) 0%, transparent 34%, transparent 100%);
 }
 .book-card.glass-shelf .cover img {
   transition: transform var(--dur-slow) var(--ease);
@@ -957,6 +964,36 @@ function onKeydown(e: KeyboardEvent) {
 }
 .shelf-status-pill.is-unread {
   background: rgba(15, 23, 42, 0.58);
+}
+.shelf-series-pill {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  z-index: 4;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  background: rgba(15, 23, 42, 0.72);
+  color: #fff;
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-semibold);
+  letter-spacing: 0.02em;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+.book-card.glass-shelf .cover-3d-wrap.is-series::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  right: -5px;
+  bottom: 4px;
+  width: 6px;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  border-left: 0;
+  z-index: 0;
+  pointer-events: none;
 }
 .shelf-pin-pill {
   position: absolute;
