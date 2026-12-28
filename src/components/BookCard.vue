@@ -953,8 +953,6 @@ function onKeydown(e: KeyboardEvent) {
   font-weight: var(--fw-semibold);
   line-height: 1.2;
   color: var(--on-brand);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
 }
 .shelf-status-pill.is-reading {
   background: color-mix(in srgb, var(--brand) 88%, transparent);
@@ -972,14 +970,12 @@ function onKeydown(e: KeyboardEvent) {
   z-index: 4;
   padding: 2px 7px;
   border-radius: var(--radius-pill);
-  background: rgba(15, 23, 42, 0.72);
+  background: rgba(15, 23, 42, 0.78);
   color: #fff;
   font-size: var(--fs-2xs);
   font-weight: var(--fw-semibold);
   letter-spacing: 0.02em;
   border: 1px solid rgba(255, 255, 255, 0.22);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
 }
 .book-card.glass-shelf .cover-3d-wrap.is-series::after {
   content: '';
@@ -1003,10 +999,8 @@ function onKeydown(e: KeyboardEvent) {
   width: 22px;
   height: 22px;
   border-radius: var(--radius-pill);
-  background: rgba(15, 23, 42, 0.64);
+  background: rgba(15, 23, 42, 0.78);
   color: color-mix(in srgb, var(--warning) 70%, #fff);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
   display: grid;
   place-items: center;
 }
@@ -1062,8 +1056,6 @@ function onKeydown(e: KeyboardEvent) {
   bottom: 0;
   height: 13px;
   background: var(--glass-shelf-bg);
-  -webkit-backdrop-filter: blur(18px) saturate(1.5);
-  backdrop-filter: blur(18px) saturate(1.5);
   border-top: 1px solid var(--glass-shelf-border-top);
   border-bottom: 1px solid var(--glass-shelf-border-bottom);
   box-shadow: var(--glass-shelf-shadow);

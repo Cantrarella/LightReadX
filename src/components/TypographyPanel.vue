@@ -237,6 +237,13 @@ let systemFontsLoading = false
               <button type="button" :class="{ active: !reader.justify }" :aria-pressed="!reader.justify" @click="reader.justify = false">{{ t('reader.justifyOff') }}</button>
             </div>
           </div>
+          <div class="set-row">
+            <span class="tp-label">{{ t('reader.firstLineIndent') }}</span>
+            <div class="seg" role="group" :aria-label="t('reader.firstLineIndent')">
+              <button type="button" :class="{ active: reader.firstLineIndent === 'original' }" :aria-pressed="reader.firstLineIndent === 'original'" @click="reader.firstLineIndent = 'original'">{{ t('reader.indentOriginal') }}</button>
+              <button type="button" :class="{ active: reader.firstLineIndent === 'two' }" :aria-pressed="reader.firstLineIndent === 'two'" @click="reader.firstLineIndent = 'two'">{{ t('reader.indentTwo') }}</button>
+            </div>
+          </div>
           <div v-if="desktop" class="set-row">
             <span class="tp-label"></span>
             <button type="button" class="btn btn-sm" @click="importFont">{{ t('reader.importFont') }}</button>

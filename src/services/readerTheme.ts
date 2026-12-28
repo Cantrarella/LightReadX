@@ -1,6 +1,7 @@
 import type { ReaderPrefs } from '../stores/settings'
 import { WORD_GUIDE_DEFAULT, guideAccent, guideTailAlpha } from './readingModes/wordGuideIntensity.ts'
 import { dianjingCSS, djThemeName } from './dianjing/theme.ts'
+import { firstLineIndentCSS } from './firstLineIndent.ts'
 
 export interface ReaderThemeColors {
   bg: string
@@ -85,6 +86,7 @@ export function getReaderCSS(prefs: ReaderPrefs, appDark: boolean, style?: Reade
     a:any-link { color: ${colors.link}; }
     /* 脚注弹出场景保持可读 */
     aside[epub|type~="footnote"] { background: ${colors.bg}; }
+    ${firstLineIndentCSS(prefs.firstLineIndent)}
     ${readingModeCSS(colors, theme, style)}
     ${modeStyleCSS(style)}
     ${dianjingCSS(djThemeName(theme, !!style?.eink))}

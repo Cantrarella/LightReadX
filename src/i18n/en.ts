@@ -305,6 +305,7 @@ export default {
   'nav.stats': "Reading stats",
   'nav.transfer': 'Transfer',
   'nav.settings': 'Settings',
+  'nav.resize': 'Drag to resize sidebar, double-click to reset',
 
   // ---- 通用 ----
   'common.cancel': 'Cancel',
@@ -560,6 +561,10 @@ export default {
   'settings.appearanceSystem': 'System',
   'settings.appearanceLight': 'Light',
   'settings.appearanceDark': 'Dark',
+  'settings.uiStyle': 'Interface style',
+  'settings.uiStyleDesc': 'Ink uses a black frame with white pages while keeping book covers in colour (this device only)',
+  'settings.uiStyleClassic': 'Classic',
+  'settings.uiStyleInk': 'Ink',
   'settings.title': 'Settings',
   'settings.general': 'General',
   'settings.features': 'Features',
@@ -1293,6 +1298,9 @@ export default {
   'reader.justify': 'Align',
   'reader.justifyOn': 'Justified',
   'reader.justifyOff': "Left aligned",
+  'reader.firstLineIndent': 'First-line indent',
+  'reader.indentOriginal': 'Original',
+  'reader.indentTwo': '2 chars',
   'reader.dim': 'Dim',
   'reader.einkColorNote': "E-ink scene is on, with clearer contrast between text and background",
   'reader.scenesOn': 'Scenes on: {names}. Turn them off to restore your layout.',

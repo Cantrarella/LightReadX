@@ -94,6 +94,7 @@ import {
 } from '../services/keyboardShortcuts'
 import TocList, { type TocItem } from '../components/TocList.vue'
 import { t } from '../i18n'
+import { pdfSpeechText } from '../services/pdfSpeechText'
 import { useStealth } from '../composables/useStealth'
 import { usePaperTts } from '../composables/usePaperTts'
 import { usePdfSearch } from '../composables/usePdfSearch'
@@ -3168,7 +3169,7 @@ function copyInstall() {
 
 /** 页文本 (听书 / AI 上下文) */
 async function pageTextFor(n: number): Promise<string> {
-  return pdm ? pdm.pageText(n - 1).replace(/\s+/g, ' ').trim() : ''
+  return pdm ? pdfSpeechText(pdm.pageText(n - 1)) : ''
 }
 
 /* ---- 自动阅读：翻页模式按页前进，滚动模式连续下移 ---- */

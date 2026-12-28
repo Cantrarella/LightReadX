@@ -200,8 +200,6 @@ watch(() => props.coverSrc, src => {
   pointer-events: none;
   transform: scale(0.9);
   transition: opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
   box-shadow: var(--shadow-sm);
 }
 .lr-quick-btn.always-show,

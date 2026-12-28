@@ -40,6 +40,7 @@ import {
 import { t } from '../i18n'
 import { bossKeyLabel, shortcutFromEvent, stealthSupported, STEALTH_BG_MIN, STEALTH_TEXT_MIN } from '../services/stealth'
 import { providerById, chatStream } from '../services/ai'
+import { UI_STYLE_OPTIONS } from '../services/uiStyle'
 import AiProviderPicker from '../components/settings/AiProviderPicker.vue'
 import LocalModelPack from '../components/LocalModelPack.vue'
 
@@ -595,13 +596,24 @@ onMounted(async () => {
 // ---- AI 助手 ----
 const aiTesting = ref(false)
 const aiTestResult = ref('')
+let prevAiProvider = settings.aiProvider
 
 function onAiProviderChange() {
-  const preset = providerById(settings.aiProvider)
-  if (preset.id !== 'custom') {
-    settings.aiBaseUrl = preset.baseUrl
-    settings.aiModel = preset.defaultModel
+  const nextId = settings.aiProvider
+  const prevId = prevAiProvider
+  prevAiProvider = nextId
+  const profiles = { ...(settings.aiProfiles ?? {}) }
+  // 把切走前那家服务商的地址 / 模型 / Key 记住，换回来时原样填上且不把 Key 带给别家
+  const remembered = prevId !== 'trial' && prevId !== nextId
+  if (remembered && (settings.aiBaseUrl.trim() || settings.aiModel.trim() || settings.aiApiKey.trim())) {
+    profiles[prevId] = { baseUrl: settings.aiBaseUrl, model: settings.aiModel, apiKey: settings.aiApiKey }
+    settings.aiProfiles = profiles
   }
+  const preset = providerById(nextId)
+  const saved = nextId !== 'trial' ? profiles[nextId] : undefined
+  settings.aiBaseUrl = saved?.baseUrl ?? (preset.id !== 'custom' ? preset.baseUrl : '')
+  settings.aiModel = saved?.model ?? (preset.id !== 'custom' ? preset.defaultModel : '')
+  settings.aiApiKey = saved?.apiKey ?? (remembered ? '' : settings.aiApiKey)
   aiTestResult.value = ''
 }
 
@@ -1371,6 +1383,21 @@ const APPEARANCE_OPTIONS = [
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path :d="opt.icon" /></svg>
             {{ t(opt.labelKey) }}
           </button>
+        </div>
+      </div>
+      <div class="row">
+        <div class="row-text">
+          <div class="row-title">{{ t('settings.uiStyle') }}</div>
+          <div class="row-desc">{{ t('settings.uiStyleDesc') }}</div>
+        </div>
+        <div class="segmented" role="group" :aria-label="t('settings.uiStyle')">
+          <button
+            v-for="opt in UI_STYLE_OPTIONS"
+            :key="opt.value"
+            :aria-pressed="settings.uiStyle === opt.value"
+            :class="{ active: settings.uiStyle === opt.value }"
+            @click="settings.uiStyle = opt.value"
+          >{{ t(opt.labelKey) }}</button>
         </div>
       </div>
     </section>

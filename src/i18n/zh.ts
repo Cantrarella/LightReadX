@@ -305,6 +305,7 @@ export default {
   'nav.stats': '阅读记录',
   'nav.transfer': '互传',
   'nav.settings': '设置',
+  'nav.resize': '拖动调整侧栏宽度，双击恢复默认',
 
   // ---- 通用 ----
   'common.cancel': '取消',
@@ -560,6 +561,10 @@ export default {
   'settings.appearanceSystem': '跟随系统',
   'settings.appearanceLight': '浅色',
   'settings.appearanceDark': '深色',
+  'settings.uiStyle': '界面风格',
+  'settings.uiStyleDesc': '「墨」为黑框白页高对比风格，仅保留书封彩色，仅在本机生效',
+  'settings.uiStyleClassic': '经典',
+  'settings.uiStyleInk': '墨',
   'settings.title': '设置',
   'settings.general': '通用',
   'settings.features': '功能',
@@ -1293,6 +1298,9 @@ export default {
   'reader.justify': '对齐',
   'reader.justifyOn': '两端对齐',
   'reader.justifyOff': '左对齐',
+  'reader.firstLineIndent': '段首缩进',
+  'reader.indentOriginal': '原样',
+  'reader.indentTwo': '空两字',
   'reader.dim': '调暗',
   'reader.einkColorNote': '已开启墨水屏场景，文字与底色对比更强',
   'reader.scenesOn': '已开启：{names}。关闭后恢复原排版。',

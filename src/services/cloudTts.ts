@@ -68,7 +68,47 @@ export interface CloudTtsSettings {
   doubaoVoice: string
   doubaoApiKey: string
   doubaoAppId: string
+  /** MiniMax 国内站 / 国际站各自独立保存的 Key */
+  cloudTtsKeys?: Record<string, string>
   httpProxy?: string
+}
+
+export type CloudService = 'minimax-cn' | 'minimax-global' | 'doubao'
+
+export function cloudServiceOf(s: Pick<CloudTtsSettings, 'cloudTtsProvider' | 'minimaxRegion'>): CloudService {
+  if (s.cloudTtsProvider === 'doubao') return 'doubao'
+  return s.minimaxRegion === 'global' ? 'minimax-global' : 'minimax-cn'
+}
+
+/** 切换 API 语音服务/地区时把当前地区 Key 存进 cloudTtsKeys，换回时自动恢复，互不覆盖 */
+export function applyCloudService(
+  s: Pick<CloudTtsSettings, 'cloudTtsProvider' | 'minimaxRegion' | 'minimaxApiKey' | 'cloudTtsKeys'>,
+  value: CloudService,
+): void {
+  const leaving = cloudServiceOf(s)
+  if (leaving !== value && (leaving === 'minimax-cn' || leaving === 'minimax-global' || value === 'minimax-cn' || value === 'minimax-global')) {
+    const keys = { ...(s.cloudTtsKeys ?? {}) }
+    if ((leaving === 'minimax-cn' || leaving === 'minimax-global') && s.minimaxApiKey) {
+      keys[leaving] = s.minimaxApiKey
+    }
+    if (value === 'minimax-cn' || value === 'minimax-global') {
+      s.minimaxApiKey = keys[value] ?? ''
+      delete keys[value]
+    }
+    s.cloudTtsKeys = keys
+  }
+  s.cloudTtsProvider = value === 'doubao' ? 'doubao' : 'minimax'
+  if (value !== 'doubao') s.minimaxRegion = value === 'minimax-global' ? 'global' : 'cn'
+}
+
+export function normalizeCloudKeys(value: unknown): Record<string, string> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+  const allowed = new Set(['minimax-cn', 'minimax-global'])
+  return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>).filter(
+      ([k, v]) => allowed.has(k) && typeof v === 'string',
+    ) as [string, string][],
+  )
 }
 
 /** 传给 cloud_tts_synthesize 的请求, 字段与 Rust 的 CloudTtsRequest 一一对应 */

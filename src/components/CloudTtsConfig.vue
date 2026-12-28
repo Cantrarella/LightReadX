@@ -4,7 +4,7 @@ import AppSelect from './AppSelect.vue'
 import { useSettings } from '../stores/settings'
 import { t } from '../i18n'
 import { toast } from '../services/toast'
-import { cloudErrorCode, cloudSynthesize, MINIMAX_MODELS, voicesOf, type CloudProvider } from '../services/cloudTts'
+import { applyCloudService, cloudErrorCode, cloudServiceOf, cloudSynthesize, MINIMAX_MODELS, voicesOf, type CloudService } from '../services/cloudTts'
 import { playAudio } from '../services/edgeTts'
 import { resetEdgeFailure } from '../services/tts'
 
@@ -12,13 +12,9 @@ defineProps<{ busy?: boolean }>()
 const settings = useSettings()
 const CUSTOM = '__custom__'
 
-type Service = 'minimax-cn' | 'minimax-global' | 'doubao'
-const service = computed<Service>({
-  get: () => settings.cloudTtsProvider === 'doubao' ? 'doubao' : settings.minimaxRegion === 'global' ? 'minimax-global' : 'minimax-cn',
-  set: value => {
-    settings.cloudTtsProvider = (value === 'doubao' ? 'doubao' : 'minimax') as CloudProvider
-    if (value !== 'doubao') settings.minimaxRegion = value === 'minimax-global' ? 'global' : 'cn'
-  },
+const service = computed<CloudService>({
+  get: () => cloudServiceOf(settings),
+  set: value => applyCloudService(settings, value),
 })
 const serviceOptions = computed(() => [
   { value: 'minimax-cn', label: t('tts.cloudMinimaxCn') },

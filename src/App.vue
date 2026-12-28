@@ -6,6 +6,8 @@ import ToastHost from './components/ToastHost.vue'
 import ConfirmHost from './components/ConfirmHost.vue'
 import LibraryUploadStatus from './components/LibraryUploadStatus.vue'
 import WindowTitleBar from './components/WindowTitleBar.vue'
+import ColumnResizer from './components/ColumnResizer.vue'
+import { sidebarRange, sidebarWidthOf } from './services/columnWidths'
 import { initWindowChrome, windowChrome } from './services/windowChrome'
 import { useSettings } from './stores/settings'
 import { watchReadingViewport } from './services/readingViewport'
@@ -198,6 +200,11 @@ onBeforeUnmount(() => {
 })
 // 阅读页全屏沉浸, 隐藏侧栏
 const immersive = computed(() => String(route.path).startsWith('/read'))
+const chineseUi = computed(() => settings.language === 'zh')
+const sidebarWidth = computed({
+  get: () => sidebarWidthOf(settings.sidebarWidth, chineseUi.value),
+  set: v => { settings.sidebarWidth = v },
+})
 // 退出阅读器 (/read /read-paper /read-djvu) 时同步进度与笔记
 watch(immersive, (now, before) => {
   if (before && !now) requestAutoSync('reader-exit')
@@ -241,7 +248,8 @@ const settingsNav = { path: '/settings', labelKey: 'nav.settings', icon: 'M9 3h6
   <div class="frame">
     <WindowTitleBar v-if="windowChrome.custom" :overlay="!immersive" />
     <div class="shell" :class="{ immersive }">
-      <aside v-if="!immersive" class="sidebar" :class="{ collapsed: sidebarCollapsed }">
+      <aside v-if="!immersive" class="sidebar" :class="{ collapsed: sidebarCollapsed }" :style="{ '--sidebar-w': `${sidebarWidth}px` }">
+        <ColumnResizer v-if="!sidebarCollapsed" v-model="sidebarWidth" class="sidebar-resizer" v-bind="sidebarRange(chineseUi)" :label="t('nav.resize')" />
         <button
           type="button"
           class="logo"
@@ -249,17 +257,7 @@ const settingsNav = { path: '/settings', labelKey: 'nav.settings', icon: 'M9 3h6
           :aria-label="t(sidebarCollapsed ? 'nav.expandSidebar' : 'nav.collapseSidebar')"
           @click="toggleSidebar"
         >
-          <svg viewBox="0 0 48 48" width="30" height="30" aria-hidden="true">
-            <defs>
-              <linearGradient id="logo-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3B82FF" /><stop offset="1" stop-color="#0F4FE3" /></linearGradient>
-            </defs>
-            <rect width="48" height="48" rx="11" fill="url(#logo-bg)" />
-            <g transform="translate(24 25.6) scale(1.5) translate(-12 -12.4)">
-              <path d="M11.25 6.2C9.3 4.9 6.6 4.4 3 4.6v13.9c3.5-.2 6.2.3 8.25 1.6z" fill="#fff" />
-              <path d="M12.75 6.2c1.95-1.3 4.65-1.8 8.25-1.6v13.9c-3.5-.2-6.2.3-8.25 1.6z" fill="#fff" fill-opacity=".78" />
-            </g>
-            <path d="M37 7.2c0 2.6.9 3.5 3.5 3.5-2.6 0-3.5.9-3.5 3.5 0-2.6-.9-3.5-3.5-3.5 2.6 0 3.5-.9 3.5-3.5z" fill="#FFC53D" />
-          </svg>
+          <img src="/favicon.svg" class="logo-img" width="30" height="30" alt="" aria-hidden="true" />
           <span class="logo-text">{{ t('app.name') }}</span>
         </button>
         <nav class="nav" :aria-label="t('nav.mainAria')">
@@ -339,7 +337,7 @@ const settingsNav = { path: '/settings', labelKey: 'nav.settings', icon: 'M9 3h6
       </aside>
       <main ref="mainEl" class="main">
         <router-view v-slot="{ Component }">
-          <KeepAlive include="ComicSourceView" :max="2">
+          <KeepAlive include="ComicSourceView" :max="1">
             <component :is="Component" :key="routerViewKey" />
           </KeepAlive>
         </router-view>
@@ -372,7 +370,7 @@ const settingsNav = { path: '/settings', labelKey: 'nav.settings', icon: 'M9 3h6
   padding-right: var(--lr-safe-right);
 }
 .sidebar {
-  width: 208px;
+  width: var(--sidebar-w, 208px);
   flex-shrink: 0;
   position: relative;
   z-index: 2;
@@ -383,7 +381,13 @@ const settingsNav = { path: '/settings', labelKey: 'nav.settings', icon: 'M9 3h6
   display: flex;
   flex-direction: column;
   padding: 18px 12px calc(16px + var(--lr-safe-bottom));
-  transition: width var(--dur) var(--ease), padding var(--dur) var(--ease);
+  transition: padding var(--dur) var(--ease);
+}
+.logo-img {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-sm);
+  flex-shrink: 0;
 }
 .sidebar.collapsed {
   width: 60px;

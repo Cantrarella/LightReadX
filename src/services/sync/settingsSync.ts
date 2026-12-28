@@ -35,9 +35,14 @@ export const SETTINGS_SYNC_SPEC: SettingsSpec = {
   language: SYNC,
   /** 外观 (浅色/深色/跟随系统) 是设备相关偏好: 电脑深色、手机浅色很常见, 跨设备同步反而会把本机选好的主题盖掉 (2026-11-14 用户反馈主题自动切换) */
   appearance: LOCAL,
+  /** 界面风格（经典 / 墨）：仅在本机生效 */
+  uiStyle: LOCAL,
+  /** 侧栏宽度（桌面拖拽调整） */
+  sidebarWidth: LOCAL,
   reader: {
     fontSize: SYNC,
     lineHeight: SYNC,
+    firstLineIndent: SYNC,
     gap: SYNC,
     theme: SYNC,
     flow: SYNC,
@@ -82,6 +87,7 @@ export const SETTINGS_SYNC_SPEC: SettingsSpec = {
   minimaxModel: SYNC,
   minimaxVoice: SYNC,
   minimaxApiKey: SECRET,
+  cloudTtsKeys: SECRET,
   doubaoVoice: SYNC,
   doubaoApiKey: SECRET,
   doubaoAppId: SECRET,
@@ -97,6 +103,7 @@ export const SETTINGS_SYNC_SPEC: SettingsSpec = {
   aiBaseUrl: SYNC,
   aiApiKey: SECRET,
   aiModel: SYNC,
+  aiProfiles: SECRET,
   translateTarget: SYNC,
   /** 模型按设备下载, 用不用也按设备 */
   localTranslate: LOCAL,

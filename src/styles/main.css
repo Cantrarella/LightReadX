@@ -1119,8 +1119,6 @@ input[type='range'] {
   bottom: 0;
   height: 13px;
   background: var(--glass-shelf-bg);
-  -webkit-backdrop-filter: blur(18px) saturate(1.5);
-  backdrop-filter: blur(18px) saturate(1.5);
   border-top: 1px solid var(--glass-shelf-border-top);
   border-bottom: 1px solid var(--glass-shelf-border-bottom);
   box-shadow: var(--glass-shelf-shadow);

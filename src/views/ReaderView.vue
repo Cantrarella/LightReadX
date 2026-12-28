@@ -13,6 +13,8 @@ import { getReaderCSS, resolveReaderColors, resolveReaderTheme, HIGHLIGHT_COLORS
 import { resolvedTheme, setPageTheme } from '../services/appearance'
 import { setPageBarsDark, setSystemBarsHidden, setKeepScreenOn } from '../services/systemBars'
 import { injectFontIntoDoc, resolveFontFamily } from '../services/fonts'
+import { applyFirstLineIndent } from '../services/firstLineIndent'
+import { LISTEN_RATE_SOURCE, listenVoiceSources } from '../services/listenVoiceSources'
 import { isTauri } from '../storage/types'
 import { listVoicesSorted, warmUpSpeech, resetEdgeFailure } from '../services/tts'
 import { ListenPlayer, type ListenFeed } from '../services/listenPlayer'
@@ -20,7 +22,6 @@ import { SentenceCursor, loadListenBookmark, saveListenBookmark, agoBucket, type
 import { readingArea, followTarget, jumpLine, isOnScreen, followHeld, scrollMotion, prefersReducedMotion, type Area } from '../services/readingFocus'
 import { EDGE_VOICES, edgeAvailable, playAudio } from '../services/edgeTts'
 import CloudTtsConfig from '../components/CloudTtsConfig.vue'
-import { cloudSignature } from '../services/cloudTts'
 import SapiVoiceSelect from '../components/SapiVoiceSelect.vue'
 import { sapiPlatform } from '../services/sapiTts'
 import { KOKORO_VOICES, DEFAULT_KOKORO_SID, kokoroVoiceLabel } from '../services/kokoroVoices'
@@ -460,6 +461,7 @@ function applyPrefs() {
     setRendererAttr(r, 'column-count', String(layout.maxColumnCount))
     setRendererAttr(r, 'margin', geo.margin)
     // 歌词运行时的字号 / 行距只是生效值 (modes.typographyOverride), 不写回设置
+    for (const content of view.renderer.getContents?.() ?? []) applyFirstLineIndent(content.doc, prefs.firstLineIndent)
     view.renderer.setStyles?.(getReaderCSS({ ...prefs, ...modes.typographyOverride.value, fontFamily: resolveFontFamily(prefs.fontFamily) }, appDark.value, modes.readerStyle.value))
     const custom = selectedCustomFont()
     if (custom) {
@@ -612,7 +614,7 @@ function layoutSignature(per: number, scrolled: boolean) {
   const p = settings.readerPrefs
   const rect = container.value?.getBoundingClientRect()
   const q = (n = 0) => Math.round(n / 8)
-  return [p.fontSize, p.lineHeight, p.gap, p.fontFamily, p.justify ? 1 : 0, scrolled ? 's' : 'p', per, q(rect?.width), q(rect?.height)].join('|')
+  return [p.fontSize, p.lineHeight, p.firstLineIndent, p.gap, p.fontFamily, p.justify ? 1 : 0, scrolled ? 's' : 'p', per, q(rect?.width), q(rect?.height)].join('|')
 }
 
 async function buildTocAnchors() {
@@ -1957,7 +1959,7 @@ watch(ttsState, s => ambient.duck(s === 'playing'), { immediate: true })
 // 换音色 / 倍速 / 引擎: 从正在读的这一句开头按新设置重读 (拖语速滑条时停手 0.4 秒再重读一次);
 // 暂停中改的, 继续时从这句开头读
 let settingsRestartTimer: ReturnType<typeof setTimeout> | undefined
-watch(() => [settings.ttsEngine, settings.ttsRate, settings.edgeVoice, settings.localVoiceId, settings.qwenVoice, localVoiceReady(), settings.ttsVoice, cloudSignature(settings), settings.sapiVoice, settings.minimaxApiKey, settings.doubaoApiKey, settings.doubaoAppId], () => {
+watch(listenVoiceSources(settings, localVoiceReady), (next, prev) => {
   if (ttsState.value === 'stopped') return
   clearTimeout(settingsRestartTimer)
   if (ttsState.value === 'paused') {
@@ -1966,9 +1968,14 @@ watch(() => [settings.ttsEngine, settings.ttsRate, settings.edgeVoice, settings.
   }
   // 先作废预合成, 免得等待期间读到旧设置的下一块
   listenPlayer.invalidate()
-  settingsRestartTimer = setTimeout(() => {
+  const restart = () => {
     if (ttsState.value === 'playing') restartCurrentSentence()
-  }, 400)
+  }
+  if (next[LISTEN_RATE_SOURCE] !== prev[LISTEN_RATE_SOURCE]) {
+    settingsRestartTimer = setTimeout(restart, 400)
+  } else {
+    restart()
+  }
 })
 
 /** 语速显示: 1.0× / 1.25× / 0.75× (用乘号, 不用字母 x) */
@@ -2180,6 +2187,7 @@ function onSectionLoad(e: CustomEvent) {
   dj.onSectionLoad(e.detail)
   const { doc, index } = e.detail
   for (const resolve of sectionLoadResolvers.splice(0)) resolve()
+  applyFirstLineIndent(doc, settings.readerPrefs.firstLineIndent)
   // 竖排书不启用跨章连续滚动 (docs/continuous-scroll.md §9): 第一次见到竖排分节时撤掉 continuous
   if (!bookVertical) {
     try {

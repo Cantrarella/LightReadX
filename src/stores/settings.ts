@@ -9,10 +9,22 @@ import { isTauri } from '../storage/types.ts'
 import type { ZhConvertMode } from '../services/zhConvert.ts'
 import type { TranslateTarget } from '../services/translateCore.ts'
 import { BASIC_MARK_DEFAULT, migrateLevel, normalizeLevel, savedBasicMark, type BasicMark, type DjLevel } from '../services/dianjing/level.ts'
+import type { FirstLineIndent } from '../services/firstLineIndent.ts'
+import { normalizeUiStyle, type UiStyle } from '../services/uiStyle.ts'
+import { SIDEBAR_WIDTH, columnWidth } from '../services/columnWidths.ts'
+import { normalizeCloudKeys } from '../services/cloudTts.ts'
+
+export interface AiProfile {
+  baseUrl: string
+  model: string
+  apiKey: string
+}
 
 export interface ReaderPrefs {
   fontSize: number
   lineHeight: number
+  /** 段首缩进：原样 / 首行空两字 */
+  firstLineIndent: FirstLineIndent
   /** 页边距百分比 */
   gap: number
   /** 阅读主题; auto 跟随界面外观在浅色/夜间间切换 */
@@ -245,12 +257,16 @@ export interface StealthPrefs {
   introSeen: boolean
 }
 
-interface SettingsState {
+export interface SettingsState {
   version?: number
   /** 界面语言 */
   language: 'zh' | 'en'
   /** 界面外观: 跟随系统 / 浅色 / 深色 (阅读正文主题另由 reader.theme 控制) */
   appearance: 'system' | 'light' | 'dark'
+  /** 界面风格: classic 经典 / ink 墨（黑白高对比） */
+  uiStyle: UiStyle
+  /** 桌面端侧栏宽度 (px) */
+  sidebarWidth: number
   reader: ReaderPrefs
   pdf: PdfPrefs
   /** 显式选择过的排版项; 旋转/缩放不会修改它们, 与对应偏好一起同步 */
@@ -285,6 +301,8 @@ interface SettingsState {
   minimaxModel: string
   minimaxVoice: string
   minimaxApiKey: string
+  /** MiniMax 国内站 / 国际站独立保存的 Key */
+  cloudTtsKeys: Record<string, string>
   doubaoVoice: string
   doubaoApiKey: string
   /** 豆包旧版控制台的 App ID; 新版控制台的 API Key 不需要 */
@@ -306,6 +324,8 @@ interface SettingsState {
   aiBaseUrl: string
   aiApiKey: string
   aiModel: string
+  /** 各家 AI 服务各自记住的地址 / 模型 / Key，切换不互相覆盖 */
+  aiProfiles: Record<string, AiProfile>
   /** 划词翻译的目标语言; auto 为中文译英文、其他语言译成界面语言 (services/translateCore.ts) */
   translateTarget: TranslateTarget
   /** 已下载本机翻译模型时优先用它 (不联网、不计次数); 关掉则只用在线翻译 */
@@ -346,12 +366,15 @@ const defaults: SettingsState = {
   version: SETTINGS_VERSION,
   language: 'zh',
   appearance: 'system',
+  uiStyle: 'classic',
+  sidebarWidth: SIDEBAR_WIDTH.initial,
   customFonts: [],
   layoutOverrides: emptyLayoutOverrides(),
   githubBookRepos: [],
   reader: {
     fontSize: 18,
     lineHeight: 1.8,
+    firstLineIndent: 'original',
     gap: 6,
     theme: 'auto',
     flow: 'paginated',
@@ -384,6 +407,7 @@ const defaults: SettingsState = {
   minimaxModel: 'speech-2.8-turbo',
   minimaxVoice: 'female-chengshu',
   minimaxApiKey: '',
+  cloudTtsKeys: {},
   doubaoVoice: 'zh_female_wenroushunv_uranus_bigtts',
   doubaoApiKey: '',
   doubaoAppId: '',
@@ -397,6 +421,7 @@ const defaults: SettingsState = {
   aiBaseUrl: 'https://lightread-ai.jiangshu.ai/v1',
   aiApiKey: '',
   aiModel: 'deepseek-ai/DeepSeek-V4-Flash',
+  aiProfiles: {},
   translateTarget: 'auto',
   localTranslate: true,
   zhConvert: 'off',
@@ -556,6 +581,11 @@ function load(): SettingsState {
       },
     }
     if (!['system', 'light', 'dark'].includes(merged.appearance)) merged.appearance = 'system'
+    merged.uiStyle = normalizeUiStyle(merged.uiStyle)
+    merged.sidebarWidth = columnWidth(merged.sidebarWidth, SIDEBAR_WIDTH)
+    if (merged.reader.firstLineIndent !== 'two') merged.reader.firstLineIndent = 'original'
+    merged.aiProfiles = normalizeAiProfiles(merged.aiProfiles)
+    merged.cloudTtsKeys = normalizeCloudKeys(merged.cloudTtsKeys)
     // v2: PDF 阅读默认翻页+适高 (纠正早期版本持久化下来的滚动模式)
     if ((saved.version ?? 1) < 2) {
       merged.pdf.mode = 'paged'
@@ -628,6 +658,17 @@ function load(): SettingsState {
   } catch {
     return structuredClone(defaults)
   }
+}
+
+function normalizeAiProfiles(value: unknown): Record<string, AiProfile> {
+  const out: Record<string, AiProfile> = {}
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return out
+  for (const [id, p] of Object.entries(value as Record<string, Partial<AiProfile> | null>)) {
+    if (typeof p?.baseUrl === 'string' && typeof p.model === 'string' && typeof p.apiKey === 'string') {
+      out[id] = { baseUrl: p.baseUrl, model: p.model, apiKey: p.apiKey }
+    }
+  }
+  return out
 }
 
 export const useSettings = defineStore('settings', {
