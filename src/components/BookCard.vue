@@ -3,7 +3,6 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { BookMeta } from '../storage'
 import { useLibrary } from '../stores/library'
 import { formatLabelOf } from '../services/plainText'
-import { formatReadingTime } from '../composables/useReadingTimer'
 import { shortAuthor, shortTitle } from '../services/displayTitle'
 import { t } from '../i18n'
 
@@ -61,16 +60,6 @@ const progress = computed(() => {
   const p = props.book.progress
   if (p == null) return null
   return Math.min(100, Math.max(0, Math.round(p * 100)))
-})
-
-const tooltip = computed(() => {
-  const parts = [props.book.title]
-  if (props.book.author) parts.push(props.book.author)
-  if (props.book.noSync) parts.push(t('library.privateBadge'))
-  if (props.book.readingSeconds && props.book.readingSeconds >= 60) {
-    parts.push(t('book.readTime', { time: formatReadingTime(props.book.readingSeconds) }))
-  }
-  return parts.join('\n')
 })
 
 const ariaLabel = computed(() => {
@@ -219,7 +208,6 @@ function onKeydown(e: KeyboardEvent) {
     ref="cardEl"
     class="book-card"
     :class="{ selected: selectable && selected, selectable, compact, 'glass-shelf': glassShelf, 'menu-open': menuOpen }"
-    :title="tooltip"
     :role="selectable ? 'checkbox' : 'button'"
     :aria-checked="selectable ? selected : undefined"
     :aria-label="ariaLabel"
@@ -284,7 +272,6 @@ function onKeydown(e: KeyboardEvent) {
         type="button"
         class="meta-more"
         :class="{ open: menuOpen }"
-        :title="t('common.moreActions')"
         :aria-label="t('common.moreActions')"
         :aria-haspopup="compact ? 'dialog' : 'menu'"
         :aria-expanded="compact ? undefined : menuOpen"
@@ -854,10 +841,10 @@ function onKeydown(e: KeyboardEvent) {
   z-index: 0;
   background: color-mix(in srgb, var(--card) 86%, var(--border-strong));
 }
-.book-card.glass-shelf:hover .cover-3d-wrap {
+.book-card.glass-shelf:hover:not(.menu-open):not(:has(.meta-more:hover)) .cover-3d-wrap {
   transform: translateY(-9px) rotateY(5deg);
 }
-.book-card.glass-shelf:active .cover-3d-wrap {
+.book-card.glass-shelf:active:not(.menu-open):not(:has(.meta-more:active)) .cover-3d-wrap {
   transform: translateY(-3px) rotateY(9deg) scale(0.97);
   transition-duration: 90ms;
 }

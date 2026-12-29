@@ -288,7 +288,7 @@ const settingsNav = { path: '/settings', labelKey: 'nav.settings', icon: 'M9 3h6
           </template>
         </nav>
         <div class="sidebar-bottom">
-          <router-link :to="settingsNav.path" class="nav-item sidebar-settings" :title="t(settingsNav.labelKey)">
+          <router-link :to="settingsNav.path" class="nav-item sidebar-settings" :class="{ 'has-update': showSidebarUpdate }" :title="t(settingsNav.labelKey)">
             <span class="sidebar-settings-icon">
               <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
                 <path :d="settingsNav.icon" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
@@ -545,8 +545,10 @@ const settingsNav = { path: '/settings', labelKey: 'nav.settings', icon: 'M9 3h6
   box-sizing: border-box;
   width: 100%;
   height: 40px;
-  padding-right: 48px;
   overflow: hidden;
+}
+.sidebar-settings.has-update {
+  padding-right: 40px;
 }
 .sidebar-settings-icon {
   position: relative;

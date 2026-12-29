@@ -49,26 +49,27 @@ defineProps<{ overlay?: boolean }>()
   color: var(--reader-chrome-fg, var(--text));
   user-select: none;
 }
-/* 非阅读页: 只剩右上角的按钮, 高度与顶行一致, 盖在页面上 (页面标题行右侧已让开 --chrome-inset-right) */
+/* 非阅读页: 只剩右上角的按钮, 高度与顶行一致, 盖在页面上 (页面标题行右侧已让开 --chrome-inset-right)。
+   右侧让出 12px 给 .main 滚动条轨道，避免长列表顶部的短滑块被窗口按钮遮盖 */
 .titlebar.is-overlay {
   position: absolute;
   top: 0;
-  right: 0;
+  right: 12px;
   z-index: 30;
   height: var(--chrome-band);
   background: none;
 }
-/* 按钮做成顶行里的圆角小块: 与页面控件同一中线, 彼此留缝, 和窗口右边也留出距离 (不贴着圆角边) */
+/* 按钮做成顶行里的圆角小块: 与页面控件同一中线, 彼此留缝 */
 .titlebar.is-overlay .tb-controls {
   position: static;
   align-self: stretch;
   align-items: center;
   gap: var(--space-1);
   padding-left: var(--space-2);
-  padding-right: var(--space-3);
+  padding-right: 4px;
   /* 页面没有吸顶标题时内容会滚到按钮下面: 按钮区垫一块页面底色 (顶部未滚动时与页面同色, 看不出来) */
   background: var(--bg);
-  border-bottom-left-radius: var(--radius);
+  border-radius: 0 0 var(--radius) var(--radius);
 }
 .titlebar.is-overlay .tb-btn {
   width: var(--control-h);

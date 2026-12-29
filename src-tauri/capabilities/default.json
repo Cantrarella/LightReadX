@@ -17,6 +17,7 @@
     "core:window:allow-is-maximized",
     "core:window:allow-close",
     "core:window:allow-set-theme",
+    "core:window:allow-set-min-size",
     "sql:default",
     "sql:allow-execute",
     "sql:allow-select",
