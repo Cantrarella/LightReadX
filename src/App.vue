@@ -49,9 +49,9 @@ function toggleSidebar() {
   sidebarCollapsed.value = !sidebarCollapsed.value
   try { localStorage.setItem(SIDEBAR_COLLAPSED_KEY, sidebarCollapsed.value ? '1' : '0') } catch { /* 忽略 */ }
 }
-/** 漫画源页同 uuid 内切换查询参数(如 comicId / tab)时复用组件实例，避免销毁重建丢失列表与滚动位置 */
+/** 漫画源页同 uuid 内切换查询参数、藏书页切换 ?booklist= 时复用组件实例，避免 KeepAlive 缓存多份实例 */
 const routerViewKey = computed(() =>
-  route.path.startsWith('/comics/source/') ? route.path : route.fullPath,
+  (route.path.startsWith('/comics/source/') || route.path === '/library') ? route.path : route.fullPath,
 )
 
 /* 各页面共用 .main 这一个滚动容器: 换页时记下离开页的位置, 进入页回到它自己上次的位置 (没去过就是顶部),

@@ -3414,32 +3414,45 @@ onMounted(async () => {
       const { getCurrentWindow } = await import('@tauri-apps/api/window')
       const currentWindow = getCurrentWindow()
       isFullscreen.value = await currentWindow.isFullscreen()
-      fullscreenWindowUnlisten = await currentWindow.onResized(async () => {
+      const unlisten = await currentWindow.onResized(async () => {
         const active = await currentWindow.isFullscreen()
         const wasFullscreen = isFullscreen.value
         isFullscreen.value = active
         if (wasFullscreen && !active && presentationMode.value) void exitPresentation(false)
       })
+      if (!readerAlive) {
+        unlisten()
+        return
+      }
+      fullscreenWindowUnlisten = unlisten
     } catch { /* 浏览器环境或窗口权限不支持时忽略 */ }
   }
   try {
     const storage = await getStorage()
     meta.value = await storage.getBook(bookId)
+    if (!readerAlive) return
     if (!meta.value) {
       error.value = t('reader.bookNotFound')
       return
     }
     const storedAnnotations = await storage.listAnnotations(bookId)
+    if (!readerAlive) return
     annotations.value = storedAnnotations.filter(a => decodeLoc(a.cfi))
     const blob = await storage.getBookFile(bookId)
     sourcePdfSize = blob.size
     const fileData = await blob.arrayBuffer()
+    if (!readerAlive) return
     sourcePdfVersion.value = new TextDecoder('latin1')
       .decode(fileData.slice(0, 16))
       .match(/%PDF-(\d\.\d)/)?.[1] ?? ''
     // 流式阅读已下线；读取旧设置时也必须回到原版 PDF。
     settings.pdf.layout = 'original'
     pdm = await PdfiumDoc.open(fileData)
+    if (!readerAlive) {
+      pdm.close()
+      pdm = null
+      return
+    }
     // PDFium 已把字节拷进自己的 wasm 堆; 这份缓冲直接转移给渲染 Worker (MuPDF 在那边再拷进它的堆),
     // 主线程不再留第二份。Worker 起不来时缓冲没被转移, 留给主线程的 MuPDF。此后不要再读 fileData。
     renderBytes = null
@@ -3447,6 +3460,13 @@ onMounted(async () => {
     pageRenderer = null
     if (settings.pdf.renderer === 'mupdf') {
       pageRenderer = PdfRenderClient.create(fileData)
+      if (!readerAlive) {
+        pageRenderer?.close()
+        pageRenderer = null
+        pdm?.close()
+        pdm = null
+        return
+      }
       if (!pageRenderer) renderBytes = new Uint8Array(fileData)
     }
     pageCount.value = pdm.pages.length
@@ -3466,14 +3486,17 @@ onMounted(async () => {
     } else if (bookPaged.value) {
       currentPage.value = spreadOf(currentPage.value)[0]
       await nextTick()
+      if (!readerAlive) return
       await renderPaged()
     } else {
       curScale.value = typeof zoom.value === 'number' ? fixedZoomScale(zoom.value) : fitScale(zoom.value)
       attachScrollListener()
       await nextTick()
+      if (!readerAlive) return
       if (currentPage.value > 1) scrollGoto(currentPage.value)
       updateViewport()
     }
+    if (!readerAlive) return
     markLaidOut()
     buildOutline()
     resizeObserver = new ResizeObserver(() => {
