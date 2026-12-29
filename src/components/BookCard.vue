@@ -958,23 +958,22 @@ function onKeydown(e: KeyboardEvent) {
 .cover-uniform.palette-4 .cover-uniform-art { background: linear-gradient(135deg, #ff6049 0%, #ff9950 100%); }
 .cover-uniform-footer {
   flex: 1;
-  padding: 6% 10% 8% 12.5%;
+  padding: 8% 10% 10% 12.5%;
   display: flex;
   align-items: center;
   text-align: left;
 }
 .cover-uniform-title {
-  font-family: 'YouYuan', '幼圆', 'Yuanti SC', 'STYuanti', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  font-family: var(--font);
   font-size: var(--fs-small);
   font-weight: 400;
-  line-height: 1.35;
-  letter-spacing: 0.01em;
+  line-height: 1.4;
   color: #1f2329;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 .cover-spine-fallback {
   width: 100%;

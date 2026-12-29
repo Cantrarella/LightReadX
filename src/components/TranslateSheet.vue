@@ -9,7 +9,6 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import AppModal from './AppModal.vue'
 import AppSelect from './AppSelect.vue'
-import LocalModelPack from './LocalModelPack.vue'
 import { t } from '../i18n'
 import { useSettings } from '../stores/settings'
 import { toast } from '../services/toast'
@@ -181,8 +180,6 @@ onBeforeUnmount(() => abort?.abort())
           <button v-for="app in apps" :key="`${app.pkg}/${app.cls}`" class="btn btn-sm" @click="openApp(app)">{{ app.label }}</button>
         </div>
       </div>
-
-      <LocalModelPack compact @ready="run" />
 
       <p v-if="routeNote" class="ts-note">{{ routeNote }}</p>
     </div>
