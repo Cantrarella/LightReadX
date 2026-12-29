@@ -2940,7 +2940,11 @@ watch(() => modes.progressActive.value, on => {
 
 function resetAutoScrollClock() { autoClock.reset() }
 
+// 组件卸载标记：防止异步开书过程中用户快速返回导致泄漏 foliate-view 或写入已卸载状态
+let readerAlive = true
+
 onMounted(async () => {
+  readerAlive = true
   document.addEventListener('visibilitychange', resetAutoScrollClock)
   // 手机切后台时背景音暂停, 但听书在播时跟随听书的后台策略
   ambient.setPauseWhenHidden(() => ttsState.value !== 'playing')
@@ -2949,7 +2953,9 @@ onMounted(async () => {
   showBars(true)
   try {
     const storage = await getStorage()
+    if (!readerAlive) return
     meta.value = await storage.getBook(bookId)
+    if (!readerAlive) return
     if (!meta.value) {
       error.value = t('reader.bookNotFound')
       return
@@ -2963,6 +2969,7 @@ onMounted(async () => {
       return
     }
     annotations.value = await storage.listAnnotations(bookId)
+    if (!readerAlive) return
 
     let file: File
     if (isTextLike(meta.value.format)) {
@@ -2988,11 +2995,12 @@ onMounted(async () => {
 
     await import('foliate-js/view.js')
     Overlayer = (await import('foliate-js/overlayer.js')).Overlayer
+    if (!readerAlive || !container.value) return
 
     view = document.createElement('foliate-view')
     view.style.width = '100%'
     view.style.height = '100%'
-    container.value!.append(view)
+    container.value.append(view)
 
     view.addEventListener('relocate', onRelocate)
     view.addEventListener('click', onMarginClick)
@@ -3017,7 +3025,21 @@ onMounted(async () => {
     })
 
     const { makeFoliateBook } = await import('../services/foliateBook')
-    await view.open(await makeFoliateBook(file))
+    const foliateBook = await makeFoliateBook(file)
+    if (!readerAlive) {
+      foliateBook.destroy?.()
+      view?.close?.()
+      view?.remove()
+      view = null
+      return
+    }
+    await view.open(foliateBook)
+    if (!readerAlive) {
+      view?.close?.()
+      view?.remove()
+      view = null
+      return
+    }
     // 跨章连续滚动的渲染器事件 (view 不转发): 主章切换、远处分节卸载。旧版渲染器不会派发
     view.renderer?.addEventListener?.('section-change', onRendererSectionChange)
     view.renderer?.addEventListener?.('unload', onRendererUnload)
@@ -3037,10 +3059,12 @@ onMounted(async () => {
     // 只有进度比例、没有位置的书 (如由 MOBI 等转换来的 EPUB): 按比例定位
     if (staleTextLocation || (!meta.value.location && meta.value.progress)) {
       await view.init({})
+      if (!readerAlive) return
       if (meta.value.progress) await view.goToFraction(meta.value.progress)
     } else {
       await view.init({ lastLocation: meta.value.location })
     }
+    if (!readerAlive) return
     if (isTextLike(meta.value.format)) {
       try { localStorage.setItem(layoutKey, TEXT_EPUB_LAYOUT) } catch { /* 忽略 */ }
     }
@@ -3049,14 +3073,16 @@ onMounted(async () => {
     // 设置了「打开图书时自动进入摸鱼模式」
     autoEnterStealth()
   } catch (e: any) {
+    if (!readerAlive) return
     console.error(e)
     error.value = e?.message ?? t('reader.cantOpenBook')
   } finally {
-    loading.value = false
+    if (readerAlive) loading.value = false
   }
 })
 
 onBeforeUnmount(() => {
+  readerAlive = false
   clearTimeout(contentClickTimer)
   document.removeEventListener('visibilitychange', resetAutoScrollClock)
   setPageBarsDark(null)

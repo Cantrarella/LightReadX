@@ -11,7 +11,10 @@ import {
   splitCleanRule,
   queryByCssRule,
   evaluateRule,
+  warmupLegadoSandbox,
 } from '../src/services/legado/parser.ts'
+
+await warmupLegadoSandbox()
 
 const { DOMParser } = parseHTML('<!DOCTYPE html><body></body>')
 
@@ -313,6 +316,11 @@ test('书源 JS 沙箱拦截宿主全局对象与 Tauri IPC 逃逸', () => {
   assert.equal(
     runJsRule('"".constructor.constructor("return process")()', { result: 'safe' }),
     'safe',
+  )
+  // QuickJS 中断处理器应能强杀死循环并安全回退原始 result
+  assert.equal(
+    runJsRule('while (true) {}', { result: 'interrupted-fallback' }),
+    'interrupted-fallback',
   )
 })
 

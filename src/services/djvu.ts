@@ -39,8 +39,9 @@ export async function openDjvu(blob: Blob): Promise<DjvuDoc> {
 
 /** 封面: 首页缩略 JPEG */
 export async function djvuCover(blob: Blob): Promise<Blob | undefined> {
+  let doc: DjvuDoc | undefined
   try {
-    const doc = await openDjvu(blob)
+    doc = await openDjvu(blob)
     const { imageData } = await doc.renderPage(1)
     const canvas = document.createElement('canvas')
     const scale = Math.min(1, 480 / imageData.height)
@@ -55,5 +56,7 @@ export async function djvuCover(blob: Blob): Promise<Blob | undefined> {
       canvas.toBlob(b => resolve(b ?? undefined), 'image/jpeg', 0.8))
   } catch {
     return undefined
+  } finally {
+    doc?.close?.()
   }
 }

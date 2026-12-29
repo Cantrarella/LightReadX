@@ -31,7 +31,7 @@
   --surface-3: #e6e8ec;   /* 按下 / 轨道 */
   --text: #202a36;
   --text-2: #535f6d;
-  --text-3: #697787;      /* ≥4.5:1 于白底 */
+  --text-3: #5d6b7a;      /* ≥4.5:1 于 #f3f5f8 浅灰页面底与白底 */
   --border: #e3e7ed;
   --border-strong: #cfd3da;
   --overlay: rgba(17, 20, 26, 0.48);

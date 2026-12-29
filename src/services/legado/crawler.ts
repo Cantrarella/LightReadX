@@ -14,6 +14,7 @@ import {
   replaceVariables,
   runJsRule,
   splitTrailingJs,
+  warmupLegadoSandbox,
 } from './parser.ts'
 import {
   decodeResponseBytes,
@@ -153,6 +154,7 @@ export async function searchSource(
   page = 1,
 ): Promise<SearchResultBook[]> {
   if (!source.searchUrl || !source.ruleSearch?.bookList) return []
+  await warmupLegadoSandbox()
 
   const host = urlHost(source.bookSourceUrl)
   const fullSpec = resolveSearchUrlSpec(source, key, page)
@@ -286,6 +288,7 @@ export async function getBookInfo(
   source: BookSource,
   bookUrl: string,
 ): Promise<BookInfo> {
+  await warmupLegadoSandbox()
   const host = urlHost(source.bookSourceUrl)
   const { doc, json, text, baseUrl } = await fetchSource(source, bookUrl)
   const rule = source.ruleBookInfo
@@ -426,6 +429,7 @@ export async function getToc(
   source: BookSource,
   tocUrl: string,
 ): Promise<ChapterItem[]> {
+  await warmupLegadoSandbox()
   const { doc, json, text, baseUrl } = await fetchSource(source, tocUrl)
   return parseTocFromPage(source, doc, json, baseUrl, text)
 }
@@ -438,6 +442,7 @@ export async function getBookTocSmart(
   source: BookSource,
   bookUrl: string,
 ): Promise<ChapterItem[]> {
+  await warmupLegadoSandbox()
   const host = urlHost(source.bookSourceUrl)
   const { doc, json, text, baseUrl } = await fetchSource(source, bookUrl)
   const rule = source.ruleBookInfo
@@ -486,6 +491,7 @@ export async function getContent(
   source: BookSource,
   chapterUrl: string,
 ): Promise<ChapterContent> {
+  await warmupLegadoSandbox()
   const host = urlHost(source.bookSourceUrl)
   const { doc, json, text: rawPageText, baseUrl } = await fetchSource(source, chapterUrl)
   const rule = source.ruleContent

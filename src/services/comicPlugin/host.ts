@@ -72,6 +72,9 @@ export interface ComicPluginHost {
 export async function createComicPluginHost(options: HostOptions): Promise<ComicPluginHost> {
   const engine = await getEngine()
   const runtime = engine.newRuntime()
+  // 为漫画插件运行时设置明确的内存与调用栈上限，防止恶意或异常插件耗尽宿主内存
+  runtime.setMemoryLimit(64 * 1024 * 1024)
+  runtime.setMaxStackSize(1024 * 1024)
   const ctx = runtime.newContext()
   const executionBudgetMs = 1_000
   let executionDeadline = Infinity

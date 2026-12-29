@@ -6,6 +6,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
 import {
   cutHan,
@@ -17,7 +18,7 @@ import {
 } from '../src/services/readingModes/zhSegment.ts'
 import { ZH_MERGE_WORDS, guideSpans, usesZhLexicon } from '../src/services/readingModes/wordGuide.ts'
 
-const ROOT = new URL('..', import.meta.url).pathname
+const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const LEXICON_PATH = join(ROOT, 'src/data/zh-lexicon.txt')
 const lexiconText = readFileSync(LEXICON_PATH, 'utf8')
 const lex = parseZhLexicon(lexiconText)

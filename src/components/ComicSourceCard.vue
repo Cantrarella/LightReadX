@@ -210,6 +210,15 @@ watch(() => props.coverSrc, src => {
   pointer-events: auto;
   transform: none;
 }
+/* 触控设备无 hover，常显快捷操作按钮以便直接点按 */
+@media (hover: none) {
+  .lr-quick-btn {
+    display: grid;
+    opacity: 1;
+    pointer-events: auto;
+    transform: none;
+  }
+}
 .lr-quick-btn:hover:not(:disabled) {
   background: rgba(15, 23, 42, 0.9);
   transform: scale(1.07);

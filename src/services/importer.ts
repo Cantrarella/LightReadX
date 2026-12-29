@@ -2,7 +2,7 @@ import { getStorage, type BookMeta, type LocalFileRef, type NewBookMeta } from '
 import { t } from '../i18n'
 import { detectFormat, isFoliateNative, isTextLike } from './format'
 import { detectReadableFormat, looksLikeText } from './plainText'
-import { convertToEpub } from './textToEpub'
+import { extractTextTitle } from './textToEpub'
 import { makeFoliateBook } from './foliateBook'
 import { ComicImportError, extractComicMeta } from './comicMeta'
 import { isComicFormat } from './comicFormat'
@@ -296,9 +296,8 @@ export async function importFile(
       const { djvuCover } = await import('./djvu')
       cover = await djvuCover(file)
     } else if (isTextLike(format)) {
-      // 仅取标题, 阅读时再实时转换
-      const { title } = await convertToEpub(file, file.name, format as 'txt' | 'md' | 'html')
-      meta.title = title
+      // 导入期仅轻量提取标题（不读取整本或压缩 EPUB），阅读时再实时转换
+      meta.title = await extractTextTitle(file, file.name, format as 'txt' | 'md' | 'html')
     }
   } catch (e: any) {
     // 底层报错 (如 Cannot read properties of null) 对读者没用, 原文留在控制台

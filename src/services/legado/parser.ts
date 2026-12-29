@@ -11,6 +11,9 @@
  *
  * 本模块刻意不依赖 Vue / Pinia / Tauri，便于在 Node 里用真实书源做回归测试。
  */
+import { runInLegadoQuickJs, warmupLegadoSandbox } from './jsSandbox.ts'
+
+export { warmupLegadoSandbox }
 
 // ---------------------------------------------------------------------------
 // 基础工具
@@ -978,39 +981,22 @@ export function runJsRule(
       body = `${code}\nreturn result;`
     }
 
-    // 静态安全拦截：禁止访问宿主原生 IPC、原型链逃逸、eval 与动态 import
+    // 静态安全拦截：第一道防线，快速短路明显尝试访问宿主 IPC 或原型逃逸的脚本
     const FORBIDDEN_JS_RE = /\b(__TAURI_INTERNALS__|__TAURI__|__TAURI_IPC__|constructor|__proto__|prototype|process|require|importScripts|eval)\b|\bimport\s*\(/
     if (FORBIDDEN_JS_RE.test(body)) {
       console.warn('[legado] 拦截到不安全的书源 JS 规则:', code.slice(0, 200))
       return ctx.result ?? ''
     }
 
-    // 受限沙箱：在严格模式下遮蔽全部宿主敏感全局对象，仅暴露 Legado 白名单上下文
-    const SHADOWED_GLOBALS = [
-      'window', 'self', 'globalThis', 'document', 'location', 'navigator',
-      'fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource',
-      'localStorage', 'sessionStorage', 'indexedDB', 'caches', 'cookieStore',
-      'Function', '__TAURI__', '__TAURI_INTERNALS__', '__TAURI_IPC__',
-      'top', 'parent', 'frames', 'opener',
-    ] as const
-    const fn = new Function(
-      'result',
-      'java',
-      'baseUrl',
-      'bookSource',
-      'book',
-      ...SHADOWED_GLOBALS,
-      `"use strict";\n${body}`,
-    )
+    // 使用 QuickJS WASM 硬沙箱执行：与宿主完全隔离，并强制内存上限与执行超时中断
     const bookObj = ctx.book ?? { bookUrl: ctx.baseUrl ?? '' }
-    const ret = fn(
-      ctx.result ?? '',
+    const ret = runInLegadoQuickJs(body, {
+      result: ctx.result ?? '',
+      baseUrl: ctx.baseUrl ?? '',
+      bookSource: ctx.bookSource,
+      book: bookObj,
       java,
-      ctx.baseUrl ?? '',
-      ctx.bookSource,
-      bookObj,
-      ...SHADOWED_GLOBALS.map(() => undefined),
-    )
+    })
     return ret !== undefined ? ret : ctx.result ?? ''
   } catch (err) {
     // 脚本执行失败：返回原始 result（不中断链路，但记录）

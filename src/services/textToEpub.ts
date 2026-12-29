@@ -264,6 +264,56 @@ export function navTree(headings: Heading[], hrefOf: (id: string) => string): st
   return render(root.children)
 }
 
+/**
+ * 轻量提取文本类文件的展示标题（供导入书库时使用）：
+ *  - TXT / 代码文件直接按文件名规则返回，完全不读取或压缩正文；
+ *  - Markdown / HTML 仅切片读取前 64 KB 提取标题，避免导入大文件时执行整本 convertToEpub。
+ */
+export async function extractTextTitle(
+  blob: Blob,
+  fileName: string,
+  format: 'txt' | 'md' | 'html',
+): Promise<string> {
+  const baseName = fileName.replace(/\.[^.]+$/, '')
+  if (format === 'txt') {
+    if (textViewForBook(fileName) === 'code') {
+      return fileName.split(/[\\/]/).pop() || baseName
+    }
+    return baseName
+  }
+
+  // 仅读取文件头部 64 KB，足够覆盖 HTML <head>/<title>/<h1> 与 Markdown 首屏标题
+  const headText = await decodeText(blob.slice(0, 65536))
+  if (format === 'md') {
+    const lines = headText.replace(/^\uFEFF/, '').split(/\r\n?|\n/)
+    let i = 0
+    // 跳过开头的 YAML frontmatter
+    if (lines[0]?.trim() === '---') {
+      i = 1
+      while (i < lines.length && lines[i].trim() !== '---') i++
+      i++
+    }
+    for (; i < lines.length; i++) {
+      const m = lines[i].match(/^#{1,2}\s+(.+?)\s*#*$/)
+      if (m?.[1]?.trim()) return m[1].trim()
+    }
+    return baseName
+  }
+
+  // HTML：优先 <title>，其次 <h1> / <h2>
+  try {
+    const doc = new DOMParser().parseFromString(headText, 'text/html')
+    const htmlTitle = (
+      doc.querySelector('title')?.textContent
+      ?? doc.querySelector('h1, h2')?.textContent
+      ?? ''
+    ).replace(/\s+/g, ' ').trim()
+    return htmlTitle || baseName
+  } catch {
+    return baseName
+  }
+}
+
 /** 将文本类文件封装为 EPUB Blob (txt 里的代码类文件按代码视图排版, 见 plainText.ts) */
 export async function convertToEpub(
   blob: Blob,
