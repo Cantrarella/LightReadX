@@ -6,6 +6,8 @@ import {
   resolveUrl,
   legadoCssToSelector,
   strVal,
+  parseLegadoRequestUrl,
+  decodeResponseBytes,
 } from '../src/services/legado/url.ts'
 
 // ---------------------------------------------------------------------------
@@ -111,4 +113,37 @@ test('sourceHeaders 无 header 返回空', () => {
 
 test('sourceHeaders 非法 JSON 返回空', () => {
   assert.deepEqual(sourceHeaders({ header: 'not json' }), {})
+})
+
+// ---------------------------------------------------------------------------
+// parseLegadoRequestUrl & decodeResponseBytes
+// ---------------------------------------------------------------------------
+
+test('parseLegadoRequestUrl 解析 POST、body、headers、charset 扩展语法', () => {
+  const req = parseLegadoRequestUrl(
+    '/search.php,{"method":"POST","body":"searchkey=斗破","charset":"gbk","headers":{"Referer":"https://a.com"}}',
+  )
+  assert.equal(req.url, '/search.php')
+  assert.equal(req.method, 'POST')
+  assert.equal(req.body, 'searchkey=斗破')
+  assert.equal(req.charset, 'gbk')
+  assert.deepEqual(req.headers, { Referer: 'https://a.com' })
+})
+
+test('parseLegadoRequestUrl 兼容宽松单引号选项对象与普通 GET URL', () => {
+  const loose = parseLegadoRequestUrl("/s,{method: 'POST', body: 'q=test'}")
+  assert.equal(loose.url, '/s')
+  assert.equal(loose.method, 'POST')
+  assert.equal(loose.body, 'q=test')
+
+  const plain = parseLegadoRequestUrl('https://example.com/search?k=abc')
+  assert.equal(plain.url, 'https://example.com/search?k=abc')
+  assert.equal(plain.method, 'GET')
+})
+
+test('decodeResponseBytes 支持 GBK 字节流解码', () => {
+  // "中文" 的 GBK 编码字节：D6 D0 CE C4
+  const gbkBytes = new Uint8Array([0xd6, 0xd0, 0xce, 0xc4])
+  assert.equal(decodeResponseBytes(gbkBytes, 'text/html; charset=gbk'), '中文')
+  assert.equal(decodeResponseBytes(gbkBytes, '', 'gb2312'), '中文')
 })

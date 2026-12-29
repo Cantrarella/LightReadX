@@ -1,22 +1,34 @@
 /**
- * 书源抓取层：搜索 / 详情 / 目录 / 正文。
+ * 书源抓取层：搜索 / 详情 / 目录 / 正文 / 健康检测。
  *
  * 复用 fetchRemote（桌面 Tauri 走 Rust 原生 HTTP，无跨域限制）抓取 HTML/JSON，
- * 再用 legado/parser 的规则引擎解析。
- *
- * 数据流：
- *   search(key) → 多源搜索 → 合并结果
- *   getBookInfo(source, bookUrl) → 详情
- *   getToc(source, tocUrl) → 目录
- *   getContent(source, chapterUrl) → 正文
+ * 完整支持 Legado 扩展请求语法（GET/POST、body、headers、GBK/UTF-8 编码）、
+ * 多级 `@` CSS 列表选择、倒序 `-` 前缀、XPath 列表、管道 `@js:` 与 `ruleBookInfo.init`。
  */
 import type { BookSource, SearchResultBook, BookInfo, ChapterItem, ChapterContent, MergedSearchBook, BookSourceEntry } from './types'
-import { evaluateRule, parseHtml, replaceVariables } from './parser.ts'
-import { sourceHeaders, urlHost, resolveUrl, legadoCssToSelector, strVal } from './url.ts'
+import {
+  evaluateRule,
+  parseHtml,
+  queryElementsByCssRule,
+  queryElementsByXPath,
+  replaceVariables,
+  runJsRule,
+  splitTrailingJs,
+} from './parser.ts'
+import {
+  decodeResponseBytes,
+  parseLegadoRequestUrl,
+  resolveUrl,
+  sourceHeaders,
+  strVal,
+  urlHost,
+} from './url.ts'
 import { fetchRemote } from '../net'
 
 /** 单次书源请求超时（毫秒）。失效源请求挂起会拖垮多源并发搜索，超时即放弃该源 */
-const SOURCE_TIMEOUT_MS = 10_000
+const SOURCE_TIMEOUT_MS = 12_000
+
+const DEFAULT_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 
 /** 规则解析失败时会留下 `$...` / `{{...}}` 模板原文，不能当作真实书籍字段。 */
 function isResolvedSearchValue(value: string): boolean {
@@ -24,36 +36,111 @@ function isResolvedSearchValue(value: string): boolean {
   return Boolean(text) && !text.startsWith('$') && !text.startsWith('{{')
 }
 
-/** 抓取并解析为 HTML Document 或 JSON 对象 */
+function hasHeaderCaseInsensitive(headers: Record<string, string>, name: string): boolean {
+  const target = name.toLowerCase()
+  return Object.keys(headers).some(k => k.toLowerCase() === target)
+}
+
+/** 解析 searchUrl / 任意可能带 `@js:` 的 URL 表达式 */
+function resolveSearchUrlSpec(source: BookSource, key: string, page: number): string {
+  const host = urlHost(source.bookSourceUrl)
+  let raw = (source.searchUrl ?? '').trim()
+  if (!raw) return ''
+
+  // 处理纯 @js: / <js>...</js> 的 searchUrl
+  if (raw.startsWith('@js:') || raw.startsWith('js:') || raw.startsWith('<js>')) {
+    const out = runJsRule(raw, {
+      result: '',
+      baseUrl: source.bookSourceUrl,
+      vars: { key, page, ho: host },
+      bookSource: source,
+    })
+    raw = strVal(out)
+  } else {
+    const pipe = splitTrailingJs(raw)
+    if (pipe) {
+      const pre = replaceVariables(pipe.prefix, { key, page, vars: { ho: host, key, page } })
+      raw = strVal(runJsRule(pipe.js, {
+        result: pre,
+        baseUrl: source.bookSourceUrl,
+        vars: { key, page, ho: host },
+        bookSource: source,
+      }))
+    }
+  }
+
+  // 先拆分 URL 与 ,{...} 选项，避免把 body 里的 {{key}} 错误套用 URL 规则或漏编码
+  const parsed = parseLegadoRequestUrl(raw)
+  const encodedKey = encodeURIComponent(key)
+  const urlWithVars = replaceVariables(parsed.url, { key: encodedKey, page, vars: { ho: host, key: encodedKey, page } })
+  const absUrl = resolveUrl(source.bookSourceUrl, urlWithVars)
+
+  if (parsed.method === 'POST' || parsed.body != null || Object.keys(parsed.headers).length > 0 || parsed.charset) {
+    const bodyWithVars = parsed.body != null
+      ? replaceVariables(parsed.body, { key: encodedKey, page, vars: { ho: host, key: encodedKey, page } })
+      : undefined
+    const opts: Record<string, unknown> = { method: parsed.method }
+    if (bodyWithVars !== undefined) opts.body = bodyWithVars
+    if (Object.keys(parsed.headers).length > 0) opts.headers = parsed.headers
+    if (parsed.charset) opts.charset = parsed.charset
+    if (parsed.webView) opts.webView = true
+    return `${absUrl},${JSON.stringify(opts)}`
+  }
+  return absUrl
+}
+
+/** 抓取并解析为 HTML Document 或 JSON 对象（支持 GET/POST、自定义 headers 与 GBK/UTF-8 解码） */
 async function fetchSource(
   source: BookSource,
-  url: string,
-): Promise<{ doc: Document | null; json: unknown; text: string; baseUrl: string }> {
-  const headers = sourceHeaders(source)
-  const res = await fetchRemote(url, undefined, {
+  rawUrl: string,
+): Promise<{ doc: Document | null; json: unknown; text: string; baseUrl: string; status: number }> {
+  const req = parseLegadoRequestUrl(rawUrl)
+  const absUrl = resolveUrl(source.bookSourceUrl, req.url)
+  const headers: Record<string, string> = {
+    ...sourceHeaders(source),
+    ...req.headers,
+  }
+  if (!hasHeaderCaseInsensitive(headers, 'user-agent')) {
+    headers['User-Agent'] = DEFAULT_UA
+  }
+  if (req.method === 'POST' && req.body != null && !hasHeaderCaseInsensitive(headers, 'content-type')) {
+    const trimmedBody = req.body.trim()
+    headers['Content-Type'] = (trimmedBody.startsWith('{') || trimmedBody.startsWith('['))
+      ? 'application/json; charset=UTF-8'
+      : 'application/x-www-form-urlencoded; charset=UTF-8'
+  }
+
+  const res = await fetchRemote(absUrl, undefined, {
+    method: req.method,
     headers,
+    body: req.method === 'POST' ? (req.body ?? '') : undefined,
     signal: AbortSignal.timeout(SOURCE_TIMEOUT_MS),
   })
-  const text = await res.text()
-  const baseUrl = url
+
+  if (res.status >= 400) {
+    throw new Error(`HTTP ${res.status}`)
+  }
+
+  const contentType = res.headers?.get('content-type') ?? ''
+  const text = typeof res.arrayBuffer === 'function'
+    ? decodeResponseBytes(new Uint8Array(await res.arrayBuffer()), contentType, req.charset)
+    : await res.text()
+  const baseUrl = res.url || absUrl
 
   let doc: Document | null = null
   let json: unknown = null
-  // 尝试判断是 JSON 还是 HTML
-  const contentType = res.headers.get('content-type') ?? ''
   const trimmed = text.trim()
   if (contentType.includes('json') || trimmed.startsWith('{') || trimmed.startsWith('[')) {
     try {
       json = JSON.parse(text)
     } catch {
-      // 不是合法 JSON，按 HTML 处理
       doc = parseHtml(text)
     }
   } else {
     doc = parseHtml(text)
   }
 
-  return { doc, json, text, baseUrl }
+  return { doc, json, text, baseUrl, status: res.status }
 }
 
 /**
@@ -68,16 +155,16 @@ export async function searchSource(
   if (!source.searchUrl || !source.ruleSearch?.bookList) return []
 
   const host = urlHost(source.bookSourceUrl)
-  const searchUrl = replaceVariables(source.searchUrl, { key, page, vars: { ho: host } })
-  const fullUrl = resolveUrl(source.bookSourceUrl, searchUrl)
+  const fullSpec = resolveSearchUrlSpec(source, key, page)
+  if (!fullSpec) return []
 
-  const { doc, json } = await fetchSource(source, fullUrl)
+  const { doc, json, baseUrl } = await fetchSource(source, fullSpec)
   const rule = source.ruleSearch
   const ctx = {
     key,
     page,
-    vars: { ho: host, key },
-    baseUrl: fullUrl,
+    vars: { ho: host, key, page },
+    baseUrl,
     bookSource: source,
   }
 
@@ -90,7 +177,7 @@ export async function searchSource(
     const name = strVal(evaluateRule(rule.name, doc, json, itemCtx)).trim()
     const author = strVal(evaluateRule(rule.author, doc, json, itemCtx)).trim()
     const bookUrlRaw = strVal(evaluateRule(rule.bookUrl, doc, json, itemCtx)).trim()
-    const bookUrl = resolveUrl(fullUrl, bookUrlRaw)
+    const bookUrl = resolveUrl(baseUrl, bookUrlRaw)
     if (!isResolvedSearchValue(name) || (author && !isResolvedSearchValue(author))) continue
     if (!isResolvedSearchValue(bookUrlRaw) || !bookUrl) continue
 
@@ -98,7 +185,7 @@ export async function searchSource(
       name,
       author,
       bookUrl,
-      coverUrl: rule.coverUrl ? resolveUrl(fullUrl, strVal(evaluateRule(rule.coverUrl, doc, json, itemCtx))) : undefined,
+      coverUrl: rule.coverUrl ? resolveUrl(baseUrl, strVal(evaluateRule(rule.coverUrl, doc, json, itemCtx))) : undefined,
       intro: rule.intro ? strVal(evaluateRule(rule.intro, doc, json, itemCtx)) : undefined,
       kind: rule.kind ? strVal(evaluateRule(rule.kind, doc, json, itemCtx)) : undefined,
       lastChapter: rule.lastChapter ? strVal(evaluateRule(rule.lastChapter, doc, json, itemCtx)) : undefined,
@@ -107,28 +194,89 @@ export async function searchSource(
       source,
     })
   }
+
+  // 2. 兜底：部分小说站精确搜书时会直接 302 跳转到书籍详情页（bookList 为空但 ruleBookInfo 命中）
+  if (results.length === 0 && source.ruleBookInfo?.name) {
+    const infoName = strVal(evaluateRule(source.ruleBookInfo.name, doc, json, ctx)).trim()
+    if (isResolvedSearchValue(infoName)) {
+      const infoAuthor = source.ruleBookInfo.author
+        ? strVal(evaluateRule(source.ruleBookInfo.author, doc, json, ctx)).trim()
+        : ''
+      results.push({
+        name: infoName,
+        author: isResolvedSearchValue(infoAuthor) ? infoAuthor : '',
+        bookUrl: baseUrl,
+        coverUrl: source.ruleBookInfo.coverUrl
+          ? resolveUrl(baseUrl, strVal(evaluateRule(source.ruleBookInfo.coverUrl, doc, json, ctx)))
+          : undefined,
+        intro: source.ruleBookInfo.intro
+          ? strVal(evaluateRule(source.ruleBookInfo.intro, doc, json, ctx))
+          : undefined,
+        lastChapter: source.ruleBookInfo.lastChapter
+          ? strVal(evaluateRule(source.ruleBookInfo.lastChapter, doc, json, ctx))
+          : undefined,
+        origin: source.bookSourceName,
+        source,
+      })
+    }
+  }
+
   return results
 }
 
-/** 从 doc 或 json 中按 bookList 规则取出元素列表 */
+/** 从 doc 或 json 中按 bookList / chapterList 规则取出元素列表（完整支持多级 @、倒序 -、XPath、JSONPath、@js:） */
 function queryList(
   doc: Document | null,
   json: unknown,
-  bookListRule: string,
+  listRule: string,
   ctx: Record<string, unknown>,
 ): any[] {
-  const rule = bookListRule.trim()
-  // JSON 书源：bookList 是 JSONPath
-  if (rule.startsWith('@json:') || rule.startsWith('$')) {
-    const v = evaluateRule(rule, doc, json, ctx)
-    return Array.isArray(v) ? v : v != null ? [v] : []
+  let rule = listRule.trim()
+  if (!rule) return []
+
+  let reverse = false
+  if (rule.startsWith('-') && !rule.startsWith('--')) {
+    reverse = true
+    rule = rule.slice(1).trim()
   }
-  // HTML 书源：bookList 是 CSS 选择器
+
+  const finalize = (items: any[]) => (reverse ? [...items].reverse() : items)
+
+  // 纯 JS 规则返回数组
+  if (rule.startsWith('js:') || rule.startsWith('@js:') || rule.startsWith('<js>')) {
+    const v = evaluateRule(rule, doc, json, ctx)
+    return finalize(Array.isArray(v) ? v : v != null ? [v] : [])
+  }
+
+  // 尾部管道 @js:
+  const pipe = splitTrailingJs(rule)
+  if (pipe) {
+    const baseItems = pipe.prefix ? queryList(doc, json, pipe.prefix, ctx) : []
+    const v = runJsRule(pipe.js, {
+      result: baseItems,
+      baseUrl: typeof ctx.baseUrl === 'string' ? ctx.baseUrl : '',
+      vars: (ctx.vars as Record<string, unknown>) ?? {},
+      bookSource: ctx.bookSource,
+    })
+    return finalize(Array.isArray(v) ? v : v != null ? [v] : [])
+  }
+
+  // JSON 书源：JSONPath
+  if (rule.startsWith('@json:') || rule.startsWith('@JSON:') || rule.startsWith('$')) {
+    const v = evaluateRule(rule, doc, json, ctx)
+    return finalize(Array.isArray(v) ? v : v != null ? [v] : [])
+  }
+
+  // XPath 列表
+  if (rule.startsWith('@xpath:') || rule.startsWith('@XPath:') || rule.startsWith('@XPATH:') || rule.startsWith('//') || rule.startsWith('.//')) {
+    if (!doc) return []
+    const xp = rule.replace(/^@xpath:/i, '')
+    return finalize(queryElementsByXPath(doc, xp))
+  }
+
+  // HTML 书源：完整多级 Legado CSS（支持 id.list@tag.dd!0、class.grid@tag.tr!0、&&、||）
   if (!doc) return []
-  // 用 queryByCssRule 取出所有匹配元素（而不是只取第一个）
-  // 这里需要「元素列表」，用标准 querySelectorAll
-  const selector = legadoCssToSelector(rule)
-  return Array.from(doc.querySelectorAll(selector))
+  return finalize(queryElementsByCssRule(doc, rule))
 }
 
 /**
@@ -139,15 +287,37 @@ export async function getBookInfo(
   bookUrl: string,
 ): Promise<BookInfo> {
   const host = urlHost(source.bookSourceUrl)
-  const { doc, json } = await fetchSource(source, bookUrl)
+  const { doc, json, text, baseUrl } = await fetchSource(source, bookUrl)
   const rule = source.ruleBookInfo
-  const ctx = { vars: { ho: host }, baseUrl: bookUrl, bookSource: source }
+  const ctx: Record<string, unknown> = { vars: { ho: host }, baseUrl, bookSource: source, result: json ?? text }
 
-  const name = rule?.name ? strVal(evaluateRule(rule.name, doc, json, ctx)) : ''
-  const author = rule?.author ? strVal(evaluateRule(rule.author, doc, json, ctx)) : ''
-  const intro = rule?.intro ? strVal(evaluateRule(rule.intro, doc, json, ctx)) : ''
-  const coverUrl = rule?.coverUrl ? resolveUrl(bookUrl, strVal(evaluateRule(rule.coverUrl, doc, json, ctx))) : ''
-  const tocUrl = rule?.tocUrl ? resolveUrl(bookUrl, strVal(evaluateRule(rule.tocUrl, doc, json, ctx))) : bookUrl
+  // 支持 ruleBookInfo.init（部分书源先用 init 提取 JSON 对象或子 DOM 容器）
+  let infoDoc = doc
+  let infoJson = json
+  if (rule?.init) {
+    const initVal = evaluateRule(rule.init, doc, json, ctx)
+    if (initVal && typeof initVal === 'object') {
+      ctx.result = initVal
+      if (!(typeof (initVal as any).querySelectorAll === 'function')) {
+        infoJson = initVal
+      }
+    } else if (typeof initVal === 'string' && initVal.trim()) {
+      ctx.result = initVal
+      const t = initVal.trim()
+      if (t.startsWith('{') || t.startsWith('[')) {
+        try { infoJson = JSON.parse(t) } catch { infoDoc = parseHtml(t) }
+      } else {
+        infoDoc = parseHtml(t)
+      }
+    }
+  }
+
+  const name = rule?.name ? strVal(evaluateRule(rule.name, infoDoc, infoJson, ctx)) : ''
+  const author = rule?.author ? strVal(evaluateRule(rule.author, infoDoc, infoJson, ctx)) : ''
+  const intro = rule?.intro ? strVal(evaluateRule(rule.intro, infoDoc, infoJson, ctx)) : ''
+  const coverUrl = rule?.coverUrl ? resolveUrl(baseUrl, strVal(evaluateRule(rule.coverUrl, infoDoc, infoJson, ctx))) : ''
+  const tocUrlRaw = rule?.tocUrl ? strVal(evaluateRule(rule.tocUrl, infoDoc, infoJson, ctx)) : ''
+  const tocUrl = tocUrlRaw ? resolveUrl(baseUrl, tocUrlRaw) : baseUrl
 
   return {
     name: name || '',
@@ -155,9 +325,9 @@ export async function getBookInfo(
     intro: intro || undefined,
     coverUrl: coverUrl || undefined,
     tocUrl,
-    kind: rule?.kind ? strVal(evaluateRule(rule.kind, doc, json, ctx)) : undefined,
-    lastChapter: rule?.lastChapter ? strVal(evaluateRule(rule.lastChapter, doc, json, ctx)) : undefined,
-    wordCount: rule?.wordCount ? strVal(evaluateRule(rule.wordCount, doc, json, ctx)) : undefined,
+    kind: rule?.kind ? strVal(evaluateRule(rule.kind, infoDoc, infoJson, ctx)) : undefined,
+    lastChapter: rule?.lastChapter ? strVal(evaluateRule(rule.lastChapter, infoDoc, infoJson, ctx)) : undefined,
+    wordCount: rule?.wordCount ? strVal(evaluateRule(rule.wordCount, infoDoc, infoJson, ctx)) : undefined,
   }
 }
 
@@ -169,11 +339,11 @@ export async function getToc(
   tocUrl: string,
 ): Promise<ChapterItem[]> {
   const host = urlHost(source.bookSourceUrl)
-  const { doc, json } = await fetchSource(source, tocUrl)
+  const { doc, json, baseUrl } = await fetchSource(source, tocUrl)
   const rule = source.ruleToc
   if (!rule?.chapterList) return []
 
-  const ctx = { vars: { ho: host }, baseUrl: tocUrl, bookSource: source }
+  const ctx = { vars: { ho: host }, baseUrl, bookSource: source }
   const listElements = queryList(doc, json, rule.chapterList, ctx)
 
   const chapters: ChapterItem[] = []
@@ -181,7 +351,7 @@ export async function getToc(
     const itemCtx = { ...ctx, result: el }
     const name = strVal(evaluateRule(rule.chapterName, doc, json, itemCtx))
     const urlRaw = strVal(evaluateRule(rule.chapterUrl, doc, json, itemCtx))
-    const url = resolveUrl(tocUrl, urlRaw)
+    const url = resolveUrl(baseUrl, urlRaw)
     if (!name || !url) continue
     chapters.push({
       name,
@@ -202,18 +372,18 @@ export async function getContent(
   chapterUrl: string,
 ): Promise<ChapterContent> {
   const host = urlHost(source.bookSourceUrl)
-  const { doc, json } = await fetchSource(source, chapterUrl)
+  const { doc, json, baseUrl } = await fetchSource(source, chapterUrl)
   const rule = source.ruleContent
   if (!rule?.content) return { text: '' }
 
-  const ctx = { vars: { ho: host }, baseUrl: chapterUrl, bookSource: source }
+  const ctx = { vars: { ho: host }, baseUrl, bookSource: source }
   const text = strVal(evaluateRule(rule.content, doc, json, ctx))
 
   // 下一章 URL（多页正文）
   let nextUrl: string | undefined
   if (rule.nextContentUrl) {
     const n = strVal(evaluateRule(rule.nextContentUrl, doc, json, ctx))
-    if (n) nextUrl = resolveUrl(chapterUrl, n)
+    if (n) nextUrl = resolveUrl(baseUrl, n)
   }
 
   return { text, nextUrl }
@@ -263,9 +433,6 @@ export async function getFullContent(
 
 /**
  * 多源并行搜索，按书名+作者合并结果。
- * @param sources 启用的书源列表
- * @param key 关键词
- * @returns 合并去重后的结果（每条附带来源书源）
  */
 export async function searchAllSources(
   sources: BookSource[],
@@ -274,8 +441,7 @@ export async function searchAllSources(
   const enabled = sources.filter(s => s.enabled !== false)
   const tasks = enabled.map(async source => {
     try {
-      const results = await searchSource(source, key)
-      return results
+      return await searchSource(source, key)
     } catch (err) {
       console.warn(`[book-source] 搜索 ${source.bookSourceName} 失败`, err)
       return []
@@ -285,7 +451,6 @@ export async function searchAllSources(
   const all = await Promise.all(tasks)
   const flat = all.flat()
 
-  // 按 书名|作者 合并去重，保留第一个出现的（同时记录来源）
   const seen = new Map<string, SearchResultBook>()
   for (const book of flat) {
     const k = `${book.name}|${book.author}`
@@ -315,7 +480,6 @@ export async function searchAllSourcesMerged(
   const all = await Promise.all(tasks)
   const flat = all.flat()
 
-  // 按 书名|作者 分组
   const grouped = new Map<string, SearchResultBook[]>()
   for (const book of flat) {
     const k = `${book.name}|${book.author}`
@@ -357,18 +521,28 @@ export interface SourceCheckResult {
   elapsedMs: number
 }
 
+/** 提取书源自带的测试关键词（Legado `checkKeyWord` 格式常为 `书名` 或 `书名##预期结果`） */
+function extractCheckKeywords(source: BookSource, fallbackKey?: string): string[] {
+  const list: string[] = []
+  const raw = source.ruleSearch?.checkKeyWord?.trim()
+  if (raw) {
+    const first = raw.split('##')[0].trim()
+    if (first) list.push(first)
+  }
+  if (fallbackKey?.trim()) list.push(fallbackKey.trim())
+  // 兜底常用词：兼容男频/女频/轻小说/综合站，避免单测「斗破苍穹」误杀其他垂类书源
+  for (const k of ['斗破苍穹', '诡秘', '我']) {
+    if (!list.includes(k)) list.push(k)
+  }
+  return list.slice(0, 3)
+}
+
 /**
- * 书源健康检测：用测试关键词做一次真实搜索，判断源是否仍可用。
- *
- * 判定标准：
- *  - 源缺少 searchUrl 或 ruleSearch.bookList → 直接判为「规则不完整」
- *  - 搜索抛错 → 「请求失败」
- *  - 搜索成功但结果为空 → 「搜索无结果」（可能源失效或关键词不对）
- *  - 结果 >= 1 → 可用
+ * 书源健康检测：优先使用书源自带 checkKeyWord，无结果时用备用通用词补测，减少垂类书源误判。
  */
 export async function checkSource(
   source: BookSource,
-  key = '斗破苍穹',
+  key?: string,
 ): Promise<SourceCheckResult> {
   const started = Date.now()
   const done = (ok: boolean, message: string, count = 0): SourceCheckResult => ({
@@ -382,13 +556,34 @@ export async function checkSource(
     return done(false, '规则不完整（缺搜索 URL 或 bookList）')
   }
 
-  try {
-    const results = await searchSource(source, key)
-    if (results.length > 0) {
-      return done(true, '可用', results.length)
-    }
-    return done(false, '搜索无结果（源可能已失效）', 0)
-  } catch (err) {
-    return done(false, `请求失败：${String(err).slice(0, 80)}`)
+  const parsedReq = parseLegadoRequestUrl(source.searchUrl)
+  if (parsedReq.webView) {
+    return done(false, '该源需 WebView 渲染（暂不支持）')
   }
+
+  const keywords = extractCheckKeywords(source, key)
+  let lastErr: unknown = null
+
+  for (const kw of keywords) {
+    try {
+      const results = await searchSource(source, kw)
+      if (results.length > 0) {
+        return done(true, '可用', results.length)
+      }
+    } catch (err) {
+      lastErr = err
+      const msg = String(err)
+      // 网络/HTTP 明确错误无需重复试其他关键词
+      if (/HTTP \d{3}|timeout|abort/i.test(msg)) break
+    }
+  }
+
+  if (lastErr) {
+    const msg = String(lastErr)
+    if (/timeout|abort/i.test(msg)) return done(false, '请求超时（源响应过慢或需代理）')
+    if (/HTTP 403|HTTP 503/i.test(msg)) return done(false, `被目标站拦截（${msg.match(/HTTP \d{3}/)?.[0] ?? '403'}）`)
+    return done(false, `请求失败：${msg.slice(0, 80)}`)
+  }
+
+  return done(false, '搜索无结果（可能需 JS 加密或规则已失效）', 0)
 }

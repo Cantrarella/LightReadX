@@ -7,7 +7,15 @@ import type { BookSource } from './types'
 export function sourceHeaders(source: BookSource): Record<string, string> {
   if (!source.header) return {}
   try {
-    return JSON.parse(source.header) as Record<string, string>
+    const parsed = JSON.parse(source.header)
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const out: Record<string, string> = {}
+      for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+        if (v != null) out[k] = String(v)
+      }
+      return out
+    }
+    return {}
   } catch {
     return {}
   }
@@ -26,31 +34,146 @@ export function urlHost(url: string): string {
 /** 相对 URL 转绝对 URL */
 export function resolveUrl(base: string, url: string): string {
   if (!url) return url
+  const trimmed = url.trim()
+  if (!trimmed) return ''
   // 已含协议
-  if (/^https?:\/\//i.test(url)) return url
+  if (/^https?:\/\//i.test(trimmed)) return trimmed
   // 协议相对 //xxx
-  if (url.startsWith('//')) {
+  if (trimmed.startsWith('//')) {
     const proto = base.startsWith('https') ? 'https:' : 'http:'
-    return proto + url
+    return proto + trimmed
   }
   // 相对路径
   try {
-    return new URL(url, base).href
+    return new URL(trimmed, base).href
   } catch {
-    return url
+    return trimmed
   }
 }
 
-/** 把 Legado CSS 规则转成标准 CSS 选择器（用于 bookList 定位元素列表） */
+/** Legado 扩展请求描述：`url,{"method":"POST","body":"...","headers":{...},"charset":"gbk"}` */
+export interface ParsedLegadoRequest {
+  url: string
+  method: 'GET' | 'POST'
+  body?: string
+  headers: Record<string, string>
+  charset?: string
+  webView?: boolean
+}
+
+function tryParseLooseJson(raw: string): Record<string, unknown> | null {
+  const s = raw.trim()
+  if (!s.startsWith('{') || !s.endsWith('}')) return null
+  try {
+    const obj = JSON.parse(s)
+    return obj && typeof obj === 'object' && !Array.isArray(obj) ? obj as Record<string, unknown> : null
+  } catch {
+    // 兼容单引号或未加引号键名（如 {method: 'POST', body: 'key=1'}）
+    try {
+      const normalized = s
+        .replace(/([{,]\s*)([A-Za-z_][\w$]*)(\s*:)/g, '$1"$2"$3')
+        .replace(/'([^'\\]*(?:\\.[^'\\]*)*)'/g, (_, inner: string) => `"${inner.replace(/"/g, '\\"')}"`)
+      const obj = JSON.parse(normalized)
+      return obj && typeof obj === 'object' && !Array.isArray(obj) ? obj as Record<string, unknown> : null
+    } catch {
+      return null
+    }
+  }
+}
+
+/**
+ * 解析 Legado 请求字符串，拆分 URL 与末尾的 `,{"method":"POST",...}` 选项对象。
+ * 找不到合法选项对象时原样作为 GET 请求返回。
+ */
+export function parseLegadoRequestUrl(raw: string): ParsedLegadoRequest {
+  const s = raw.trim()
+  const commaIdx = s.indexOf(',{')
+  if (commaIdx > 0) {
+    const urlPart = s.slice(0, commaIdx).trim()
+    const optPart = s.slice(commaIdx + 1).trim()
+    const opts = tryParseLooseJson(optPart)
+    if (opts) {
+      const methodRaw = typeof opts.method === 'string' ? opts.method.trim().toUpperCase() : 'GET'
+      const method: 'GET' | 'POST' = methodRaw === 'POST' ? 'POST' : 'GET'
+      const body = opts.body != null ? String(opts.body) : undefined
+      const headers: Record<string, string> = {}
+      if (opts.headers && typeof opts.headers === 'object' && !Array.isArray(opts.headers)) {
+        for (const [k, v] of Object.entries(opts.headers as Record<string, unknown>)) {
+          if (v != null) headers[k] = String(v)
+        }
+      } else if (typeof opts.headers === 'string') {
+        const parsedH = tryParseLooseJson(opts.headers)
+        if (parsedH) {
+          for (const [k, v] of Object.entries(parsedH)) {
+            if (v != null) headers[k] = String(v)
+          }
+        }
+      }
+      const charset = typeof opts.charset === 'string' && opts.charset.trim()
+        ? opts.charset.trim().toLowerCase()
+        : undefined
+      const webView = opts.webView === true || opts.webView === 'true'
+      return { url: urlPart, method, body, headers, charset, webView }
+    }
+  }
+  return { url: s, method: 'GET', headers: {} }
+}
+
+/**
+ * 按响应头、请求指定字符集或 HTML `<meta charset>` 智能解码字节流（解决 GBK/GB2312 中文站乱码）。
+ */
+export function decodeResponseBytes(
+  bytes: Uint8Array,
+  contentType = '',
+  hintCharset?: string,
+): string {
+  const detectFromHeader = (ct: string): string | null => {
+    const m = /charset\s*=\s*["']?([\w-]+)/i.exec(ct)
+    return m ? m[1].toLowerCase() : null
+  }
+  const normalizeCharset = (cs: string): string => {
+    if (cs === 'gb2312' || cs === 'gbk' || cs === 'gb_2312' || cs === 'x-gbk') return 'gb18030'
+    return cs
+  }
+
+  let charset = hintCharset ? normalizeCharset(hintCharset) : detectFromHeader(contentType)
+  if (charset) charset = normalizeCharset(charset)
+
+  // 先用检测到的编码或 UTF-8 解码
+  const tryDecode = (label: string): string | null => {
+    try {
+      return new TextDecoder(label).decode(bytes)
+    } catch {
+      return null
+    }
+  }
+
+  if (charset && charset !== 'utf-8' && charset !== 'utf8') {
+    const decoded = tryDecode(charset)
+    if (decoded !== null) return decoded
+  }
+
+  const utf8 = tryDecode('utf-8') ?? ''
+  // 若未明确指定编码，从 HTML 前 2KB 检查 <meta charset="gbk"> 或 content="text/html; charset=gb2312"
+  if (!charset) {
+    const head = utf8.slice(0, 2048)
+    const metaMatch = /<meta[^>]+charset\s*=\s*["']?\s*([\w-]+)/i.exec(head)
+    const metaCs = metaMatch ? normalizeCharset(metaMatch[1].toLowerCase()) : null
+    if (metaCs && metaCs !== 'utf-8' && metaCs !== 'utf8') {
+      const redecoded = tryDecode(metaCs)
+      if (redecoded !== null) return redecoded
+    }
+  }
+  return utf8
+}
+
+/** 把 Legado CSS 规则转成标准 CSS 选择器（兼容旧单测：仅取首段容器选择器） */
 export function legadoCssToSelector(rule: string): string {
   let s = rule.trim()
   if (s.startsWith('@css:')) return s.slice(5)
   // 只取第一个 @ 之前的部分（bookList 通常不含取值指令）
   s = s.split('@')[0]
   s = s.replace(/^class\./, '.').replace(/^id\./, '#').replace(/^tag\./, '')
-  // 去掉排除 !N（bookList 可能带 !0:1 排除子元素），以及末尾「独立」的 .N 索引。
-  // 注意：bookList 是容器选择器，按 Legado 惯例不取 .N 索引；这里只删纯数字结尾的
-  // 「点+数字」，但不动字母数字结尾的合法类名（如 .chapter1）。
   s = s.replace(/![\d:]+$/, '')
   return s
 }

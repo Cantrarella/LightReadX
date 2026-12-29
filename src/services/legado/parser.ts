@@ -166,30 +166,31 @@ function parseLegadoCss(rule: string): CssRulePart[] {
     let index: number | null = null
     const exclude: number[] = []
 
-    // 处理排除符 !N:M
-    const bangMatch = step.match(/!([0-9:]+)$/)
+    // 处理排除符 !N:M 或 !-1
+    const bangMatch = step.match(/!(-?\d+(?::-?\d+)*)$/)
     if (bangMatch) {
       exclude.push(...bangMatch[1].split(':').map(Number))
       step = step.slice(0, -bangMatch[0].length)
     }
 
-    // 处理索引 .N（取最后一个 .数字）
+    // 处理索引 .N 或 .-N（取最后一个 .数字）
     // 仅当 .数字 是一个「独立 token」时才当索引：
     //  - class.ch1 里 ch1 的 1 前面是 h，不是点，不受影响
     //  - text.123 这种纯数字文本匹配会被误判，需排除（.数字 前不是合法选择器前缀）
-    const idxMatch = step.match(/\.(\d+)$/)
+    const idxMatch = step.match(/\.(-?\d+)$/)
     if (idxMatch && !step.startsWith('text.')) {
       index = Number(idxMatch[1])
       step = step.slice(0, -idxMatch[0].length)
     }
 
-    // class.xxx → .xxx
+    // class.xxx → .xxx（多个空格分隔的类名如 class.item clearfix → .item.clearfix）
     if (step.startsWith('class.')) {
-      selector = '.' + step.slice(6)
+      const cls = step.slice(6).trim().split(/\s+/).filter(Boolean).map(c => '.' + c).join('')
+      selector = cls || '.' + step.slice(6)
     } else if (step.startsWith('id.')) {
-      selector = '#' + step.slice(3)
+      selector = '#' + step.slice(3).trim()
     } else if (step.startsWith('tag.')) {
-      selector = step.slice(4)
+      selector = step.slice(4).trim()
     } else if (step.startsWith('text.')) {
       // text.xxx 表示文本匹配，Legado 中较少用，转成 :contains
       selector = `:contains("${step.slice(5)}")`
@@ -207,6 +208,98 @@ function parseLegadoCss(rule: string): CssRulePart[] {
   }
 
   return parts
+}
+
+function safeQueryAll(root: ParentNode, selector: string): Element[] {
+  const s = selector.trim()
+  if (!s) return []
+  // 兼容 Legado 少见的 :contains("...") 伪类
+  const containsMatch = /^([^:]*):contains\((['"]?)(.*?)\2\)$/i.exec(s)
+  if (containsMatch) {
+    const baseSel = containsMatch[1].trim() || '*'
+    const needle = containsMatch[3]
+    try {
+      return Array.from(root.querySelectorAll(baseSel)).filter(el => (el.textContent ?? '').includes(needle))
+    } catch {
+      return []
+    }
+  }
+  try {
+    return Array.from(root.querySelectorAll(s))
+  } catch {
+    return []
+  }
+}
+
+function applyIndexAndExclude(list: Element[], exclude: number[], index: number | null): Element[] {
+  let out = list
+  if (exclude.length > 0) {
+    const len = out.length
+    const skip = new Set(exclude.map(n => (n < 0 ? len + n : n)))
+    out = out.filter((_, idx) => !skip.has(idx))
+  }
+  if (index !== null) {
+    const resolved = index < 0 ? out.length + index : index
+    out = resolved >= 0 && resolved < out.length ? [out[resolved]] : []
+  }
+  return out
+}
+
+/**
+ * 在 DOM 中按 Legado 多级 CSS 规则返回匹配的元素列表（供 bookList / chapterList 使用）。
+ * 完整支持：
+ *  - 倒序前缀 `-`（如 `-id.list@tag.dd`）
+ *  - 多级 `@` 链式（如 `id.list@tag.dd!0:1`、`class.grid@tag.tr!0`）
+ *  - `@css:` 标准 CSS 选择器
+ *  - `&&`（合并多组元素）与 `||`（取第一个非空列表）
+ */
+export function queryElementsByCssRule(doc: Document, rule: string, scope?: Element | null): Element[] {
+  let r = rule.trim()
+  if (!r) return []
+  let reverse = false
+  if (r.startsWith('-') && !r.startsWith('--')) {
+    reverse = true
+    r = r.slice(1).trim()
+  }
+
+  const orParts = splitTopLevel(r, '||')
+  if (orParts.length > 1) {
+    for (const part of orParts) {
+      const list = queryElementsByCssRule(doc, part, scope)
+      if (list.length > 0) return reverse ? [...list].reverse() : list
+    }
+    return []
+  }
+
+  const andParts = splitTopLevel(r, '&&')
+  if (andParts.length > 1) {
+    const merged: Element[] = []
+    for (const part of andParts) {
+      merged.push(...queryElementsByCssRule(doc, part, scope))
+    }
+    return reverse ? merged.reverse() : merged
+  }
+
+  const parts = parseLegadoCss(r)
+  if (parts.length === 0) return []
+
+  let currentElements: Element[] = []
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i]
+    if (i === 0) {
+      currentElements = safeQueryAll(scope ?? doc, part.selector)
+    } else {
+      const next: Element[] = []
+      for (const el of currentElements) {
+        next.push(...safeQueryAll(el, part.selector))
+      }
+      currentElements = next
+    }
+    currentElements = applyIndexAndExclude(currentElements, part.exclude, part.index)
+    if (currentElements.length === 0) break
+  }
+
+  return reverse ? [...currentElements].reverse() : currentElements
 }
 
 /**
@@ -230,31 +323,34 @@ export function queryByCssRule(doc: Document, rule: string, scope?: Element | nu
     if (i === 0) {
       // 第一步：从 scope（若提供）或 doc 全局选择
       const root: ParentNode = scope ?? doc
-      currentElements = Array.from(root.querySelectorAll(part.selector))
+      currentElements = safeQueryAll(root, part.selector)
     } else {
       // 后续步骤：在当前元素集合内部继续选择
       const next: Element[] = []
       for (const el of currentElements) {
-        next.push(...Array.from(el.querySelectorAll(part.selector)))
+        next.push(...safeQueryAll(el, part.selector))
       }
       currentElements = next
     }
 
-    // 排除
+    // 排除（支持负索引）
     if (part.exclude.length > 0) {
-      currentElements = currentElements.filter((_, idx) => !part.exclude.includes(idx))
+      const len = currentElements.length
+      const skip = new Set(part.exclude.map(n => (n < 0 ? len + n : n)))
+      currentElements = currentElements.filter((_, idx) => !skip.has(idx))
     }
 
-    // 索引（取第 N 个，0 基）
+    // 索引（取第 N 个，0 基，支持负索引）
     if (part.index !== null && !isLast) {
-      currentElements = part.index < currentElements.length ? [currentElements[part.index]] : []
+      const resolved = part.index < 0 ? currentElements.length + part.index : part.index
+      currentElements = resolved >= 0 && resolved < currentElements.length ? [currentElements[resolved]] : []
     }
 
     // 最后一步：如果是取值指令，直接返回；否则取文本
     if (isLast) {
       if (part.index !== null) {
-        // 最后一步的索引：取该索引元素的文本
-        const el = currentElements[part.index]
+        const resolved = part.index < 0 ? currentElements.length + part.index : part.index
+        const el = resolved >= 0 && resolved < currentElements.length ? currentElements[resolved] : undefined
         if (!el) return ''
         return part.extract ? extractValue(el, part.extract) : el.textContent?.trim() ?? ''
       }
@@ -311,21 +407,45 @@ function extractValue(el: Element, directive: string): string {
 // XPath 支持
 // ---------------------------------------------------------------------------
 
+/** 用 XPath 查询匹配的节点列表（供 bookList / chapterList 使用） */
+export function queryElementsByXPath(doc: Document, xpath: string, scope?: Element | null): Element[] {
+  const ctxNode: Node = scope ?? doc
+  const run = (resolver: XPathNSResolver | null): Element[] => {
+    const snap = doc.evaluate(xpath, ctxNode, resolver, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null)
+    const out: Element[] = []
+    for (let i = 0; i < snap.snapshotLength; i++) {
+      const node = snap.snapshotItem(i)
+      if (node && node.nodeType === 1) out.push(node as Element)
+    }
+    return out
+  }
+  try {
+    return run(null)
+  } catch {
+    try {
+      return run(((prefix: string) => (prefix === 'x' ? 'http://www.w3.org/1999/xhtml' : null)) as XPathNSResolver)
+    } catch {
+      return []
+    }
+  }
+}
+
 /**
  * 用 XPath 在 Document 上求值。
  * 浏览器原生支持 XPath（document.evaluate），但需要 XHTML 命名空间处理。
  */
-export function queryByXPath(doc: Document, xpath: string): string {
+export function queryByXPath(doc: Document, xpath: string, scope?: Element | null): string {
+  const ctxNode: Node = scope ?? doc
   try {
     // 尝试标准 XPath
-    const result = doc.evaluate(xpath, doc, null, XPathResult.STRING_TYPE, null)
+    const result = doc.evaluate(xpath, ctxNode, null, XPathResult.STRING_TYPE, null)
     return result.stringValue.trim()
   } catch {
     // XHTML 命名空间场景：给元素加默认命名空间
     try {
       const resolver = (prefix: string) =>
         prefix === 'x' ? 'http://www.w3.org/1999/xhtml' : null
-      const result = doc.evaluate(xpath, doc, resolver as XPathNSResolver, XPathResult.STRING_TYPE, null)
+      const result = doc.evaluate(xpath, ctxNode, resolver as XPathNSResolver, XPathResult.STRING_TYPE, null)
       return result.stringValue.trim()
     } catch {
       return ''
@@ -601,7 +721,8 @@ export function runJsRule(
 
   if (!code) return ctx.result ?? ''
 
-  // 构建降级的 java 桥
+  // 构建降级的 java 桥（补齐 Legado 常见工具方法）
+  const mem = ctx.vars ?? {}
   const java = {
     timeFormat: (ts: unknown, pattern?: string) => {
       const ms = typeof ts === 'number' ? ts : Number(ts)
@@ -609,7 +730,28 @@ export function runJsRule(
       const d = new Date(ms < 1e12 ? ms * 1000 : ms)
       return formatJavaDate(d, pattern ?? 'yyyy-MM-dd')
     },
-    getString: (v: unknown) => (v == null ? '' : String(v)),
+    getString: (v: unknown) => {
+      if (v == null) return ''
+      const s = String(v)
+      if (s.startsWith('$') && ctx.result && typeof ctx.result === 'object') {
+        const hit = queryByJsonPath(ctx.result, s)
+        return hit == null ? '' : String(hit)
+      }
+      return s
+    },
+    put: (k: string, v: unknown) => { mem[k] = v; return v },
+    get: (k: string) => (k in mem ? String(mem[k] ?? '') : ''),
+    base64Decode: (s: string) => {
+      try { return decodeURIComponent(escape(atob(String(s)))) } catch {
+        try { return atob(String(s)) } catch { return String(s) }
+      }
+    },
+    base64Encode: (s: string) => {
+      try { return btoa(unescape(encodeURIComponent(String(s)))) } catch {
+        try { return btoa(String(s)) } catch { return String(s) }
+      }
+    },
+    encodeURI: (s: string) => encodeURIComponent(String(s)),
     // importPackage 等无法在纯 JS 实现，返回空对象，脚本若依赖会报错（外部捕获）
     importPackage: () => {},
   }
@@ -778,6 +920,20 @@ function evaluateSingleRule(
 
   const rule = r.trim()
 
+  // 支持「取值规则 + 尾部 @js: / <js>...</js> 管道脚本」（现代 Legado 书源极常见）
+  const pipeJs = splitTrailingJs(rule)
+  if (pipeJs) {
+    const baseVal = pipeJs.prefix
+      ? evaluateSingleRule(pipeJs.prefix, doc, jsonObj, ctx)
+      : ctx.result
+    return runJsRule(pipeJs.js, {
+      result: baseVal,
+      baseUrl: ctx.baseUrl,
+      vars: mergedVars,
+      bookSource: ctx.bookSource,
+    })
+  }
+
   // 分离「取值规则」与「## 清洗规则」
   const { extractRule, cleanRule } = splitCleanRule(rule)
 
@@ -799,10 +955,14 @@ function evaluateSingleRule(
       return cleanRule && typeof v === 'string' ? applyReplaceRule(v, cleanRule) : v
     }
   }
-  // @xpath: XPath
-  if (extractRule.startsWith('@xpath:') || extractRule.startsWith('@XPath:') || extractRule.startsWith('@XPATH:')) {
+  // @xpath: XPath（或 // 开头的裸 XPath）
+  if (extractRule.startsWith('@xpath:') || extractRule.startsWith('@XPath:') || extractRule.startsWith('@XPATH:') || extractRule.startsWith('//') || extractRule.startsWith('.//')) {
     if (!doc) return null
-    const v = queryByXPath(doc, extractRule.replace(/^@xpath:/i, ''))
+    const scopeEl = (ctx.result && typeof ctx.result === 'object' && typeof (ctx.result as any).querySelectorAll === 'function')
+      ? ctx.result as Element
+      : null
+    const xp = extractRule.replace(/^@xpath:/i, '')
+    const v = queryByXPath(doc, xp, scopeEl)
     return cleanRule ? applyReplaceRule(v, cleanRule) : v
   }
   // js: / @js:
@@ -864,6 +1024,25 @@ function evaluateSingleRule(
   }
 
   return value
+}
+
+/** 拆分尾部管道 JS：`规则\n@js:xxx`、`规则@js:xxx` 或 `规则<js>xxx</js>` */
+export function splitTrailingJs(rule: string): { prefix: string; js: string } | null {
+  const s = rule.trim()
+  if (s.startsWith('js:') || s.startsWith('@js:') || s.startsWith('<js>')) return null
+  const tagIdx = s.indexOf('<js>')
+  if (tagIdx > 0 && s.endsWith('</js>')) {
+    return { prefix: s.slice(0, tagIdx).trim(), js: s.slice(tagIdx) }
+  }
+  const atJsIdx = s.indexOf('@js:')
+  if (atJsIdx > 0) {
+    return { prefix: s.slice(0, atJsIdx).trim(), js: s.slice(atJsIdx) }
+  }
+  const nlJsIdx = s.indexOf('\njs:')
+  if (nlJsIdx > 0) {
+    return { prefix: s.slice(0, nlJsIdx).trim(), js: s.slice(nlJsIdx + 1) }
+  }
+  return null
 }
 
 /**
