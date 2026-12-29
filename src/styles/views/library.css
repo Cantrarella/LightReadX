@@ -193,9 +193,12 @@
 .grid.shelf-grid.density-large {
   row-gap: 36px;
 }
-/* 藏书使用统一默认封面时隐藏了外部书名与进度行，展架上移贴合书底 */
+/* 藏书使用统一默认封面时隐藏了外部书名与进度行，用 padding-bottom 留出完整呼吸灯柔光区，避免负 bottom 被裁切 */
+.shelf-rows.uniform-covers .shelf-row {
+  padding-bottom: 14px;
+}
 .shelf-rows.uniform-covers .gallery-shelf {
-  bottom: -14px;
+  bottom: 0;
 }
 .density-pills {
   display: inline-flex;
