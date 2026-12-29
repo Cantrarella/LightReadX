@@ -1,15 +1,20 @@
 <script lang="ts">
+import { ref as vueRef } from 'vue'
 import type { MergedSearchBook, BookSourceEntry, ChapterItem } from '../services/legado/types'
 
 /**
- * 模块级会话态：切到藏书/漫画/设置再切回「书源」页时保留当前搜书结果、目录与正在读的章节，
- * 同时让组件正常卸载清理键盘/滚动监听，避免跨页误触发快捷键。
+ * 模块级会话态：切到藏书/漫画/设置再切回「书源」页时保留当前搜书状态（含在途搜索不中断）、
+ * 目录与正在读的章节，同时让组件正常卸载清理键盘/滚动监听，避免跨页误触发快捷键。
  */
+const sharedSearchKey = vueRef('')
+const sharedSearching = vueRef(false)
+const sharedSearchError = vueRef('')
+const sharedHasSearched = vueRef(false)
+const sharedResults = vueRef<MergedSearchBook[]>([])
+let sharedSearchSeq = 0
+
 interface BookSourceSession {
   view: 'search' | 'detail' | 'reader'
-  searchKey: string
-  hasSearched: boolean
-  results: MergedSearchBook[]
   currentBook: MergedSearchBook | null
   selectedEntry: BookSourceEntry | null
   chapters: ChapterItem[]
@@ -22,9 +27,6 @@ interface BookSourceSession {
 
 const savedSession: BookSourceSession = {
   view: 'search',
-  searchKey: '',
-  hasSearched: false,
-  results: [],
   currentBook: null,
   selectedEntry: null,
   chapters: [],
@@ -111,13 +113,13 @@ function nextToken(): number {
 }
 
 // ---------------------------------------------------------------------------
-// 搜索
+// 搜索（挂在模块级响应式状态上，切到其他页面再切回不会中断在途搜书）
 // ---------------------------------------------------------------------------
-const searchKey = ref(savedSession.searchKey)
-const searching = ref(false)
-const searchError = ref('')
-const hasSearched = ref(savedSession.hasSearched)
-const results = ref<MergedSearchBook[]>(savedSession.results)
+const searchKey = sharedSearchKey
+const searching = sharedSearching
+const searchError = sharedSearchError
+const hasSearched = sharedHasSearched
+const results = sharedResults
 const brokenCovers = ref<Set<string>>(new Set())
 
 function markBrokenCover(url?: string) {
@@ -137,6 +139,11 @@ function shortCoverTitle(name: string): string {
   return s.length <= 10 ? s : s.slice(0, 10) + '…'
 }
 
+function cancelSearch() {
+  sharedSearchSeq++
+  searching.value = false
+}
+
 async function doSearch() {
   const key = searchKey.value.trim()
   if (!key) return
@@ -145,7 +152,7 @@ async function doSearch() {
     showManageDrawer.value = true
     return
   }
-  const token = nextToken()
+  const token = ++sharedSearchSeq
   searching.value = true
   hasSearched.value = true
   searchError.value = ''
@@ -153,28 +160,28 @@ async function doSearch() {
   savedSession.searchScrollTop = 0
   try {
     const merged = await searchAllSourcesMerged(store.enabledSources.map(r => r.source), key)
-    if (token !== requestSeq) return
+    if (token !== sharedSearchSeq) return
     results.value = merged
     if (merged.length === 0) {
       toast(t('bookSource.searchEmpty'), 'info')
     }
   } catch (err) {
-    if (token !== requestSeq) return
+    if (token !== sharedSearchSeq) return
     searchError.value = String(err)
     toast(t('bookSource.searchError', { msg: String(err) }), 'error')
   } finally {
-    if (token === requestSeq) searching.value = false
+    if (token === sharedSearchSeq) searching.value = false
   }
 }
 
 function cancelInFlight() {
   nextToken()
-  searching.value = false
   loadingToc.value = false
   loadingChapter.value = false
 }
 
 function resetSearchHome() {
+  cancelSearch()
   cancelInFlight()
   hasSearched.value = false
   results.value = []
@@ -807,9 +814,6 @@ function onKeydown(ev: KeyboardEvent) {
 
 function saveSessionState() {
   savedSession.view = view.value
-  savedSession.searchKey = searchKey.value
-  savedSession.hasSearched = hasSearched.value
-  savedSession.results = results.value
   savedSession.currentBook = currentBook.value
   savedSession.selectedEntry = selectedEntry.value
   savedSession.chapters = chapters.value
@@ -1006,6 +1010,7 @@ async function clearSources() {
     deleteConfirmOptions(t('bookSource.clearSources')),
   )
   if (!ok) return
+  cancelSearch()
   cancelInFlight()
   checkSeq++
   checkingId.value = null
