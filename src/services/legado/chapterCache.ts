@@ -34,6 +34,10 @@ interface ChapterCacheBackend {
   clear(bookKey: string): Promise<void>
   /** 删除单个章节缓存 */
   remove(bookKey: string, chapterUrl: string): Promise<void>
+  /** 统计所有已缓存章节的数量与占用字节数 */
+  stats(): Promise<{ count: number; bytes: number }>
+  /** 清空全部书源章节缓存 */
+  clearAll(): Promise<void>
 }
 
 // ---------------------------------------------------------------------------
@@ -70,6 +74,33 @@ class LocalStorageCache implements ChapterCacheBackend {
     const m = this.map(bookKey)
     delete m[chapterUrl]
     this.write(bookKey, m)
+  }
+  async stats() {
+    let count = 0
+    let bytes = 0
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i)
+        if (!k || !k.startsWith(LS_PREFIX)) continue
+        const raw = localStorage.getItem(k) ?? ''
+        bytes += raw.length * 2
+        try {
+          const parsed = JSON.parse(raw) as Record<string, unknown>
+          count += Object.keys(parsed).length
+        } catch { /* ignore */ }
+      }
+    } catch { /* ignore */ }
+    return { count, bytes }
+  }
+  async clearAll() {
+    try {
+      const keys: string[] = []
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i)
+        if (k && k.startsWith(LS_PREFIX)) keys.push(k)
+      }
+      for (const k of keys) localStorage.removeItem(k)
+    } catch { /* ignore */ }
   }
 }
 
@@ -134,6 +165,21 @@ class SqliteCache implements ChapterCacheBackend {
       'DELETE FROM book_chapters WHERE book_key = $1 AND chapter_url = $2',
       [bookKey, chapterUrl])
   }
+
+  async stats() {
+    const rows = await this.db.select<Array<{ cnt: number; bytes: number | null }>>(
+      'SELECT COUNT(*) AS cnt, SUM(LENGTH(CAST(text AS BLOB))) AS bytes FROM book_chapters',
+    )
+    const row = rows[0]
+    return {
+      count: Number(row?.cnt ?? 0),
+      bytes: Number(row?.bytes ?? 0),
+    }
+  }
+
+  async clearAll() {
+    await this.db.execute('DELETE FROM book_chapters')
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -184,4 +230,18 @@ export async function clearBookCache(bookKey: string): Promise<void> {
 export async function removeCachedChapter(bookKey: string, chapterUrl: string): Promise<void> {
   const b = await getBackend()
   await b.remove(bookKey, chapterUrl)
+}
+
+export async function chapterCacheStats(): Promise<{ count: number; bytes: number }> {
+  try {
+    const b = await getBackend()
+    return await b.stats()
+  } catch {
+    return { count: 0, bytes: 0 }
+  }
+}
+
+export async function clearAllChapterCache(): Promise<void> {
+  const b = await getBackend()
+  await b.clearAll()
 }

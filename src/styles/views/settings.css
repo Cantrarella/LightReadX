@@ -45,10 +45,6 @@
 .settings-confirm-body p + p { margin-top: 12px; }
 .modal-actions .btn { min-height: var(--control-h); }
 
-.ai-provider-hint { margin: 2px 0 0; color: var(--text-3); font-size: var(--fs-caption); line-height: 1.5; }
-.ai-fields .field:has(#ai-model) { grid-column: 1 / -1; }
-.ai-actions .btn, .ai-actions .link-btn { min-height: var(--control-h); }
-
 /* ================= 页面骨架 ================= */
 .settings {
   --nav-h: 52px;
@@ -467,25 +463,6 @@ h2:focus {
 .sync-toggles {
   margin-top: 10px;
   border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
-}
-.transfer-entry {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 2px 4px;
-  border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
-  color: var(--text-2);
-}
-.transfer-entry:hover {
-  text-decoration: none;
-  color: var(--brand);
-}
-.transfer-entry .toggle-text {
-  flex: 1;
-  min-width: 0;
-}
-.transfer-entry-chevron {
-  color: var(--text-3);
 }
 .sync-section {
   display: flex;

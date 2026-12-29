@@ -7,7 +7,7 @@
  * - 书源管理：右侧滑出抽屉（筛选 / 启停 / 批量检测 / 删除失效 / 导出 / 清空）+ 导入居中弹窗；
  * - 内置繁转简开关（复用项目内置 OpenCC t2cn），自动将繁体书源的书名、目录与正文转为简体。
  */
-import { computed, ref, onMounted, watch } from 'vue'
+import { computed, ref, onMounted, onBeforeUnmount, watch } from 'vue'
 import AppModal from '../components/AppModal.vue'
 import { useBookSourceStore, parseBookSourceJson } from '../stores/bookSource'
 import { searchAllSourcesMerged, checkSource } from '../services/legado/crawler'
@@ -282,7 +282,23 @@ function nextChapter() {
 const showManageDrawer = ref(false)
 const showImportModal = ref(false)
 const importMode = ref<'file' | 'url' | 'paste'>('file')
+const importDragging = ref(false)
 const importing = ref(false)
+
+async function onDropImportFile(ev: DragEvent) {
+  importDragging.value = false
+  const file = ev.dataTransfer?.files?.[0]
+  if (!file || importing.value) return
+  importing.value = true
+  try {
+    const text = await file.text()
+    if (text && doImport(text)) showImportModal.value = false
+  } catch (err) {
+    toast(t('bookSource.importFailed', { msg: String(err) }), 'error')
+  } finally {
+    importing.value = false
+  }
+}
 const importText = ref('')
 const importUrl = ref('')
 const importingUrl = ref(false)
@@ -293,8 +309,20 @@ const checkResults = ref<Record<string, { ok: boolean; message: string; count: n
 const checkingId = ref<string | null>(null)
 const checkingAll = ref(false)
 
+function onKeydown(ev: KeyboardEvent) {
+  if (ev.key !== 'Escape') return
+  if (showImportModal.value) return
+  if (showManageDrawer.value) { showManageDrawer.value = false; return }
+  if (showToc.value) { showToc.value = false }
+}
+
 onMounted(() => {
   store.load()
+  window.addEventListener('keydown', onKeydown)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKeydown)
 })
 
 const hasSources = computed(() => store.count > 0)
@@ -544,28 +572,27 @@ function doImport(text: string): boolean {
 
 <template>
   <div class="bs-page">
-    <!-- ================= 极简顶部栏（搜书 / 详情共用） ================= -->
-    <header v-if="view !== 'reader'" class="bs-topbar">
-      <div class="bs-topbar-left">
+    <!-- ================= 顶部吸顶栏（位置、字号、右侧窗口按钮留白与藏书/漫画页完全一致） ================= -->
+    <header v-if="view !== 'reader'" class="toolbar">
+      <div class="heading">
         <button v-if="view === 'detail'" type="button" class="btn btn-sm" @click="backToSearch">
           ← {{ t('bookSource.backToSearch') }}
         </button>
-        <button v-else-if="hasSearched" type="button" class="bs-brand-btn" @click="resetSearchHome">
-          {{ t('bookSource.title') }}
-        </button>
-        <span v-else class="bs-brand-text">{{ t('bookSource.title') }}</span>
+        <h1 v-else-if="!hasSearched">{{ t('bookSource.title') }}</h1>
+        <h1 v-else class="heading-clickable" @click="resetSearchHome">{{ t('bookSource.title') }}</h1>
       </div>
-      <div class="bs-topbar-right">
+      <div class="spacer" />
+      <div class="toolbar-actions">
         <button
           type="button"
-          class="btn btn-sm"
+          class="btn"
           :class="{ 'is-active-pill': t2sEnabled }"
           title="将繁体书源的书名、目录与正文自动转为简体"
           @click="t2sEnabled = !t2sEnabled"
         >
           繁→简 {{ t2sEnabled ? '开' : '关' }}
         </button>
-        <button type="button" class="btn btn-sm" @click="showManageDrawer = true">
+        <button type="button" class="btn" @click="showManageDrawer = true">
           {{ t('bookSource.manageSources') }}
           <span v-if="store.count" class="count-chip">{{ store.enabledSources.length }}/{{ store.count }}</span>
         </button>
@@ -941,49 +968,69 @@ function doImport(text: string): boolean {
       <div class="import-dialog">
         <div class="import-tabs" role="tablist">
           <button type="button" role="tab" :aria-selected="importMode === 'file'" :class="{ active: importMode === 'file' }" @click="importMode = 'file'">
-            {{ t('bookSource.importFile') }}
+            本地文件
           </button>
           <button type="button" role="tab" :aria-selected="importMode === 'url'" :class="{ active: importMode === 'url' }" @click="importMode = 'url'">
-            {{ t('bookSource.importFromUrl') }}
+            网络链接
           </button>
           <button type="button" role="tab" :aria-selected="importMode === 'paste'" :class="{ active: importMode === 'paste' }" @click="importMode = 'paste'">
-            {{ t('bookSource.importPaste') }}
+            粘贴 JSON
           </button>
         </div>
 
         <div v-if="importMode === 'file'" class="import-body">
-          <p class="import-hint">选择本地 `.json` 或 `.txt` 书源文件，自动识别并合并导入。</p>
-          <button type="button" class="btn btn-primary" :disabled="importing" @click="importFile">
-            {{ importing ? '导入中…' : t('bookSource.importFile') }}
+          <button
+            type="button"
+            class="import-dropzone"
+            :class="{ 'is-drag': importDragging }"
+            :disabled="importing"
+            @click="importFile"
+            @dragover.prevent="importDragging = true"
+            @dragleave.prevent="importDragging = false"
+            @drop.prevent="onDropImportFile"
+          >
+            <span class="import-drop-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 16V4m0 0-4 4m4-4 4 4" />
+                <path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+              </svg>
+            </span>
+            <span class="import-drop-title">{{ importing ? '正在读取并导入…' : '点击选择或拖拽书源文件到此处' }}</span>
+            <span class="import-drop-sub">支持 .json、.txt 格式，自动识别并去重合并</span>
           </button>
         </div>
 
         <div v-else-if="importMode === 'url'" class="import-body">
+          <label class="import-label" for="bs-import-url">书源订阅链接</label>
           <input
+            id="bs-import-url"
             v-model="importUrl"
             type="url"
-            class="input full"
+            class="import-field"
             :placeholder="t('bookSource.importUrlPlaceholder')"
-            :aria-label="t('bookSource.importUrlPlaceholder')"
             @keyup.enter="importFromUrl"
           />
+          <p class="import-hint">粘贴指向 Legado JSON 书源的直链地址（支持单个或合集）。</p>
           <div class="import-footer">
-            <button type="button" class="btn btn-primary" :disabled="importingUrl || !importUrl.trim()" @click="importFromUrl">
-              {{ importingUrl ? t('bookSource.importingUrl') : t('bookSource.importFromUrl') }}
+            <button type="button" class="btn btn-sm" @click="showImportModal = false">{{ t('common.cancel') }}</button>
+            <button type="button" class="btn btn-sm btn-primary" :disabled="importingUrl || !importUrl.trim()" @click="importFromUrl">
+              {{ importingUrl ? t('bookSource.importingUrl') : '立即导入' }}
             </button>
           </div>
         </div>
 
         <div v-else class="import-body">
+          <label class="import-label" for="bs-import-json">书源 JSON 内容</label>
           <textarea
+            id="bs-import-json"
             v-model="importText"
-            class="input full import-textarea"
+            class="import-field import-textarea"
             :placeholder="t('bookSource.pastePlaceholder')"
             rows="6"
-            :aria-label="t('bookSource.pastePlaceholder')"
           />
           <div class="import-footer">
-            <button type="button" class="btn btn-primary" :disabled="importing || !importText.trim()" @click="importPaste">
+            <button type="button" class="btn btn-sm" @click="showImportModal = false">{{ t('common.cancel') }}</button>
+            <button type="button" class="btn btn-sm btn-primary" :disabled="importing || !importText.trim()" @click="importPaste">
               {{ t('bookSource.importPaste') }}
             </button>
           </div>
@@ -996,50 +1043,73 @@ function doImport(text: string): boolean {
 <style scoped>
 .bs-page {
   min-height: 100%;
+  max-width: calc(var(--page-max) + 2 * var(--page-x));
+  margin: 0 auto;
   display: flex;
   flex-direction: column;
   padding: 0 var(--page-x) calc(var(--page-bottom) + var(--lr-safe-bottom));
 }
 
-/* ---- 极简顶部栏 ---- */
-.bs-topbar {
+/* ---- 顶部吸顶栏（对齐藏书页 / 漫画页） ---- */
+.toolbar {
   position: sticky;
   top: 0;
-  z-index: 10;
+  z-index: 20;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  max-width: 820px;
-  width: 100%;
-  margin: 0 auto;
-  padding: var(--page-top) 0 12px;
-  background: var(--bg);
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 0 calc(-1 * var(--page-x)) 18px;
+  padding: calc(var(--page-top) + 20px) calc(var(--page-x) + var(--chrome-inset-right, 0px)) 12px var(--page-x);
+  background: color-mix(in srgb, var(--bg) 78%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  backdrop-filter: blur(24px) saturate(1.4);
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
 }
 
-.bs-topbar-left,
-.bs-topbar-right {
+@media (prefers-reduced-transparency: reduce) {
+  .toolbar {
+    background: var(--bg);
+  }
+}
+
+.heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.toolbar h1 {
+  margin: 0;
+  font-size: var(--page-title);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  color: var(--text);
+}
+
+.heading-clickable {
+  cursor: pointer;
+}
+
+.heading-clickable:hover {
+  color: var(--brand);
+}
+
+.spacer {
+  flex: 1;
+}
+
+.toolbar-actions {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-.bs-brand-text,
-.bs-brand-btn {
-  font-size: var(--fs-md);
-  font-weight: var(--fw-semibold);
-  color: var(--text);
-}
-
-.bs-brand-btn {
-  border: 0;
-  background: transparent;
-  padding: 0;
-  cursor: pointer;
-}
-
-.bs-brand-btn:hover {
-  color: var(--brand);
+.toolbar .btn {
+  padding: 0 12px;
+  font-size: var(--fs-sm);
 }
 
 .count-chip {
@@ -1562,7 +1632,7 @@ function doImport(text: string): boolean {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 0;
+  padding: calc(var(--page-top) + 20px) var(--chrome-inset-right, 0px) 10px 0;
   background: var(--bg);
   border-bottom: 1px solid var(--border);
   margin-bottom: 18px;
@@ -1652,7 +1722,7 @@ function doImport(text: string): boolean {
   position: fixed;
   inset: 0;
   background: var(--overlay);
-  z-index: 60;
+  z-index: 1100;
 }
 
 .side-drawer {
@@ -1664,7 +1734,7 @@ function doImport(text: string): boolean {
   background: var(--card);
   border-left: 1px solid var(--border);
   box-shadow: var(--shadow-lg);
-  z-index: 61;
+  z-index: 1101;
   display: flex;
   flex-direction: column;
 }
@@ -1674,7 +1744,7 @@ function doImport(text: string): boolean {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 14px 16px;
+  padding: calc(var(--titlebar-h, 0px) + 12px) 16px 14px;
   border-bottom: 1px solid var(--border);
 }
 
@@ -1836,28 +1906,35 @@ function doImport(text: string): boolean {
 
 /* ---- 导入弹窗 ---- */
 .import-dialog {
+  padding: 16px 20px 22px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
 }
 
 .import-tabs {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
   gap: 4px;
-  padding: 3px;
+  padding: 4px;
   border-radius: var(--radius);
   background: var(--surface-2);
 }
 
 .import-tabs > button {
-  flex: 1;
-  padding: 6px 10px;
+  padding: 7px 10px;
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-2);
   font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
   cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+}
+
+.import-tabs > button:hover {
+  color: var(--text);
 }
 
 .import-tabs > button.active {
@@ -1870,24 +1947,92 @@ function doImport(text: string): boolean {
 .import-body {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
+}
+
+.import-dropzone {
+  width: 100%;
+  padding: 28px 18px;
+  border: 1.5px dashed var(--border-strong, var(--border));
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+}
+
+.import-dropzone:hover,
+.import-dropzone.is-drag {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.import-drop-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--brand-soft);
+  color: var(--brand);
+  display: grid;
+  place-items: center;
+}
+
+.import-drop-title {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  color: var(--text);
+}
+
+.import-drop-sub {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+
+.import-label {
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
+  color: var(--text-2);
+}
+
+.import-field {
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  outline: none;
+  box-sizing: border-box;
+}
+
+.import-field:focus {
+  border-color: var(--brand);
+  box-shadow: var(--ring);
 }
 
 .import-hint {
   margin: 0;
-  font-size: var(--fs-sm);
-  color: var(--text-2);
+  font-size: var(--fs-xs);
+  color: var(--text-3);
 }
 
 .import-textarea {
   resize: vertical;
+  min-height: 120px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: var(--fs-xs);
+  line-height: 1.55;
 }
 
 .import-footer {
   display: flex;
   justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
 }
 
 @media (max-width: 680px) {

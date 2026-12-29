@@ -458,57 +458,125 @@ export function queryByXPath(doc: Document, xpath: string, scope?: Element | nul
 // ---------------------------------------------------------------------------
 
 /**
- * 简化 JSONPath 求值，覆盖 Legado 常用语法：
- *   $.name / $.list[0].title / $.list[*].title / $.a.b
- * 返回原始值（字符串/数字/数组等）。
+ * JSONPath 求值，覆盖 Legado 常用语法：
+ *   $.name / $[*] / $[0] / $.list[0].title / $.list[*].title / $..list / $.data..chapters[*]
+ * 返回原始值（字符串/数字/数组等）；未命中返回 undefined。
  */
 export function queryByJsonPath(obj: unknown, path: string): unknown {
+  if (obj == null) return undefined
   if (path == null || path === '') return obj
   let s = path.trim()
-  if (s.startsWith('$.')) s = s.slice(2)
-  else if (s.startsWith('$')) s = s.slice(1)
+  if (s === '$') return obj
+  if (s.startsWith('$')) s = s.slice(1)
   if (!s) return obj
 
-  const tokens: Array<string | number> = []
-  // 按 . 分割，但保留方括号
-  const parts = s.split('.')
-  for (const p of parts) {
-    if (!p) continue
-    // 处理 [0] / [*] / ['key'] 后缀
-    const bracketMatch = p.match(/^(.+?)((?:\[[^\]]*\])+)$/)
-    if (bracketMatch) {
-      tokens.push(bracketMatch[1])
-      const brackets = bracketMatch[2].match(/\[[^\]]*\]/g) ?? []
-      for (const b of brackets) {
-        const inner = b.slice(1, -1).trim()
-        if (inner === '*') tokens.push('*')
-        else if (/^\d+$/.test(inner)) tokens.push(Number(inner))
-        else tokens.push(inner.replace(/^['"]|['"]$/g, ''))
+  type Step =
+    | { kind: 'prop'; key: string }
+    | { kind: 'descend'; key: string }
+    | { kind: 'index'; index: number }
+    | { kind: 'wildcard' }
+
+  const steps: Step[] = []
+  let i = 0
+  while (i < s.length) {
+    if (s.startsWith('..', i)) {
+      i += 2
+      let key = ''
+      while (i < s.length && s[i] !== '.' && s[i] !== '[') key += s[i++]
+      if (key === '*') steps.push({ kind: 'wildcard' })
+      else if (key) steps.push({ kind: 'descend', key })
+    } else if (s[i] === '.') {
+      i += 1
+      let key = ''
+      while (i < s.length && s[i] !== '.' && s[i] !== '[') key += s[i++]
+      if (key === '*') steps.push({ kind: 'wildcard' })
+      else if (key) steps.push({ kind: 'prop', key })
+    } else if (s[i] === '[') {
+      const end = s.indexOf(']', i)
+      if (end < 0) break
+      const inner = s.slice(i + 1, end).trim()
+      i = end + 1
+      if (inner === '*') steps.push({ kind: 'wildcard' })
+      else if (/^-?\d+$/.test(inner)) steps.push({ kind: 'index', index: Number(inner) })
+      else {
+        const key = inner.replace(/^['"]|['"]$/g, '')
+        if (key) steps.push({ kind: 'prop', key })
       }
     } else {
-      tokens.push(p)
+      let key = ''
+      while (i < s.length && s[i] !== '.' && s[i] !== '[') key += s[i++]
+      if (key === '*') steps.push({ kind: 'wildcard' })
+      else if (key) steps.push({ kind: 'prop', key })
     }
   }
 
-  let current: unknown = obj
-  for (const token of tokens) {
-    if (current == null) return undefined
-    if (token === '*') {
-      // 通配：返回数组所有元素
-      if (Array.isArray(current)) return current
-      return undefined
+  function collectDescend(node: unknown, key: string, out: unknown[]) {
+    if (node == null || typeof node !== 'object') return
+    if (Array.isArray(node)) {
+      for (const item of node) collectDescend(item, key, out)
+      return
     }
-    if (Array.isArray(current)) {
-      const idx = typeof token === 'number' ? token : -1
-      if (idx >= 0) current = current[idx]
-      else return undefined
-    } else if (typeof current === 'object') {
-      current = (current as Record<string, unknown>)[String(token)]
-    } else {
-      return undefined
-    }
+    const rec = node as Record<string, unknown>
+    if (key in rec && rec[key] !== undefined) out.push(rec[key])
+    for (const v of Object.values(rec)) collectDescend(v, key, out)
   }
-  return current
+
+  function evalSteps(current: unknown, idx: number): unknown {
+    if (current === undefined || current === null) return undefined
+    if (idx >= steps.length) return current
+    const step = steps[idx]
+
+    if (step.kind === 'wildcard') {
+      const items = Array.isArray(current)
+        ? current
+        : (typeof current === 'object' ? Object.values(current as Record<string, unknown>) : null)
+      if (!items) return undefined
+      if (idx === steps.length - 1) return items
+      const mapped: unknown[] = []
+      for (const item of items) {
+        const res = evalSteps(item, idx + 1)
+        if (res !== undefined) {
+          if (Array.isArray(res)) mapped.push(...res)
+          else mapped.push(res)
+        }
+      }
+      return mapped.length > 0 ? mapped : undefined
+    }
+
+    if (step.kind === 'descend') {
+      const found: unknown[] = []
+      collectDescend(current, step.key, found)
+      if (!found.length) return undefined
+      if (idx === steps.length - 1) {
+        if (found.length === 1) return found[0]
+        return found.flatMap(v => (Array.isArray(v) ? v : [v]))
+      }
+      const mapped: unknown[] = []
+      for (const f of found) {
+        const res = evalSteps(f, idx + 1)
+        if (res !== undefined) {
+          if (Array.isArray(res)) mapped.push(...res)
+          else mapped.push(res)
+        }
+      }
+      return mapped.length > 0 ? mapped : undefined
+    }
+
+    if (step.kind === 'index') {
+      if (!Array.isArray(current)) return undefined
+      const resolved = step.index < 0 ? current.length + step.index : step.index
+      return evalSteps(current[resolved], idx + 1)
+    }
+
+    // prop
+    if (Array.isArray(current)) return undefined
+    if (typeof current === 'object') {
+      return evalSteps((current as Record<string, unknown>)[step.key], idx + 1)
+    }
+    return undefined
+  }
+
+  return evalSteps(obj, 0)
 }
 
 // ---------------------------------------------------------------------------
@@ -839,6 +907,13 @@ export function evaluateRule(
 
   const vars = ctx.vars ?? {}
   const mergedVars: Record<string, unknown> = { ...vars }
+  // 展开 jsonObj 与当前对象 result 的字段，供 {{$.id}} / {{$.data.xxx}} 模板变量直接取值
+  if (jsonObj && typeof jsonObj === 'object' && !Array.isArray(jsonObj)) {
+    Object.assign(mergedVars, jsonObj as Record<string, unknown>)
+  }
+  if (ctx.result != null && typeof ctx.result === 'object' && !Array.isArray(ctx.result) && !(typeof (ctx.result as any).querySelectorAll === 'function')) {
+    Object.assign(mergedVars, ctx.result as Record<string, unknown>)
+  }
   if (ctx.result != null) mergedVars['result'] = ctx.result
   if (ctx.host) mergedVars['ho'] = ctx.host
   if (ctx.key != null) mergedVars['key'] = ctx.key
@@ -914,6 +989,13 @@ function evaluateSingleRule(
 ): unknown {
   const vars = ctx.vars ?? {}
   const mergedVars: Record<string, unknown> = { ...vars }
+  // 展开 jsonObj 与当前对象 result 的字段，供 {{$.id}} / {{$.data.xxx}} 模板变量直接取值
+  if (jsonObj && typeof jsonObj === 'object' && !Array.isArray(jsonObj)) {
+    Object.assign(mergedVars, jsonObj as Record<string, unknown>)
+  }
+  if (ctx.result != null && typeof ctx.result === 'object' && !Array.isArray(ctx.result) && !(typeof (ctx.result as any).querySelectorAll === 'function')) {
+    Object.assign(mergedVars, ctx.result as Record<string, unknown>)
+  }
   if (ctx.result != null) mergedVars['result'] = ctx.result
   if (ctx.host) mergedVars['ho'] = ctx.host
   if (ctx.key != null) mergedVars['key'] = ctx.key
@@ -937,23 +1019,17 @@ function evaluateSingleRule(
   // 分离「取值规则」与「## 清洗规则」
   const { extractRule, cleanRule } = splitCleanRule(rule)
 
-  // @json: JSONPath
-  if (extractRule.startsWith('@json:') || extractRule.startsWith('@JSON:')) {
+  // @json: JSONPath 或裸 JSONPath（$.xxx / $[*]）
+  // 优先对当前 result（bookList / chapterList 里取出的单个 JSON 对象）取值，取不到再回退顶层 jsonObj；
+  // 均未命中时必须返回 null，绝不能掉进纯文本分支把 "$.name" 原文当结果返回。
+  if (extractRule.startsWith('@json:') || extractRule.startsWith('@JSON:') || extractRule.startsWith('$')) {
     const path = extractRule.replace(/^@json:/i, '')
-    const v = queryByJsonPath(jsonObj, path)
-    return cleanRule && typeof v === 'string' ? applyReplaceRule(v, cleanRule) : v
-  }
-  // 裸 JSONPath（$.xxx）：部分 JSON 书源省略 @json: 前缀，直接写 $.title / $.author 等。
-  // 优先对当前 result（通常是 bookList 里取出的单个 JSON 对象）取值，
-  // 取不到再回退到顶层 jsonObj。
-  if (extractRule.startsWith('$')) {
     let v = ctx.result != null && typeof ctx.result === 'object' && !(typeof (ctx.result as any).querySelectorAll === 'function')
-      ? queryByJsonPath(ctx.result, extractRule)
+      ? queryByJsonPath(ctx.result, path)
       : undefined
-    if (v === undefined) v = queryByJsonPath(jsonObj, extractRule)
-    if (v !== undefined) {
-      return cleanRule && typeof v === 'string' ? applyReplaceRule(v, cleanRule) : v
-    }
+    if (v === undefined) v = queryByJsonPath(jsonObj, path)
+    if (v === undefined) return null
+    return cleanRule && typeof v === 'string' ? applyReplaceRule(v, cleanRule) : v
   }
   // @xpath: XPath（或 // 开头的裸 XPath）
   if (extractRule.startsWith('@xpath:') || extractRule.startsWith('@XPath:') || extractRule.startsWith('@XPATH:') || extractRule.startsWith('//') || extractRule.startsWith('.//')) {

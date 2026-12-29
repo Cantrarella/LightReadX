@@ -29,6 +29,7 @@ import { downloadCacheClear, downloadCacheStats } from '../services/comicPlugin/
 import { clearAllSourceSessions } from '../services/comicPlugin/sourceSession'
 import { clearAllComicCoverMemory, getComicCoverMemoryCount } from '../composables/useComicCovers'
 import { clearReflowCache, reflowCacheStats } from '../services/pdfReflow/cache'
+import { chapterCacheStats, clearAllChapterCache } from '../services/legado/chapterCache'
 import { clearFinished, downloadState, initDownloads } from '../services/comicPlugin/downloadCenter'
 import { errorText } from '../services/errorText'
 import {
@@ -666,6 +667,7 @@ const fmtSize = (bytes: number) => `${(bytes / 1048576).toFixed(0)} MB`
 const cacheInfo = reactive({ count: 0, bytes: 0, ready: false })
 const dlCacheInfo = reactive({ count: 0, bytes: 0 })
 const reflowCacheInfo = reactive({ count: 0, bytes: 0 })
+const bookSourceCacheInfo = reactive({ count: 0, bytes: 0 })
 const coverMemoryCount = ref(0)
 const clearingAllCache = ref(false)
 const downloadInfo = reactive({ total: 0, failed: 0, active: 0 })
@@ -678,10 +680,11 @@ function fmtCacheSize(bytes: number): string {
 const cacheSizeText = computed(() => fmtCacheSize(cacheInfo.bytes))
 const dlCacheSizeText = computed(() => fmtCacheSize(dlCacheInfo.bytes))
 const reflowCacheSizeText = computed(() => fmtCacheSize(reflowCacheInfo.bytes))
-const totalCacheBytes = computed(() => cacheInfo.bytes + dlCacheInfo.bytes + reflowCacheInfo.bytes)
+const bookSourceCacheSizeText = computed(() => fmtCacheSize(bookSourceCacheInfo.bytes))
+const totalCacheBytes = computed(() => cacheInfo.bytes + dlCacheInfo.bytes + reflowCacheInfo.bytes + bookSourceCacheInfo.bytes)
 const totalCacheSizeText = computed(() => fmtCacheSize(totalCacheBytes.value))
 const hasAnyCache = computed(() => (
-  cacheInfo.count > 0 || dlCacheInfo.count > 0 || reflowCacheInfo.count > 0 || coverMemoryCount.value > 0
+  cacheInfo.count > 0 || dlCacheInfo.count > 0 || reflowCacheInfo.count > 0 || bookSourceCacheInfo.count > 0 || coverMemoryCount.value > 0
 ))
 
 function activeDownloadTaskIds(): Set<string> {
@@ -702,7 +705,8 @@ function refreshStorageInfo() {
     cacheStats(),
     downloadCacheStats(),
     reflowCacheStats(),
-  ]).then(([reader, dl, reflow]) => {
+    chapterCacheStats(),
+  ]).then(([reader, dl, reflow, bs]) => {
     cacheInfo.count = reader.count
     cacheInfo.bytes = reader.bytes
     cacheInfo.ready = true
@@ -710,6 +714,8 @@ function refreshStorageInfo() {
     dlCacheInfo.bytes = dl.bytes
     reflowCacheInfo.count = reflow.count
     reflowCacheInfo.bytes = reflow.bytes
+    bookSourceCacheInfo.count = bs.count
+    bookSourceCacheInfo.bytes = bs.bytes
   })
 }
 
@@ -738,6 +744,12 @@ async function clearPdfReflowCache() {
   toast(t('settings.storageCleared'), 'success')
 }
 
+async function clearBookSourceCache() {
+  await clearAllChapterCache()
+  refreshStorageInfo()
+  toast(t('settings.storageCleared'), 'success')
+}
+
 async function clearAllCaches() {
   if (clearingAllCache.value) return
   clearingAllCache.value = true
@@ -747,6 +759,7 @@ async function clearAllCaches() {
       cacheClear(),
       downloadCacheClear(activeDownloadTaskIds()),
       clearReflowCache(),
+      clearAllChapterCache(),
     ])
     clearAllComicCoverMemory()
     clearAllSourceSessions()
@@ -1562,6 +1575,13 @@ const APPEARANCE_OPTIONS = [
       </div>
       <div class="row">
         <div class="row-text">
+          <div class="row-title">书源章节缓存</div>
+          <div class="row-desc">已缓存 {{ bookSourceCacheInfo.count }} 章在线书源正文，共占 {{ bookSourceCacheSizeText }}</div>
+        </div>
+        <button class="btn" :disabled="!bookSourceCacheInfo.count" @click="clearBookSourceCache">{{ t('settings.storageClear') }}</button>
+      </div>
+      <div class="row">
+        <div class="row-text">
           <div class="row-title">{{ t('settings.storageDownloads') }}</div>
           <div class="row-desc">{{ t('settings.storageDownloadsDesc', { total: downloadInfo.total, failed: downloadInfo.failed }) }}</div>
         </div>
@@ -1684,7 +1704,7 @@ const APPEARANCE_OPTIONS = [
           <button v-if="isTauri()" class="btn" :disabled="otaBusy" @click="doCheckOta">
             {{ otaBusy ? '处理中…' : '前端热更新' }}
           </button>
-          <button v-if="otaStatus?.active" class="btn btn-ghost" :disabled="otaBusy" @click="doResetOta">还原内置版</button>
+          <button v-if="otaStatus?.active" class="btn" :disabled="otaBusy" @click="doResetOta">还原内置版</button>
           <button class="btn" :disabled="checking" @click="doCheckUpdate()">
             {{ checking ? t('update.checking') : t('update.check') }}
           </button>

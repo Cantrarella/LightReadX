@@ -10,6 +10,7 @@ import {
   decodeEntities,
   splitCleanRule,
   queryByCssRule,
+  evaluateRule,
 } from '../src/services/legado/parser.ts'
 
 const { DOMParser } = parseHTML('<!DOCTYPE html><body></body>')
@@ -60,10 +61,16 @@ test('$.list[0].title 数组索引', () => {
   assert.equal(queryByJsonPath(obj, '$.list[1].title'), 'b')
 })
 
-test('$.list[*].title 通配符返回数组', () => {
-  const obj = { list: [{ title: 'a' }, { title: 'b' }] }
-  const result = queryByJsonPath(obj, '$.list[*].title')
-  assert.deepEqual(result, [{ title: 'a' }, { title: 'b' }])
+test('$.list[*].title 通配符返回字段数组，支持 $[*] 与 $..递归下降', () => {
+  const obj = { list: [{ title: 'a' }, { title: 'b' }], nested: { items: [{ name: 'c1' }, { name: 'c2' }] } }
+  assert.deepEqual(queryByJsonPath(obj, '$.list[*].title'), ['a', 'b'])
+  assert.deepEqual(queryByJsonPath([{ k: 1 }, { k: 2 }], '$[*].k'), [1, 2])
+  assert.deepEqual(queryByJsonPath(obj, '$..items[*].name'), ['c1', 'c2'])
+})
+
+test('JSONPath 未命中时不把 $.name 原文当结果返回，{{$.id}} 可从 jsonObj 取值', () => {
+  assert.equal(evaluateRule('$.name', null, { other: 1 }, {}), null)
+  assert.equal(evaluateRule('https://api.test/toc/{{$.id}}', null, { id: 42 }, {}), 'https://api.test/toc/42')
 })
 
 test('嵌套取值', () => {

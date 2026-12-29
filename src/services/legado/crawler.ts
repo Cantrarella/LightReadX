@@ -352,7 +352,7 @@ export async function getToc(
     const name = strVal(evaluateRule(rule.chapterName, doc, json, itemCtx))
     const urlRaw = strVal(evaluateRule(rule.chapterUrl, doc, json, itemCtx))
     const url = resolveUrl(baseUrl, urlRaw)
-    if (!name || !url) continue
+    if (!isResolvedSearchValue(name) || !isResolvedSearchValue(urlRaw) || !url) continue
     chapters.push({
       name,
       url,
@@ -552,8 +552,14 @@ export async function checkSource(
     elapsedMs: Date.now() - started,
   })
 
+  if (source.bookSourceType === 1) {
+    return done(false, '音频/听书源（仅支持文字书源）')
+  }
+  if (source.bookSourceType === 2) {
+    return done(false, '图片/漫画源（仅支持文字书源）')
+  }
   if (!source.searchUrl || !source.ruleSearch?.bookList) {
-    return done(false, '规则不完整（缺搜索 URL 或 bookList）')
+    return done(false, '规则不完整（缺搜索 URL 或 bookList，可能为纯发现源）')
   }
 
   const parsedReq = parseLegadoRequestUrl(source.searchUrl)
@@ -573,15 +579,16 @@ export async function checkSource(
     } catch (err) {
       lastErr = err
       const msg = String(err)
-      // 网络/HTTP 明确错误无需重复试其他关键词
-      if (/HTTP \d{3}|timeout|abort/i.test(msg)) break
+      // 网络/HTTP/限流明确错误立刻停止，不再连续请求加重限流
+      if (/HTTP \d{3}|429|403|503|timeout|abort|频繁/i.test(msg)) break
     }
   }
 
   if (lastErr) {
     const msg = String(lastErr)
+    if (/429|频繁/i.test(msg)) return done(false, '目标站限流（429），请稍后再试')
     if (/timeout|abort/i.test(msg)) return done(false, '请求超时（源响应过慢或需代理）')
-    if (/HTTP 403|HTTP 503/i.test(msg)) return done(false, `被目标站拦截（${msg.match(/HTTP \d{3}/)?.[0] ?? '403'}）`)
+    if (/HTTP 403|HTTP 503|403|503/i.test(msg)) return done(false, `被目标站拦截（${msg.match(/\b(403|503)\b/)?.[0] ?? '403'}）`)
     return done(false, `请求失败：${msg.slice(0, 80)}`)
   }
 
