@@ -394,3 +394,33 @@ test('getChapterCached 支持 forceRefresh 绕过旧缓存重新抓取并更新�
     globalThis.__readerNet.fetchRemote = original
   }
 })
+
+test('sortMergedSearchBooks 按书名精准匹配 > 前缀 > 包含 > 作者，同档按多源数量降序', () => {
+  const mk = (name, author, sourceCount) => {
+    const entries = Array.from({ length: sourceCount }, (_, i) => ({
+      sourceName: `源${i}`,
+      source: contentSource,
+      bookUrl: `https://example.com/${name}/${i}`,
+    }))
+    return { name, author, sources: entries, primary: entries[0] }
+  }
+  const sorted = crawler.sortMergedSearchBooks([
+    mk('不相关书', '某人', 5),
+    mk('包含诡秘的小说', '甲', 1),
+    mk('诡秘之主', '爱潜水的乌贼', 1),
+    mk('诡秘之主', '盗版作者', 3),
+    mk('诡秘', '正版作者', 1),
+    mk('作者书', '诡秘', 2),
+  ], '诡秘')
+  assert.deepEqual(
+    sorted.map(b => `${b.name}(${b.sources.length})`),
+    [
+      '诡秘(1)',
+      '诡秘之主(3)',
+      '诡秘之主(1)',
+      '包含诡秘的小说(1)',
+      '作者书(2)',
+      '不相关书(5)',
+    ],
+  )
+})

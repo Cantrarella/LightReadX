@@ -627,7 +627,42 @@ export async function searchAllSourcesMerged(
       primary: entries[0],
     })
   }
-  return merged
+  return sortMergedSearchBooks(merged, key)
+}
+
+/**
+ * 搜索结果相关性排序（对齐 Legado 逻辑）：
+ * 1. 书名精准匹配 > 书名前缀匹配 > 书名包含 > 作者匹配 > 其他；
+ * 2. 同档内按命中书源数量降序（多源命中更热门、换源更稳）；
+ * 3. 元信息完整度（封面/简介/最新章）与书名自然序稳定兜底。
+ */
+export function sortMergedSearchBooks(
+  books: MergedSearchBook[],
+  key: string,
+): MergedSearchBook[] {
+  const q = key.trim().toLowerCase()
+  const score = (b: MergedSearchBook): number => {
+    const name = b.name.trim().toLowerCase()
+    const author = (b.author ?? '').trim().toLowerCase()
+    let s = 0
+    if (q) {
+      if (name === q) s += 1000
+      else if (name.startsWith(q)) s += 600
+      else if (name.includes(q)) s += 350
+      else if (author === q) s += 200
+      else if (author.includes(q)) s += 120
+    }
+    s += Math.min(b.sources.length, 20) * 30
+    if (b.primary.coverUrl) s += 10
+    if (b.primary.intro) s += 5
+    if (b.primary.lastChapter) s += 5
+    return s
+  }
+  return [...books].sort((a, b) => {
+    const diff = score(b) - score(a)
+    if (diff !== 0) return diff
+    return a.name.localeCompare(b.name, 'zh-Hans-CN')
+  })
 }
 
 /** 单个书源的健康检测结果 */

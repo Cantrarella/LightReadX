@@ -17,6 +17,7 @@ interface BookSourceSession {
   tocReversed: boolean
   readingIndex: number
   readerTocReversed: boolean
+  searchScrollTop: number
 }
 
 const savedSession: BookSourceSession = {
@@ -31,6 +32,7 @@ const savedSession: BookSourceSession = {
   tocReversed: false,
   readingIndex: -1,
   readerTocReversed: false,
+  searchScrollTop: 0,
 }
 </script>
 
@@ -148,6 +150,7 @@ async function doSearch() {
   hasSearched.value = true
   searchError.value = ''
   results.value = []
+  savedSession.searchScrollTop = 0
   try {
     const merged = await searchAllSourcesMerged(store.enabledSources.map(r => r.source), key)
     if (token !== requestSeq) return
@@ -178,10 +181,29 @@ function resetSearchHome() {
   searchError.value = ''
   readingIndex.value = -1
   chapterText.value = ''
+  savedSession.searchScrollTop = 0
   view.value = 'search'
 }
 
+function openBookSourceShelf() {
+  cancelInFlight()
+  hasSearched.value = false
+  readingIndex.value = -1
+  chapterText.value = ''
+  view.value = 'search'
+  void nextTick(() => {
+    const shelfEl = pageEl.value?.querySelector('.bs-shelf') as HTMLElement | null
+    if (shelfEl) shelfEl.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    else scrollReaderToTop()
+  })
+}
+
 function openBook(book: MergedSearchBook) {
+  // 记录离开搜索结果时的滚动位置，返回搜索列表时精确恢复
+  if (view.value === 'search' && hasSearched.value) {
+    const host = getScrollHost()
+    savedSession.searchScrollTop = host ? host.scrollTop : window.scrollY
+  }
   cancelInFlight()
   currentBook.value = book
   selectedEntry.value = book.primary
@@ -192,6 +214,7 @@ function openBook(book: MergedSearchBook) {
   readerTocFilter.value = ''
   readerTocReversed.value = false
   view.value = 'detail'
+  void nextTick(() => scrollReaderToTop())
   loadToc()
 }
 
@@ -458,6 +481,14 @@ async function clearCurrentBookCache() {
 function backToSearch() {
   cancelInFlight()
   view.value = 'search'
+  if (hasSearched.value && savedSession.searchScrollTop > 0) {
+    const top = savedSession.searchScrollTop
+    void nextTick(() => {
+      const host = getScrollHost()
+      if (host) host.scrollTo({ top, behavior: 'instant' as ScrollBehavior })
+      else window.scrollTo({ top, behavior: 'instant' as ScrollBehavior })
+    })
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -987,6 +1018,7 @@ async function clearSources() {
   readingIndex.value = -1
   chapterText.value = ''
   hasSearched.value = false
+  savedSession.searchScrollTop = 0
   view.value = 'search'
   importText.value = ''
   checkResults.value = {}
@@ -1145,6 +1177,16 @@ function doImport(text: string): boolean {
       </div>
       <div class="spacer" />
       <div class="toolbar-actions">
+        <button
+          v-if="shelfStore.sortedItems.length"
+          type="button"
+          class="btn"
+          :class="{ 'is-active-pill': view === 'search' && !hasSearched }"
+          @click="openBookSourceShelf"
+        >
+          追更书架
+          <span class="count-chip">{{ shelfStore.sortedItems.length }}</span>
+        </button>
         <button
           type="button"
           class="btn"
