@@ -1,10 +1,11 @@
 <script setup lang="ts">
+defineOptions({ name: 'LibraryView' })
 import { askConfirm, deleteConfirmOptions } from '../services/confirm'
 import AppSelect from '../components/AppSelect.vue'
 import { vAutofocus } from '../directives/autofocus'
 import AppModal from '../components/AppModal.vue'
 import { shortAuthor, shortTitle } from '../services/displayTitle'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useLibrary } from '../stores/library'
 import { createInteractiveDuplicateHandler, importFiles, type NativeImportFile, type LazyImportFile } from '../services/importer'
@@ -199,16 +200,27 @@ const todayRatio = computed(() => (goalMinutes.value > 0 ? Math.min(1, todaySeco
 const todayDone = computed(() => goalMinutes.value > 0 && todayRatio.value >= 1)
 const TODAY_RING_C = 2 * Math.PI * 5.5
 
-onMounted(() => {
-  library.refresh()
+function activateLibraryListeners() {
   window.addEventListener('keydown', onGlobalKeydown)
-  void refreshToday()
-  stopReadingLog = onReadingLogChange(() => void refreshToday())
-})
-onBeforeUnmount(() => {
+  if (!stopReadingLog) stopReadingLog = onReadingLogChange(() => void refreshToday())
+}
+function deactivateLibraryListeners() {
   window.removeEventListener('keydown', onGlobalKeydown)
   stopReadingLog?.()
+  stopReadingLog = undefined
+}
+
+onMounted(() => {
+  if (!library.loaded) void library.refresh()
+  activateLibraryListeners()
+  void refreshToday()
 })
+onActivated(() => {
+  activateLibraryListeners()
+  void refreshToday()
+})
+onDeactivated(deactivateLibraryListeners)
+onBeforeUnmount(deactivateLibraryListeners)
 
 /** Esc 逐层关闭: 弹窗 → 导入菜单 → 管理模式 */
 function onGlobalKeydown(e: KeyboardEvent) {
@@ -1358,7 +1370,7 @@ async function batchClearTags() {
     </ul>
 
     <!-- 桌面：按行一体式建筑灯槽书架（零接缝）；手机：紧凑单网格 -->
-    <div v-else-if="filtered.length && !phone" ref="shelfGridRef" class="shelf-rows" :class="[`density-${shelfDensity}`]">
+    <div v-else-if="filtered.length && !phone" ref="shelfGridRef" class="shelf-rows uniform-covers" :class="[`density-${shelfDensity}`]">
       <div v-for="(row, rowIdx) in shelfRows" :key="rowIdx" class="shelf-row">
         <div class="shelf-row-grid" :style="{ '--shelf-cols': shelfCols }">
           <BookCard
@@ -1367,6 +1379,7 @@ async function batchClearTags() {
             :book="book"
             :cover-url="library.coverUrls[book.id]"
             glass-shelf
+            uniform-cover
             :selectable="manageMode"
             :selected="selectedIds.has(book.id)"
             :show-booklists="!paperMode"

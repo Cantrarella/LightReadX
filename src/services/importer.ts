@@ -28,22 +28,18 @@ export function flattenMeta(value: any): string {
 async function extractFoliateMeta(file: File) {
   const book = await makeFoliateBook(file)
   const meta = book.metadata ?? {}
-  let cover: Blob | undefined
-  try {
-    cover = (await book.getCover?.()) ?? undefined
-  } catch { /* 无封面不影响导入 */ }
   const result = {
     title: flattenMeta(meta.title),
     author: flattenMeta(meta.author),
     description: flattenMeta(meta.description),
     language: flattenMeta(meta.language),
-    cover,
+    cover: undefined as Blob | undefined,
   }
   book.destroy?.()
   return result
 }
 
-/** PDF 元数据与封面: PDFium (与阅读器同引擎) */
+/** PDF 元数据: PDFium (与阅读器同引擎, 藏书统一使用默认封面, 不渲染封面图) */
 async function extractPdfMeta(file: File) {
   try {
     return await readPdfMeta(file)
@@ -61,17 +57,7 @@ async function readPdfMeta(file: File) {
   try {
     const title = doc.meta('Title')
     const author = doc.meta('Author')
-    let cover: Blob | undefined
-    if (doc.pages[0]) {
-      const img = doc.render(0, 0.6)
-      const canvas = document.createElement('canvas')
-      canvas.width = img.width
-      canvas.height = img.height
-      canvas.getContext('2d')!.putImageData(img, 0, 0)
-      cover = await new Promise<Blob | undefined>(resolve =>
-        canvas.toBlob(b => resolve(b?.size ? b : undefined), 'image/jpeg', 0.8))
-    }
-    return { title, author, cover }
+    return { title, author, cover: undefined as Blob | undefined }
   } finally {
     doc.close()
   }
@@ -279,12 +265,10 @@ export async function importFile(
       meta.author = m.author
       meta.description = m.description || undefined
       meta.language = m.language || undefined
-      cover = m.cover
     } else if (format === 'pdf') {
       const m = await extractPdfMeta(file)
       if (m.title) meta.title = m.title
       meta.author = m.author
-      cover = m.cover
     } else if (format === 'cbr' && !nativeCbr) {
       // 转成 CBZ 后提取包内 ComicInfo.xml 标题与封面
       const { cbrToCbz } = await import('./comic')
@@ -292,9 +276,6 @@ export async function importFile(
       const m = await extractComicMeta(new File([cbz], baseName + '.cbz'), { allowZipComment: false })
       meta.title = m.title || fallbackComicTitle
       cover = m.cover
-    } else if (format === 'djvu') {
-      const { djvuCover } = await import('./djvu')
-      cover = await djvuCover(file)
     } else if (isTextLike(format)) {
       // 导入期仅轻量提取标题（不读取整本或压缩 EPUB），阅读时再实时转换
       meta.title = await extractTextTitle(file, file.name, format as 'txt' | 'md' | 'html')
@@ -351,7 +332,6 @@ export async function importFile(
         description: overrides?.description || m.description || undefined,
         language: m.language || undefined,
       })
-      if (m.cover) await storage.setCover!(bookId, m.cover)
     } catch (e) {
       console.warn('[import]', file.name, e)
       if (!replaceTargetId) await storage.deleteBook(bookId).catch(() => { /* 尽力撤回 */ })

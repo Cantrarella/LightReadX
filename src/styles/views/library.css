@@ -18,9 +18,9 @@
   margin: 0 calc(-1 * var(--page-x)) 18px;
   /* --chrome-inset-right: Windows 自绘窗口按钮浮在右上角, 吸顶工具栏右侧让开 (styles/main.css) */
   padding: calc(var(--page-top) + 20px) calc(var(--page-x) + var(--chrome-inset-right)) 12px var(--page-x);
-  background: color-mix(in srgb, var(--bg) 78%, transparent);
-  -webkit-backdrop-filter: blur(24px) saturate(1.4);
-  backdrop-filter: blur(24px) saturate(1.4);
+  background: color-mix(in srgb, var(--bg) 90%, transparent);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
   border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
 }
 @media (prefers-reduced-transparency: reduce) {
@@ -192,6 +192,10 @@
 }
 .grid.shelf-grid.density-large {
   row-gap: 36px;
+}
+/* 藏书使用统一默认封面时隐藏了外部书名与进度行，展架上移贴合书底 */
+.shelf-rows.uniform-covers .gallery-shelf {
+  bottom: -14px;
 }
 .density-pills {
   display: inline-flex;

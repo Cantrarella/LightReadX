@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import type { BooklistRec, BooklistWantedRec, BookMeta } from '../storage'
 import { getStorage, newId } from '../storage'
 import { createCoverResolver } from '../services/coverRepair'
+import { isComicFormat } from '../services/comicFormat'
 import { planAutoLink, planListImport, type BooklistEntry } from '../services/booklists'
 import { recordReading } from '../services/readingLog.ts'
 
@@ -96,22 +97,32 @@ export const useLibrary = defineStore('library', {
         const patch = lastSavedProgress.get(book.id)
         if (patch && patch.lastReadAt > (book.lastReadAt ?? 0)) Object.assign(book, patch)
       }
+      // 藏书统一使用默认封面: 清理历史非漫画书籍的本地封面缓存与 has_cover 标记
+      const staleCoverBooks = books.filter(b => b.hasCover && !isComicFormat(b.format))
+      if (staleCoverBooks.length) {
+        await Promise.all(staleCoverBooks.map(b => storage.clearCover?.(b.id).catch(() => {})))
+        for (const b of staleCoverBooks) {
+          b.hasCover = false
+          delete this.coverUrls[b.id]
+        }
+      }
       this.books = books
       this.booklists = booklists
       this.booklistWanted = groupWanted(wanted)
       this.loaded = true
-      // 仅预加载前 INITIAL_COVER_PREFETCH 本封面（最近打开的优先），其余在卡片进入视口时懒加载
+      // 仅预加载前 INITIAL_COVER_PREFETCH 本漫画封面（最近打开的优先），其余在卡片进入视口时懒加载
       const prefetch = [...this.books]
+        .filter(b => b.hasCover && isComicFormat(b.format))
         .sort((a, b) => (b.lastReadAt ?? b.addedAt) - (a.lastReadAt ?? a.addedAt))
         .slice(0, INITIAL_COVER_PREFETCH)
       for (const book of prefetch) {
-        if (book.hasCover && !this.coverUrls[book.id]) {
+        if (!this.coverUrls[book.id]) {
           void this.ensureCover(book).catch(e => console.warn('[cover]', book.id, e))
         }
       }
     },
     async ensureCover(book: BookMeta) {
-      if (!book.hasCover) return
+      if (!book.hasCover || !isComicFormat(book.format)) return
       if (this.coverUrls[book.id]) {
         const idx = coverOrder.indexOf(book.id)
         if (idx !== -1) {

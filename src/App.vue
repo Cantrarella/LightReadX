@@ -338,7 +338,7 @@ const settingsNav = { path: '/settings', labelKey: 'nav.settings', icon: 'M9 3h6
       <main ref="mainEl" class="main">
         <router-view v-slot="{ Component }">
           <Transition name="page-enter">
-            <KeepAlive include="ComicSourceView" :max="1">
+            <KeepAlive :include="['LibraryView', 'ComicsView', 'ComicSourceView']" :max="5">
               <component :is="Component" :key="routerViewKey" />
             </KeepAlive>
           </Transition>

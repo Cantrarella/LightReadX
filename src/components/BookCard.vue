@@ -28,6 +28,8 @@ const props = defineProps<{
   rowEnd?: boolean
   /** 漫画合集话数（>1 时在封面右上角展示合集胶囊并呈现叠册效果） */
   seriesCount?: number
+  /** 藏书统一默认封面: 跳过图片封面、下方不显示书名与进度条、仅在左上角显示进度并由右键触发菜单 */
+  uniformCover?: boolean
 }>()
 
 /** 解码失败的封面地址: 改显示文字封面, 换了新地址 (修复后) 再试 */
@@ -77,6 +79,7 @@ const titleHash = computed(() => {
   return Math.abs(hash)
 })
 const fallbackTone = computed(() => titleHash.value % 6)
+const uniformPalette = computed(() => titleHash.value % 5)
 
 /* 书名 / 元信息: 短书名 (完整书名在悬停提示); 「12% · 作者」, 读完显示「读完」, 未读不显示进度。
    compact 无作者时写「佚名」(已确认的手机原型); 桌面省掉, 两项都空时写「未读」 */
@@ -114,12 +117,34 @@ function toggleMenu() {
 }
 const menuStyle = ref<Record<string, string>>({})
 
-function updateMenuPosition() {
+function updateMenuPosition(mousePos?: { x: number; y: number }) {
+  const menuW = 192
+  const estH = 260
+  if (mousePos) {
+    const left = Math.max(8, Math.min(mousePos.x, window.innerWidth - menuW - 8))
+    const spaceBelow = window.innerHeight - mousePos.y - 8
+    if (spaceBelow < estH && mousePos.y > spaceBelow) {
+      menuStyle.value = {
+        left: `${left}px`,
+        bottom: `${Math.max(8, window.innerHeight - mousePos.y)}px`,
+        top: 'auto',
+        right: 'auto',
+        transformOrigin: 'bottom left',
+      }
+    } else {
+      menuStyle.value = {
+        left: `${left}px`,
+        top: `${Math.min(mousePos.y, window.innerHeight - 40)}px`,
+        bottom: 'auto',
+        right: 'auto',
+        transformOrigin: 'top left',
+      }
+    }
+    return
+  }
   const anchor = moreEl.value ?? cardEl.value
   if (!anchor) return
   const rect = anchor.getBoundingClientRect()
-  const menuW = 192
-  const estH = 260
   const left = Math.max(8, Math.min(rect.right - menuW + 6, window.innerWidth - menuW - 8))
   const spaceBelow = window.innerHeight - rect.bottom - 8
   if (spaceBelow < estH && rect.top > spaceBelow) {
@@ -141,9 +166,9 @@ function updateMenuPosition() {
   }
 }
 
-function openMenu() {
+function openMenu(mousePos?: { x: number; y: number }) {
   if (menuOpen.value) return
-  updateMenuPosition()
+  updateMenuPosition(mousePos)
   menuOpen.value = true
   setTimeout(() => {
     document.addEventListener('pointerdown', onOutsidePointerDown, true)
@@ -160,7 +185,7 @@ function onMore() {
   else toggleMenu()
 }
 /* 右键 / 触屏长按封面: 与点「⋯」一样展开操作 (系统菜单只有图片另存为之类, 拦掉) */
-function onContextMenu(e: Event) {
+function onContextMenu(e: MouseEvent) {
   if (props.compact) {
     // 手机书格: 长按进入选择并选中这本 (选择模式下由点击切换)
     e.preventDefault()
@@ -169,13 +194,13 @@ function onContextMenu(e: Event) {
   }
   // 桌面右键 / 触屏长按: 都展开书卡自己的操作菜单, 不出 WebView 的「图像另存为 / 复制图像」
   e.preventDefault()
-  if (!props.selectable) openMenu()
+  if (!props.selectable) openMenu({ x: e.clientX, y: e.clientY })
 }
 const cardEl = ref<HTMLElement>()
 let coverObserver: IntersectionObserver | null = null
 
 onMounted(() => {
-  if (!props.book.hasCover || props.coverUrl || typeof IntersectionObserver === 'undefined' || !cardEl.value) return
+  if (props.uniformCover || !props.book.hasCover || props.coverUrl || typeof IntersectionObserver === 'undefined' || !cardEl.value) return
   const library = useLibrary()
   coverObserver = new IntersectionObserver(entries => {
     if (!entries.some(e => e.isIntersecting)) return
@@ -207,10 +232,11 @@ function onKeydown(e: KeyboardEvent) {
   <div
     ref="cardEl"
     class="book-card"
-    :class="{ selected: selectable && selected, selectable, compact, 'glass-shelf': glassShelf, 'menu-open': menuOpen }"
+    :class="{ selected: selectable && selected, selectable, compact, 'glass-shelf': glassShelf, 'uniform-cover': uniformCover, 'menu-open': menuOpen }"
     :role="selectable ? 'checkbox' : 'button'"
     :aria-checked="selectable ? selected : undefined"
     :aria-label="ariaLabel"
+    :title="uniformCover ? book.title : undefined"
     tabindex="0"
     @click="activate"
     @keydown="onKeydown"
@@ -219,14 +245,39 @@ function onKeydown(e: KeyboardEvent) {
     <div class="cover-stage">
       <div class="cover-3d-wrap" :class="{ 'is-series': (seriesCount ?? 0) > 1 }">
         <div v-if="glassShelf" class="cover-spine" aria-hidden="true">
-          <img v-if="coverUrl && coverUrl !== brokenCover" :src="coverUrl" class="cover-spine-img" alt="" loading="lazy" decoding="async" />
+          <div v-if="uniformCover" class="cover-spine-uniform" />
+          <img v-else-if="coverUrl && coverUrl !== brokenCover" :src="coverUrl" class="cover-spine-img" alt="" loading="lazy" decoding="async" />
           <div v-else class="cover-spine-fallback" :class="`tone-${fallbackTone}`" />
         </div>
         <div class="cover">
           <span v-if="selectable" class="select-mark" :class="{ on: selected }" aria-hidden="true">
             <svg v-if="selected" viewBox="0 0 24 24" width="14" height="14"><path fill="currentColor" d="M9.55 15.51 5.7 11.66a1 1 0 0 0-1.4 1.42l4.54 4.54a1 1 0 0 0 1.42 0l9.44-9.44a1 1 0 1 0-1.42-1.42l-8.73 8.75z"/></svg>
           </span>
-          <img v-if="coverUrl && coverUrl !== brokenCover" :src="coverUrl" alt="" loading="lazy" decoding="async" @error="brokenCover = coverUrl" />
+          <div
+            v-if="uniformCover"
+            class="cover-uniform"
+            :class="`palette-${uniformPalette}`"
+            aria-hidden="true"
+          >
+            <div class="cover-uniform-art">
+              <svg viewBox="0 0 200 220" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <g fill="rgba(255,255,255,0.2)">
+                  <path d="M12 10 L36 14 L36 28 Q36 33 42 33 L62 33 Q68 33 74 20 L80 12 L80 34 Q80 46 66 46 L26 46 Q12 46 12 34 Z"/>
+                  <path d="M108 8 L134 12 L130 74 L108 76 Z"/>
+                  <path d="M168 8 L194 12 L190 80 Q190 94 166 96 L162 82 L144 74 L168 74 Z"/>
+                  <path d="M52 68 Q34 94 18 96 Q10 86 16 74 Q28 66 52 68 Z"/>
+                  <path d="M68 80 L122 108 L104 126 Z"/>
+                  <path d="M12 122 L34 125 L34 186 Q34 192 40 192 L52 192 L62 170 L68 192 Q70 206 52 206 L28 206 Q12 206 12 190 Z"/>
+                  <path d="M156 108 L114 172 Q122 196 112 208 Q96 216 84 208 Q76 196 90 174 L92 152 L76 140 L98 144 Z"/>
+                  <path d="M168 122 L194 125 L190 174 Q188 204 166 218 L150 218 Q168 198 168 172 Z"/>
+                </g>
+              </svg>
+            </div>
+            <div class="cover-uniform-footer">
+              <span class="cover-uniform-title"><template v-for="(part, i) in coverTitleParts" :key="i">{{ part }}<wbr /></template></span>
+            </div>
+          </div>
+          <img v-else-if="coverUrl && coverUrl !== brokenCover" :src="coverUrl" alt="" loading="lazy" decoding="async" @error="brokenCover = coverUrl" />
           <div
             v-else
             class="cover-fallback"
@@ -238,6 +289,7 @@ function onKeydown(e: KeyboardEvent) {
           </div>
           <template v-if="glassShelf">
             <span
+              v-if="!uniformCover || (progress != null && progress > 0)"
               class="shelf-status-pill"
               :class="progress != null && progress >= 99 ? 'is-done' : progress != null && progress > 0 ? 'is-reading' : 'is-unread'"
               aria-hidden="true"
@@ -251,7 +303,7 @@ function onKeydown(e: KeyboardEvent) {
             <span class="format" aria-hidden="true">{{ formatLabelOf(book) }}<svg v-if="book.noSync" class="private-mark" viewBox="0 0 24 24" width="11" height="11"><path fill="currentColor" d="M12 2a5 5 0 0 1 5 5v3h1a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h1V7a5 5 0 0 1 5-5zm0 2a3 3 0 0 0-3 3v3h6V7a3 3 0 0 0-3-3z"/></svg></span>
             <span v-if="progress != null" class="progress" aria-hidden="true">{{ progress }}%</span>
           </template>
-          <span v-if="progress != null && progress > 0" class="progress-track" :class="{ 'is-done': progress >= 99 }" aria-hidden="true">
+          <span v-if="!uniformCover && progress != null && progress > 0" class="progress-track" :class="{ 'is-done': progress >= 99 }" aria-hidden="true">
             <span class="progress-fill" :style="{ width: `${progress}%` }" />
           </span>
 
@@ -261,10 +313,10 @@ function onKeydown(e: KeyboardEvent) {
         </div>
       </div>
     </div>
-    <div class="title">
+    <div v-if="!uniformCover" class="title">
       <svg v-if="book.pinnedAt" class="pinned-mark" viewBox="0 0 24 24" width="12" height="12" :aria-label="t('library.pin')"><path fill="currentColor" d="M14.6 2.6a2 2 0 0 1 2.83 0l4 4a2 2 0 0 1 0 2.82l-3.18 3.18.35 2.47a2 2 0 0 1-.56 1.7l-1.1 1.1a1 1 0 0 1-1.42 0L11.6 13.9l-5.9 5.9a1 1 0 0 1-1.4-1.42l5.88-5.89-3.95-3.95a1 1 0 0 1 0-1.41l1.1-1.1a2 2 0 0 1 1.7-.57l2.47.35 3.1-3.2z"/></svg>{{ displayTitle }}
     </div>
-    <div class="meta">
+    <div v-if="!uniformCover" class="meta">
       <span class="meta-text"><svg v-if="!compact && book.noSync" class="meta-private" viewBox="0 0 24 24" width="11" height="11" :aria-label="t('library.privateBadge')"><path fill="currentColor" d="M12 2a5 5 0 0 1 5 5v3h1a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h1V7a5 5 0 0 1 5-5zm0 2a3 3 0 0 0-3 3v3h6V7a3 3 0 0 0-3-3z"/></svg><template v-if="metaProgress"><span :class="{ 'meta-done': progress != null && progress >= 99 }">{{ metaProgress }}</span><template v-if="metaAuthor"> · </template></template>{{ metaAuthor }}<template v-if="!metaProgress && !metaAuthor">{{ t('library.unread') }}</template></span>
       <button
         v-if="!selectable"
@@ -872,6 +924,57 @@ function onKeydown(e: KeyboardEvent) {
   filter: blur(2.5px) brightness(0.84) saturate(1.12);
   transform: scale(1.25);
   transform-origin: left center;
+}
+.cover-spine-uniform {
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, #e7eaef 0%, #f7f8fa 55%, #ffffff 100%);
+}
+.cover-uniform {
+  width: 100%;
+  height: 100%;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+}
+.cover-uniform-art {
+  position: relative;
+  margin-left: 12.5%;
+  height: 68.5%;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.cover-uniform-art svg {
+  width: 82%;
+  height: 86%;
+  display: block;
+}
+.cover-uniform.palette-0 .cover-uniform-art { background: linear-gradient(135deg, #7e8fff 0%, #b591ff 100%); }
+.cover-uniform.palette-1 .cover-uniform-art { background: linear-gradient(135deg, #ff9600 0%, #ffc416 100%); }
+.cover-uniform.palette-2 .cover-uniform-art { background: linear-gradient(135deg, #2ca4ff 0%, #2be0dc 100%); }
+.cover-uniform.palette-3 .cover-uniform-art { background: linear-gradient(135deg, #ff2b6f 0%, #ff8b6c 100%); }
+.cover-uniform.palette-4 .cover-uniform-art { background: linear-gradient(135deg, #ff6049 0%, #ff9950 100%); }
+.cover-uniform-footer {
+  flex: 1;
+  padding: 6% 10% 8% 12.5%;
+  display: flex;
+  align-items: center;
+  text-align: left;
+}
+.cover-uniform-title {
+  font-family: 'YouYuan', '幼圆', 'Yuanti SC', 'STYuanti', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  font-size: var(--fs-subtitle);
+  font-weight: 700;
+  line-height: 1.38;
+  letter-spacing: 0.01em;
+  color: #1f2329;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 .cover-spine-fallback {
   width: 100%;

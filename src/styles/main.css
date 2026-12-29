@@ -1116,6 +1116,9 @@ input[type='range'] {
 }
 .shelf-row {
   position: relative;
+  /* 跳过屏外书架排的布局与绘制，显著降低长书架滚动开销 */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 320px;
 }
 .shelf-row-grid {
   position: relative;
@@ -1152,25 +1155,12 @@ input[type='range'] {
 .gallery-shelf-glow {
   height: 24px;
   margin: 0 18px;
-  transform-origin: center top;
-  will-change: opacity, transform;
   background: radial-gradient(
     ellipse at 50% 0%,
-    rgba(56, 152, 255, 0.36) 0%,
-    rgba(56, 152, 255, 0.13) 44%,
+    rgba(56, 152, 255, 0.3) 0%,
+    rgba(56, 152, 255, 0.11) 44%,
     transparent 76%
   );
-  animation: shelf-glow-breathe 3.6s ease-in-out infinite;
-}
-@keyframes shelf-glow-breathe {
-  0%, 100% {
-    opacity: 0.42;
-    transform: scaleX(0.92);
-  }
-  50% {
-    opacity: 1;
-    transform: scaleX(1.04);
-  }
 }
 :root[data-theme='dark'] .gallery-shelf-top {
   background: linear-gradient(180deg, #1b2029 0%, #262c38 68%, #333c4c 100%);

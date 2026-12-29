@@ -3,7 +3,8 @@
  * 漫画页: 本地漫画 (CBZ/CBR) 与在线漫画源分开显示。
  * 书籍与漫画共用同一个书库, 只在 UI 层按 format 分流 —— 同步、进度、标注全部沿用。
  */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+defineOptions({ name: 'ComicsView' })
+import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useLibrary } from '../stores/library'
 import { useSettings } from '../stores/settings'
@@ -620,16 +621,29 @@ const installMode = ref<'file' | 'url'>('file')
 const installUrl = ref('')
 const installing = ref(false)
 
+function activateComicsListeners() {
+  if (!stopReadingLog) stopReadingLog = onReadingLogChange(() => void refreshToday())
+  window.addEventListener('keydown', onKeyDown)
+}
+function deactivateComicsListeners() {
+  stopReadingLog?.()
+  stopReadingLog = undefined
+  window.removeEventListener('keydown', onKeyDown)
+}
+
 onMounted(() => {
+  if (!library.loaded) void library.refresh()
   plugins.value = listPlugins()
   void refreshToday()
-  stopReadingLog = onReadingLogChange(() => void refreshToday())
-  window.addEventListener('keydown', onKeyDown)
+  activateComicsListeners()
 })
-onBeforeUnmount(() => {
-  stopReadingLog?.()
-  window.removeEventListener('keydown', onKeyDown)
+onActivated(() => {
+  plugins.value = listPlugins()
+  void refreshToday()
+  activateComicsListeners()
 })
+onDeactivated(deactivateComicsListeners)
+onBeforeUnmount(deactivateComicsListeners)
 function refreshPlugins() { plugins.value = listPlugins() }
 
 async function onPluginFiles(event: Event) {
