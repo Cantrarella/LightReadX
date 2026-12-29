@@ -17,6 +17,7 @@
         "height": 780,
         "minWidth": 960,
         "minHeight": 640,
+        "center": true,
         "resizable": true,
         "fullscreen": false,
         "transparent": true

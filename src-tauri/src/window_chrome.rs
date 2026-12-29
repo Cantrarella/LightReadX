@@ -85,6 +85,9 @@ mod imp {
       log::info!(target: "window", "fit to work area: {}x{} -> {w}x{h}", size.width, size.height);
       let _ = window.set_size(tauri::PhysicalSize::new(w, h));
       let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
+    } else {
+      // 工作区放得下时也在去装饰后显式居中，避免 Windows 无边框窗口默认停在屏幕左上角
+      let _ = window.center();
     }
   }
 }
