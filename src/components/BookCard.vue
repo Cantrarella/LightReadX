@@ -1056,6 +1056,16 @@ function onKeydown(e: KeyboardEvent) {
   background: rgba(15, 23, 42, 0.66);
   color: #ffffff;
 }
+.book-card.uniform-cover .shelf-status-pill {
+  top: 10px;
+  left: auto;
+  right: 10px;
+}
+.book-card.uniform-cover .shelf-pin-pill {
+  top: 10px;
+  right: auto;
+  left: 16%;
+}
 .shelf-series-pill {
   position: absolute;
   top: 7px;

@@ -193,9 +193,9 @@
 .grid.shelf-grid.density-large {
   row-gap: 36px;
 }
-/* 藏书使用统一默认封面时隐藏了外部书名与进度行，用 padding-bottom 留出完整呼吸灯柔光区，避免负 bottom 被裁切 */
+/* 藏书使用统一默认封面时隐藏了外部书名与进度行，用 padding-bottom 让书底稳稳站在展架台面上并完整露出下方呼吸灯 */
 .shelf-rows.uniform-covers .shelf-row {
-  padding-bottom: 14px;
+  padding-bottom: 22px;
 }
 .shelf-rows.uniform-covers .gallery-shelf {
   bottom: 0;
@@ -766,6 +766,7 @@
   flex-direction: column;
 }
 .resume-cover-art {
+  flex-shrink: 0;
   margin-left: 12.5%;
   height: 68.5%;
   overflow: hidden;
@@ -1503,8 +1504,8 @@
     width: 88px;
   }
   .resume-cover-title {
-    padding: 12px 10px;
-    font-size: var(--fs-small);
+    padding: 0;
+    font-size: var(--fs-caption);
   }
   .resume-eyebrow {
     font-size: var(--fs-caption);
