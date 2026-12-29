@@ -90,12 +90,12 @@ onBeforeUnmount(() => {
   max-height: 82vh;
   max-height: 82dvh;
   color: var(--text);
-  background: color-mix(in srgb, var(--card) 90%, transparent);
-  -webkit-backdrop-filter: blur(28px) saturate(1.45);
-  backdrop-filter: blur(28px) saturate(1.45);
-  border: 1px solid color-mix(in srgb, var(--border-strong) 70%, transparent);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-lg);
+  background: color-mix(in srgb, var(--card) 86%, transparent);
+  -webkit-backdrop-filter: blur(32px) saturate(1.6);
+  backdrop-filter: blur(32px) saturate(1.6);
+  border: 1px solid color-mix(in srgb, var(--text) 9%, transparent);
+  border-radius: 16px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.15), 0 2px 8px rgba(0, 0, 0, 0.06);
   overflow: hidden;
   animation: modal-in var(--dur) var(--ease);
 }
@@ -108,9 +108,9 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  padding: 14px 14px 12px 18px;
+  padding: 16px 16px 13px 20px;
   flex-shrink: 0;
-  border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--text) 7%, transparent);
 }
 .app-modal-head-text { min-width: 0; }
 .app-modal-header h2 {

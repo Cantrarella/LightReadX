@@ -518,8 +518,9 @@ async function openFolder(task: DownloadTask) {
 .empty-card {
   display: flex; flex-direction: column; align-items: center; text-align: center;
   max-width: 460px; margin: 48px auto 0; padding: 36px 24px;
-  border: 1px solid var(--border); border-radius: var(--radius-lg);
-  background: var(--card); box-shadow: var(--shadow-sm);
+  border: 1px solid color-mix(in srgb, var(--text) 6.5%, transparent);
+  border-radius: var(--radius-lg);
+  background: var(--card);
 }
 .empty-icon { color: var(--text-3); width: 38px; height: 38px; margin-bottom: 12px; }
 .empty-icon svg { width: 100%; height: 100%; }
@@ -529,8 +530,9 @@ async function openFolder(task: DownloadTask) {
 
 .queue-summary {
   margin-bottom: 22px; padding: 14px 16px;
-  background: var(--card); border: 1px solid var(--border);
-  border-radius: var(--radius-lg); box-shadow: var(--shadow-sm);
+  background: var(--card);
+  border: 1px solid color-mix(in srgb, var(--text) 6.5%, transparent);
+  border-radius: var(--radius-lg);
 }
 .queue-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
 .queue-label { font-size: var(--fs-small); font-weight: var(--fw-semibold); color: var(--text-2); }
@@ -553,14 +555,17 @@ async function openFolder(task: DownloadTask) {
   display: flex; align-items: center; gap: 12px;
   padding: 11px 14px;
   background: var(--card);
-  border: 1px solid var(--border);
+  border: 1px solid color-mix(in srgb, var(--text) 6.5%, transparent);
   border-radius: var(--radius-lg);
   transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
 }
-.task:hover { border-color: var(--border-strong); }
+.task:hover {
+  background: color-mix(in srgb, var(--text) 3%, var(--card));
+  border-color: color-mix(in srgb, var(--text) 11%, transparent);
+}
 .task-group-card {
   background: var(--card);
-  border: 1px solid var(--border);
+  border: 1px solid color-mix(in srgb, var(--text) 6.5%, transparent);
   border-radius: var(--radius-lg);
   overflow: hidden;
 }

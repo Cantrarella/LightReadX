@@ -254,6 +254,12 @@ test('text.目录@href 优先命中带 href 的最内层链接而非 html/body �
   assert.equal(queryByCssRule(doc, 'text.目录@href'), '/other/chapters/id/88.html')
 })
 
+test('text.目录@href / text.下一页@href 在繁体站点自动匹配「目錄」「下一頁」（alicesw.cc 实测）', () => {
+  const doc = makeDoc('<html><body><div><a href="/index/9455/">目錄</a><a href="/index/9455/?p=2">下一頁</a></div></body></html>')
+  assert.equal(queryByCssRule(doc, 'text.目录@href'), '/index/9455/')
+  assert.equal(queryByCssRule(doc, 'text.下一页@href'), '/index/9455/?p=2')
+})
+
 test('chapterList 已选中 <a> 时，tag.a@text 可命中自身元素', () => {
   const doc = makeDoc('<ul><li><a href="/c/1">第一章 初遇</a></li></ul>')
   const aEl = doc.querySelector('a')

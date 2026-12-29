@@ -367,8 +367,8 @@ test('alicesw.cc 模式：text.目录@href 跳转目录页且 @html 正文清洗
   }
 })
 
-test('htmlToReadableText 清洗 HTML 标签与实体但不误删小说中的尖括号文本', () => {
-  const cleaned = crawler.htmlToReadableText('<p>&ldquo;欢迎&rdquo;</p><p><系统提示> 1 < 2 且 a > b</p>')
+test('htmlToReadableText 清洗 HTML 标签、孤立残缺尖括号行与实体但不误删小说中的尖括号文本', () => {
+  const cleaned = crawler.htmlToReadableText('<p>&ldquo;欢迎&rdquo;</p><p><系统提示> 1 < 2 且 a > b</p>\n  >  \n')
   assert.deepEqual(cleaned.split(/\n+/), ['“欢迎”', '<系统提示> 1 < 2 且 a > b'])
 })
 

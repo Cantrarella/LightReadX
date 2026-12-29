@@ -541,105 +541,90 @@ svg {
   border: 0;
 }
 
-/* ---- 按钮 (Apple HIG: 清晰的视觉层级、柔和触感与克制的主按钮) ---- */
+/* ---- 按钮 (现代 Apple 风格: 无拟物渐变与内高光，柔和中性填充 + 即时按压反馈) ---- */
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 5px;
   height: var(--control-h);
-  padding: 0 12px;
-  border: 1px solid color-mix(in srgb, var(--border-strong) 72%, transparent);
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--card) 92%, var(--surface-2));
+  padding: 0 13px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--text) 6.5%, transparent);
   color: var(--text);
   font-size: var(--fs-small);
   font-weight: var(--fw-medium);
   line-height: 1;
   white-space: nowrap;
-  box-shadow: var(--shadow-sm), inset 0 1px 0 color-mix(in srgb, var(--card) 85%, transparent);
+  box-shadow: none;
   transition:
     background var(--dur-fast) var(--ease),
     border-color var(--dur-fast) var(--ease),
     color var(--dur-fast) var(--ease),
-    box-shadow var(--dur-fast) var(--ease),
-    transform var(--dur-fast) var(--ease);
+    transform 100ms ease-out;
 }
 .btn:hover {
-  background: var(--surface-2);
-  border-color: var(--border-strong);
+  background: color-mix(in srgb, var(--text) 11%, transparent);
   text-decoration: none;
 }
 .btn:active:not(:disabled) {
-  background: var(--surface-3);
-  transform: scale(0.975);
-  box-shadow: none;
+  background: color-mix(in srgb, var(--text) 15%, transparent);
+  transform: scale(0.97);
 }
 .btn:focus-visible {
   outline: none;
   box-shadow: var(--ring);
-  border-color: var(--brand);
 }
 .btn:disabled {
-  opacity: 0.45;
+  opacity: 0.4;
   cursor: not-allowed;
-  background: var(--card);
-  border-color: var(--border);
-  box-shadow: none;
+  background: color-mix(in srgb, var(--text) 5%, transparent);
 }
 .btn svg {
   display: block;
   flex-shrink: 0;
 }
 .btn-primary {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--brand) 90%, #fff) 0%, var(--brand) 100%);
-  border-color: color-mix(in srgb, var(--brand-active) 65%, transparent);
+  background: var(--brand);
+  border-color: transparent;
   color: var(--on-brand);
-  box-shadow:
-    0 1px 2px color-mix(in srgb, var(--brand-active) 28%, transparent),
-    inset 0 1px 0 rgba(255, 255, 255, 0.22);
 }
 .btn-primary:hover {
-  background: linear-gradient(180deg, var(--brand) 0%, var(--brand-hover) 100%);
-  border-color: var(--brand-active);
+  background: var(--brand-hover);
   color: var(--on-brand);
 }
 .btn-primary:active:not(:disabled) {
   background: var(--brand-active);
-  border-color: var(--brand-active);
-  box-shadow: none;
+  transform: scale(0.97);
 }
 .btn-primary:disabled {
   background: var(--brand);
-  border-color: var(--brand);
   color: var(--on-brand);
-  box-shadow: none;
 }
 .btn-danger {
+  background: var(--danger-soft);
   color: var(--danger);
 }
 .btn-danger:hover {
-  background: var(--danger-soft);
-  border-color: color-mix(in srgb, var(--danger) 40%, var(--border));
+  background: color-mix(in srgb, var(--danger) 18%, transparent);
   color: var(--danger);
 }
 .btn-ghost {
   border-color: transparent;
   background: transparent;
   color: var(--text-2);
-  box-shadow: none;
 }
 .btn-ghost:hover {
-  background: color-mix(in srgb, var(--text) 5.5%, transparent);
-  border-color: transparent;
+  background: color-mix(in srgb, var(--text) 6%, transparent);
   color: var(--text);
 }
 .btn-ghost:active:not(:disabled) {
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: color-mix(in srgb, var(--text) 11%, transparent);
 }
 .btn-sm {
   height: var(--control-h-sm);
-  padding: 0 9px;
+  padding: 0 10px;
   font-size: var(--fs-caption);
   border-radius: var(--radius-sm);
 }
@@ -659,22 +644,24 @@ svg {
 /* ---- 输入 ---- */
 .input {
   height: var(--control-h);
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--card);
+  padding: 0 11px;
+  border: 1px solid color-mix(in srgb, var(--text) 9%, transparent);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--text) 3.5%, var(--card));
   font-size: var(--fs-small);
   color: var(--text);
   outline: none;
   transition:
+    background var(--dur-fast) var(--ease),
     border-color var(--dur-fast) var(--ease),
     box-shadow var(--dur-fast) var(--ease);
 }
 .input:hover:not(:disabled):not(:focus) {
-  border-color: var(--border-strong);
+  border-color: color-mix(in srgb, var(--text) 16%, transparent);
 }
 .input:focus,
 .input:focus-visible {
+  background: var(--card);
   border-color: var(--brand);
   box-shadow: var(--ring);
   outline: none;
@@ -720,13 +707,13 @@ input[type='range'] {
   accent-color: var(--brand);
 }
 
-/* 分段控件 (设置页等; 阅读器工具栏各自定义 .seg) */
+/* 分段控件 (现代 Apple 风格: 无硬外框，柔和中性轨道 + 轻盈滑块) */
 .segmented {
   display: inline-flex;
-  padding: 2px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface-2);
+  padding: 3px;
+  border: none;
+  border-radius: calc(var(--radius) + 2px);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
   flex-shrink: 0;
 }
 .segmented button {
@@ -751,19 +738,20 @@ input[type='range'] {
 }
 .segmented button.active {
   background: var(--card);
-  color: var(--brand);
-  box-shadow: var(--shadow-sm);
+  color: var(--text);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
 }
 .segmented button:focus-visible {
   outline: none;
   box-shadow: var(--ring);
 }
 
+/* 平面分区面层 (去厚重卡片阴影，改用极轻轮廓与干净留白建立层次) */
 .card {
   background: var(--card);
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow);
-  border: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  box-shadow: none;
+  border: 1px solid color-mix(in srgb, var(--text) 6.5%, transparent);
 }
 
 .tag {
@@ -855,12 +843,12 @@ input[type='range'] {
   animation: fade-in var(--dur) var(--ease);
 }
 .modal {
-  background: color-mix(in srgb, var(--card) 90%, transparent);
-  -webkit-backdrop-filter: blur(28px) saturate(1.45);
-  backdrop-filter: blur(28px) saturate(1.45);
-  border: 1px solid color-mix(in srgb, var(--border-strong) 70%, transparent);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-lg);
+  background: color-mix(in srgb, var(--card) 86%, transparent);
+  -webkit-backdrop-filter: blur(32px) saturate(1.6);
+  backdrop-filter: blur(32px) saturate(1.6);
+  border: 1px solid color-mix(in srgb, var(--text) 9%, transparent);
+  border-radius: 16px;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.14), 0 2px 8px rgba(0, 0, 0, 0.06);
   width: min(408px, calc(100vw - 32px));
   max-height: min(82dvh, 100%);
   overflow: auto;
@@ -949,14 +937,14 @@ input[type='range'] {
   align-items: center;
   gap: 8px;
   max-width: 100%;
-  background: color-mix(in srgb, var(--card) 86%, transparent);
-  -webkit-backdrop-filter: blur(24px) saturate(1.4);
-  backdrop-filter: blur(24px) saturate(1.4);
+  background: color-mix(in srgb, var(--card) 84%, transparent);
+  -webkit-backdrop-filter: blur(28px) saturate(1.6);
+  backdrop-filter: blur(28px) saturate(1.6);
   color: var(--text);
-  border: 1px solid color-mix(in srgb, var(--border-strong) 60%, transparent);
-  box-shadow: var(--shadow-lg);
-  border-radius: var(--radius-lg);
-  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--text) 9%, transparent);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.12), 0 1px 4px rgba(0, 0, 0, 0.05);
+  border-radius: var(--radius-pill);
+  padding: 9px 16px;
   font-size: var(--fs-small);
   line-height: 1.45;
   pointer-events: auto;

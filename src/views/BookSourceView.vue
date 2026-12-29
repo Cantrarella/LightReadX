@@ -49,6 +49,7 @@ import { useBookSourceStore, parseBookSourceJson } from '../stores/bookSource'
 import { searchAllSourcesMerged, checkSource, htmlToReadableText } from '../services/legado/crawler'
 import { getTocForEntry, getChapterCached, clearCachedBook } from '../services/legado/reader'
 import { loadZhConverter, type Convert } from '../services/zhConvert'
+import { setImmersiveChrome } from '../services/windowChrome'
 import { toast } from '../services/toast'
 import { askConfirm, deleteConfirmOptions } from '../services/confirm'
 import { t } from '../i18n'
@@ -313,11 +314,23 @@ watch(readerPrefs, val => {
 }, { deep: true })
 
 const READER_THEMES: Array<{ id: ReaderTheme; label: string; swatch: string; ink: string }> = [
-  { id: 'paper', label: '纯白', swatch: '#ffffff', ink: '#1d1d1f' },
-  { id: 'warm', label: '护眼', swatch: '#f6f2e9', ink: '#2c261f' },
-  { id: 'sepia', label: '羊皮', swatch: '#efe5cf', ink: '#3b2e1e' },
-  { id: 'night', label: '夜间', swatch: '#1b1d21', ink: '#d6d9df' },
+  { id: 'paper', label: '纯白', swatch: '#ffffff', ink: '#1d1f23' },
+  { id: 'warm', label: '护眼', swatch: '#f7f3ea', ink: '#2c261f' },
+  { id: 'sepia', label: '羊皮', swatch: '#efe4cd', ink: '#382b1a' },
+  { id: 'night', label: '夜间', swatch: '#181a1f', ink: '#d7dbe2' },
 ]
+
+/** 阅读态同步沉浸壳（收起左侧亮白侧栏 + 顶部 Windows 标题栏与当前纸色无缝融合） */
+function syncImmersiveChrome() {
+  if (view.value === 'reader') {
+    const th = READER_THEMES.find(item => item.id === readerPrefs.value.theme) ?? READER_THEMES[0]
+    setImmersiveChrome(true, th.swatch, th.ink)
+  } else {
+    setImmersiveChrome(false)
+  }
+}
+
+watch([view, () => readerPrefs.value.theme], syncImmersiveChrome, { immediate: true })
 
 const READER_FONTS: Array<{ id: ReaderFont; label: string; stack: string }> = [
   { id: 'sans', label: '黑体', stack: 'var(--font-sans, -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif)' },
@@ -581,6 +594,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   saveSessionState()
+  setImmersiveChrome(false)
   // 取消在途异步回写、定时器、全局监听与正文大字符串引用，确保组件卸载后干净释放内存
   nextToken()
   if (progressTimer !== null) {
@@ -1510,61 +1524,57 @@ function doImport(text: string): boolean {
   transition: background-color 0.2s var(--ease), color 0.2s var(--ease);
 }
 
-/* ---- 阅读器 4 套纸张主题色板（阅读主区、外观面板、目录抽屉共用） ---- */
+/* ---- 阅读器 4 套一体化纸张主题色板（整页通体一色，无卡片外框） ---- */
 [data-reader-theme="paper"] {
-  --r-bg: #f5f6f8;
+  --r-bg: #ffffff;
   --r-paper: #ffffff;
-  --r-bar: rgba(255, 255, 255, 0.88);
+  --r-bar: rgba(255, 255, 255, 0.84);
   --r-text: #1d1f23;
-  --r-muted: #6c727f;
-  --r-border: rgba(15, 23, 42, 0.09);
-  --r-btn-bg: rgba(15, 23, 42, 0.04);
-  --r-btn-hover: rgba(15, 23, 42, 0.08);
-  --r-accent: var(--brand, #2563eb);
-  --r-accent-soft: color-mix(in srgb, var(--brand, #2563eb) 12%, transparent);
-  --r-shadow: 0 2px 14px rgba(15, 23, 42, 0.05);
+  --r-muted: #6e7480;
+  --r-border: rgba(15, 23, 42, 0.08);
+  --r-btn-bg: rgba(15, 23, 42, 0.05);
+  --r-btn-hover: rgba(15, 23, 42, 0.09);
+  --r-accent: var(--brand, #0066cf);
+  --r-accent-soft: color-mix(in srgb, var(--brand, #0066cf) 12%, transparent);
 }
 
 [data-reader-theme="warm"] {
-  --r-bg: #efe9dc;
-  --r-paper: #f8f4ea;
-  --r-bar: rgba(248, 244, 234, 0.9);
+  --r-bg: #f7f3ea;
+  --r-paper: #f7f3ea;
+  --r-bar: rgba(247, 243, 234, 0.86);
   --r-text: #2c261f;
-  --r-muted: #786d5e;
-  --r-border: rgba(92, 74, 48, 0.14);
+  --r-muted: #7b7060;
+  --r-border: rgba(92, 74, 48, 0.11);
   --r-btn-bg: rgba(92, 74, 48, 0.06);
   --r-btn-hover: rgba(92, 74, 48, 0.12);
   --r-accent: #9a5b13;
   --r-accent-soft: rgba(154, 91, 19, 0.13);
-  --r-shadow: 0 2px 14px rgba(72, 54, 28, 0.06);
 }
 
 [data-reader-theme="sepia"] {
-  --r-bg: #e5d8bd;
-  --r-paper: #f1e6cf;
-  --r-bar: rgba(241, 230, 207, 0.92);
+  --r-bg: #efe4cd;
+  --r-paper: #efe4cd;
+  --r-bar: rgba(239, 228, 205, 0.88);
   --r-text: #382b1a;
-  --r-muted: #7b664b;
-  --r-border: rgba(90, 66, 36, 0.18);
+  --r-muted: #7c684d;
+  --r-border: rgba(90, 66, 36, 0.14);
   --r-btn-bg: rgba(90, 66, 36, 0.07);
   --r-btn-hover: rgba(90, 66, 36, 0.14);
   --r-accent: #8b4a10;
   --r-accent-soft: rgba(139, 74, 16, 0.15);
-  --r-shadow: 0 2px 16px rgba(70, 50, 22, 0.08);
 }
 
 [data-reader-theme="night"] {
-  --r-bg: #14161a;
-  --r-paper: #1c1f24;
-  --r-bar: rgba(24, 27, 32, 0.9);
+  --r-bg: #181a1f;
+  --r-paper: #181a1f;
+  --r-bar: rgba(24, 26, 31, 0.86);
   --r-text: #d7dbe2;
-  --r-muted: #8b92a0;
-  --r-border: rgba(255, 255, 255, 0.1);
-  --r-btn-bg: rgba(255, 255, 255, 0.06);
-  --r-btn-hover: rgba(255, 255, 255, 0.12);
+  --r-muted: #8a919e;
+  --r-border: rgba(255, 255, 255, 0.08);
+  --r-btn-bg: rgba(255, 255, 255, 0.07);
+  --r-btn-hover: rgba(255, 255, 255, 0.13);
   --r-accent: #60a5fa;
   --r-accent-soft: rgba(96, 165, 250, 0.18);
-  --r-shadow: 0 4px 20px rgba(0, 0, 0, 0.35);
 }
 
 /* ---- 顶部吸顶栏（对齐藏书页 / 漫画页） ---- */
@@ -2130,7 +2140,7 @@ function doImport(text: string): boolean {
   white-space: nowrap;
 }
 
-/* ---- 在线阅读器（无遮挡吸顶栏 + 沉浸纸面 + 独立外观面板） ---- */
+/* ---- 在线阅读器（全沉浸无卡片一体化纸面 + 无边框毛玻璃轻顶栏） ---- */
 .reader-shell {
   width: 100%;
   min-height: 100%;
@@ -2146,10 +2156,10 @@ function doImport(text: string): boolean {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: calc(var(--page-top) + 20px) calc(var(--page-x) + var(--chrome-inset-right, 0px)) 12px var(--page-x);
+  padding: 10px 24px;
   background: var(--r-bar);
-  -webkit-backdrop-filter: blur(20px) saturate(1.3);
-  backdrop-filter: blur(20px) saturate(1.3);
+  -webkit-backdrop-filter: blur(24px) saturate(1.5);
+  backdrop-filter: blur(24px) saturate(1.5);
   border-bottom: 1px solid var(--r-border);
 }
 
@@ -2181,7 +2191,7 @@ function doImport(text: string): boolean {
 
 .reader-title {
   font-size: var(--fs-sm);
-  font-weight: var(--fw-semibold);
+  font-weight: var(--fw-medium);
   color: var(--r-text);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2191,36 +2201,41 @@ function doImport(text: string): boolean {
 .reader-bar-right {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   flex-shrink: 0;
 }
 
 .reader-btn {
   height: 30px;
   padding: 0 11px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--r-border);
-  background: var(--r-btn-bg);
-  color: var(--r-text);
+  border-radius: var(--radius);
+  border: 0;
+  background: transparent;
+  color: var(--r-muted);
   font-size: var(--fs-xs);
   font-weight: var(--fw-medium);
   cursor: pointer;
   white-space: nowrap;
   flex-shrink: 0;
-  transition: background-color 0.15s var(--ease), border-color 0.15s var(--ease), color 0.15s var(--ease);
+  transition: background-color 0.14s var(--ease), color 0.14s var(--ease), transform 100ms ease-out;
 }
 
 .reader-btn:hover:not(:disabled) {
+  background: var(--r-btn-bg);
+  color: var(--r-text);
+}
+
+.reader-btn:active:not(:disabled) {
   background: var(--r-btn-hover);
+  transform: scale(0.97);
 }
 
 .reader-btn:disabled {
-  opacity: 0.45;
+  opacity: 0.4;
   cursor: not-allowed;
 }
 
 .reader-btn.is-on {
-  border-color: var(--r-accent);
   background: var(--r-accent-soft);
   color: var(--r-accent);
 }
@@ -2230,7 +2245,7 @@ function doImport(text: string): boolean {
   left: 0;
   right: 0;
   bottom: 0;
-  height: 2px;
+  height: 1.5px;
   background: transparent;
   pointer-events: none;
 }
@@ -2238,18 +2253,19 @@ function doImport(text: string): boolean {
 .reader-progress-fill {
   height: 100%;
   background: var(--r-accent);
+  opacity: 0.72;
   transition: width 0.12s linear;
 }
 
 .reader-body {
   flex: 1;
   width: 100%;
-  max-width: calc(var(--reader-max-w, 800px) + 2 * var(--page-x));
+  max-width: calc(var(--reader-max-w, 800px) + 64px);
   margin: 0 auto;
-  padding: 24px var(--page-x) calc(var(--page-bottom) + var(--lr-safe-bottom) + 24px);
+  padding: 36px 32px calc(var(--page-bottom) + var(--lr-safe-bottom) + 32px);
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 32px;
   box-sizing: border-box;
 }
 
@@ -2277,18 +2293,19 @@ function doImport(text: string): boolean {
   to { transform: rotate(360deg); }
 }
 
+/* 无卡片一体化纸面正文 */
 .reader-paper {
   width: 100%;
-  padding: 40px 48px 52px;
-  border-radius: 14px;
-  background: var(--r-paper);
-  border: 1px solid var(--r-border);
-  box-shadow: var(--r-shadow);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
   box-sizing: border-box;
 }
 
 .reader-paper-head {
-  margin-bottom: 28px;
+  margin-bottom: 30px;
   padding-bottom: 18px;
   border-bottom: 1px solid var(--r-border);
 }
@@ -2306,17 +2323,17 @@ function doImport(text: string): boolean {
 
 .reader-chapter-heading {
   margin: 0;
-  font-size: 1.38em;
-  line-height: 1.4;
+  font-size: 1.42em;
+  line-height: 1.38;
   font-weight: var(--fw-semibold);
   color: var(--r-text);
-  letter-spacing: -0.01em;
+  letter-spacing: -0.015em;
 }
 
 .reader-paragraphs p {
-  margin: 0 0 0.95em;
+  margin: 0 0 1em;
   text-indent: 2em;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.015em;
   color: var(--r-text);
   word-break: break-word;
 }
@@ -2325,13 +2342,15 @@ function doImport(text: string): boolean {
   margin-bottom: 0;
 }
 
+/* 极简无卡片底栏章节导航 */
 .reader-nav {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  gap: 12px;
+  gap: 16px;
   margin-top: auto;
-  padding-top: 4px;
+  padding-top: 22px;
+  border-top: 1px solid var(--r-border);
 }
 
 .reader-nav-btn {
@@ -2340,14 +2359,14 @@ function doImport(text: string): boolean {
   align-items: flex-start;
   gap: 3px;
   min-width: 0;
-  padding: 12px 16px;
-  border-radius: 12px;
-  border: 1px solid var(--r-border);
-  background: var(--r-paper);
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 0;
+  background: transparent;
   color: var(--r-text);
   cursor: pointer;
   text-align: left;
-  transition: border-color 0.15s var(--ease), background-color 0.15s var(--ease);
+  transition: background-color 0.14s var(--ease), transform 100ms ease-out;
 }
 
 .reader-nav-btn.is-next {
@@ -2356,18 +2375,22 @@ function doImport(text: string): boolean {
 }
 
 .reader-nav-btn:hover:not(:disabled) {
-  border-color: var(--r-accent);
-  background: var(--r-accent-soft);
+  background: var(--r-btn-bg);
+}
+
+.reader-nav-btn:active:not(:disabled) {
+  background: var(--r-btn-hover);
+  transform: scale(0.98);
 }
 
 .reader-nav-btn:disabled {
-  opacity: 0.4;
+  opacity: 0.35;
   cursor: not-allowed;
 }
 
 .nav-dir {
   font-size: var(--fs-sm);
-  font-weight: var(--fw-semibold);
+  font-weight: var(--fw-medium);
   color: var(--r-text);
 }
 
@@ -2387,7 +2410,7 @@ function doImport(text: string): boolean {
   white-space: nowrap;
 }
 
-/* ---- 外观设置弹出面板（Teleport 到 body，避免被顶栏或窗口控制按钮遮挡） ---- */
+/* ---- 外观设置弹出面板（Teleport 到 body，位于标题栏+阅读顶栏下方，零遮挡） ---- */
 .popover-mask {
   position: fixed;
   inset: 0;
@@ -2397,18 +2420,20 @@ function doImport(text: string): boolean {
 
 .appearance-popover {
   position: fixed;
-  top: calc(var(--page-top, 20px) + 70px);
+  top: calc(var(--titlebar-h, 32px) + 58px);
   right: 20px;
   width: min(320px, calc(100vw - 32px));
-  max-height: calc(100vh - var(--page-top, 20px) - 90px);
+  max-height: calc(100vh - var(--titlebar-h, 32px) - 78px);
   overflow-y: auto;
   z-index: 1102;
   padding: 16px;
-  border-radius: 14px;
-  background: var(--r-paper);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--r-paper) 92%, transparent);
+  -webkit-backdrop-filter: blur(28px) saturate(1.5);
+  backdrop-filter: blur(28px) saturate(1.5);
   color: var(--r-text);
   border: 1px solid var(--r-border);
-  box-shadow: var(--shadow-lg);
+  box-shadow: 0 16px 44px rgba(0, 0, 0, 0.16), 0 2px 6px rgba(0, 0, 0, 0.06);
   display: flex;
   flex-direction: column;
   gap: 14px;

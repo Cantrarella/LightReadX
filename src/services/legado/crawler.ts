@@ -379,6 +379,8 @@ export function htmlToReadableText(raw: string): string {
     .replace(/\r\n?/g, '\n')
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n[ \t]+/g, '\n')
+    // 清除残缺 HTML 标签遗留的整行孤立 `>` / `<`（不误伤正常正文里的 `<系统提示>` 或 `1 < 2`）
+    .replace(/^[ \t]*[<>]+[ \t]*$/gm, '')
     .replace(/\n{3,}/g, '\n\n')
     .trim()
 }

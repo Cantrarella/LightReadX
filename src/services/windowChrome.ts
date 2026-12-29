@@ -12,8 +12,22 @@
 import { reactive } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 
-export const windowChrome = reactive({ custom: false, maximized: false, fullscreen: false })
+export const windowChrome = reactive({ custom: false, maximized: false, fullscreen: false, immersiveOverride: false })
 let syncState: (() => Promise<void>) | null = null
+
+/** 供书源阅读器等非 /read 路由临时进入全沉浸阅读壳，并把当前纸色同步给 Windows 标题栏 */
+export function setImmersiveChrome(on: boolean, bg?: string, fg?: string) {
+  windowChrome.immersiveOverride = on
+  if (typeof document === 'undefined') return
+  const style = document.documentElement.style
+  if (on && bg && fg) {
+    style.setProperty('--reader-chrome-bg', bg)
+    style.setProperty('--reader-chrome-fg', fg)
+  } else {
+    style.removeProperty('--reader-chrome-bg')
+    style.removeProperty('--reader-chrome-fg')
+  }
+}
 
 function desktopTauri(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window && !/Android|iPhone|iPad/i.test(navigator.userAgent)

@@ -225,12 +225,12 @@ function moveFocus(event: KeyboardEvent, selector: string) {
   max-height: min(320px, calc(100vh - 24px));
   overflow-y: auto;
   padding: 5px;
-  border-radius: var(--radius-lg);
-  border: 1px solid color-mix(in srgb, var(--border-strong) 70%, transparent);
-  background: color-mix(in srgb, var(--card) 88%, transparent);
-  -webkit-backdrop-filter: blur(26px) saturate(1.45);
-  backdrop-filter: blur(26px) saturate(1.45);
-  box-shadow: var(--shadow-lg);
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--text) 9%, transparent);
+  background: color-mix(in srgb, var(--card) 86%, transparent);
+  -webkit-backdrop-filter: blur(28px) saturate(1.6);
+  backdrop-filter: blur(28px) saturate(1.6);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.06);
 }
 @media (prefers-reduced-transparency: reduce) {
   .app-select-popover { background: var(--card); }

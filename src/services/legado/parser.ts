@@ -210,18 +210,48 @@ function parseLegadoCss(rule: string): CssRulePart[] {
   return parts
 }
 
+/** 书源导航按钮高频简繁对照（仅在 :contains 精确匹配为空时兜底，避免简体规则在繁体站失效） */
+const NAV_S2T = '录页节阅读开关书单续后终载换选发简网线连总导进隐显点击历纪记评论详说话'
+const NAV_T2S = '錄頁節閱讀開關書單續後終載換選發簡網線連總導進隱顯點擊歷紀記評論詳說話'
+
+function swapNavZhVariant(text: string, from: string, to: string): string {
+  let out = ''
+  let changed = false
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]
+    const idx = from.indexOf(ch)
+    if (idx >= 0) {
+      out += to[idx]
+      changed = true
+    } else {
+      out += ch
+    }
+  }
+  return changed ? out : ''
+}
+
 function safeQueryAll(root: ParentNode, selector: string, extractDirective?: string | null): Element[] {
   const s = selector.trim()
   if (!s) return []
   // 兼容 Legado 的 text.xxx → :contains("...") 伪类：
   // 必须排除祖先容器（如 <html>/<body>/<div>），只保留最内层匹配元素；
-  // 若取值指令是 href，优先匹配带 href 属性的元素（如 <a href="...">目录</a>）。
+  // 若取值指令是 href，优先匹配带 href 属性的元素（如 <a href="...">目录</a>）；
+  // 若精确文本未命中，再尝试简繁等价导航词（如 简体「目录」命中繁体「目錄」）。
   const containsMatch = /^([^:]*):contains\((['"]?)(.*?)\2\)$/i.exec(s)
   if (containsMatch) {
     const baseSel = containsMatch[1].trim() || '*'
     const needle = containsMatch[3]
     try {
-      let matched = Array.from(root.querySelectorAll(baseSel)).filter(el => (el.textContent ?? '').includes(needle))
+      const candidates = Array.from(root.querySelectorAll(baseSel))
+      let matched = candidates.filter(el => (el.textContent ?? '').includes(needle))
+      if (matched.length === 0 && needle) {
+        const trad = swapNavZhVariant(needle, NAV_S2T, NAV_T2S)
+        if (trad) matched = candidates.filter(el => (el.textContent ?? '').includes(trad))
+      }
+      if (matched.length === 0 && needle) {
+        const simp = swapNavZhVariant(needle, NAV_T2S, NAV_S2T)
+        if (simp) matched = candidates.filter(el => (el.textContent ?? '').includes(simp))
+      }
       if (extractDirective && extractDirective.toLowerCase() === 'href') {
         const withHref = matched.filter(el => el.hasAttribute('href'))
         if (withHref.length > 0) return withHref

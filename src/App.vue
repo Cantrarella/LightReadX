@@ -191,8 +191,8 @@ onBeforeUnmount(() => {
   stopUpdateChecks?.()
   stopPendingInstall?.()
 })
-// 阅读页全屏沉浸, 隐藏侧栏
-const immersive = computed(() => String(route.path).startsWith('/read'))
+// 阅读页（含书源在线阅读态）全屏沉浸, 隐藏侧栏并让标题栏融进当前纸张主题色
+const immersive = computed(() => String(route.path).startsWith('/read') || windowChrome.immersiveOverride)
 const chineseUi = computed(() => settings.language === 'zh')
 const sidebarWidth = computed({
   get: () => sidebarWidthOf(settings.sidebarWidth, chineseUi.value),
