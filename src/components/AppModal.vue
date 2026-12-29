@@ -108,7 +108,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  padding: 16px 16px 13px 20px;
+  padding: 16px 18px 13px;
   flex-shrink: 0;
   border-bottom: 1px solid color-mix(in srgb, var(--text) 7%, transparent);
 }

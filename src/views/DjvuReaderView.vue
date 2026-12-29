@@ -244,7 +244,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 8px 14px;
+  padding: calc(8px + var(--lr-safe-top)) calc(14px + var(--lr-safe-right)) 8px calc(14px + var(--lr-safe-left));
   background: var(--card);
   border-bottom: 1px solid var(--border);
   z-index: 5;
@@ -282,6 +282,9 @@ onBeforeUnmount(() => {
   font-weight: 500;
 }
 .icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 30px;
   height: 30px;
   border: none;

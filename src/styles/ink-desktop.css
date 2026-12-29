@@ -44,39 +44,49 @@
   }
 
   /* Continue reading: the one black panel on the page, with the page from the icon */
-  :root[data-ui='ink'] .library .resume {
+  :root[data-ui='ink'] .library .resume,
+  :root[data-ui='ink'] .comics .resume {
     border: none;
     background: #000 url('../assets/ink-mark.svg') no-repeat right 280px center / 208px auto;
     box-shadow: none;
   }
-  :root[data-ui='ink'] .library .resume:not(:has(.resume-stats)) {
+  :root[data-ui='ink'] .library .resume:not(:has(.resume-stats)),
+  :root[data-ui='ink'] .comics .resume:not(:has(.resume-stats)) {
     background-position: right var(--space-10) center;
   }
-  :root[data-ui='ink'] .library .resume.cover-only {
+  :root[data-ui='ink'] .library .resume.cover-only,
+  :root[data-ui='ink'] .comics .resume.cover-only {
     background-image: none;
   }
-  :root[data-ui='ink'] .library .resume .resume-cover {
+  :root[data-ui='ink'] .library .resume .resume-cover,
+  :root[data-ui='ink'] .comics .resume .resume-cover {
     width: 104px;
   }
-  :root[data-ui='ink'] .library .resume .resume-info {
+  :root[data-ui='ink'] .library .resume .resume-info,
+  :root[data-ui='ink'] .comics .resume .resume-info {
     max-width: 400px;
   }
-  :root[data-ui='ink'] .library .resume .resume-title {
+  :root[data-ui='ink'] .library .resume .resume-title,
+  :root[data-ui='ink'] .comics .resume .resume-title {
     font-family: var(--ink-serif);
     font-size: var(--fs-display);
   }
-  :root[data-ui='ink'] .library .resume .resume-track {
+  :root[data-ui='ink'] .library .resume .resume-track,
+  :root[data-ui='ink'] .comics .resume .resume-track {
     height: 2px;
   }
-  :root[data-ui='ink'] .library .resume .resume-go {
+  :root[data-ui='ink'] .library .resume .resume-go,
+  :root[data-ui='ink'] .comics .resume .resume-go {
     border-radius: var(--radius-pill);
     padding: 0 var(--space-5);
   }
-  :root[data-ui='ink'] .library .resume .resume-stats {
+  :root[data-ui='ink'] .library .resume .resume-stats,
+  :root[data-ui='ink'] .comics .resume .resume-stats {
     margin-left: auto;
     border-left: none;
   }
-  :root[data-ui='ink'] .library .resume .resume-stat b {
+  :root[data-ui='ink'] .library .resume .resume-stat b,
+  :root[data-ui='ink'] .comics .resume .resume-stat b {
     font-family: 'LightRead Song', var(--ink-serif);
   }
   :root[data-ui='ink'] .library .booklist-chip.active {

@@ -1183,6 +1183,7 @@ h2:focus {
 @media (max-width: 720px) {
   .settings {
     --nav-h: 56px;
+    padding-top: var(--page-top);
   }
   h1 {
     margin: 2px 0 4px;

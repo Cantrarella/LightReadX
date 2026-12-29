@@ -193,12 +193,14 @@ function openHome(entry: StoreEntry) {
         <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m15 18-6-6 6-6"/></svg>
         {{ t('nav.comicSources') }}
       </button>
-      <div class="heading"><h1>{{ t('comics.storeTitle') }}</h1></div>
-      <span v-if="!loading && entries.length" class="count">{{ t('comics.storeCount', { count: entries.length }) }}</span>
+      <div class="heading">
+        <h1>{{ t('comics.storeTitle') }}</h1>
+        <span v-if="!loading && entries.length" class="count">{{ t('comics.storeCount', { count: entries.length }) }}</span>
+      </div>
       <div class="spacer" />
       <div class="search-field">
         <svg class="search-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="m16.5 16.5 4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-        <input v-model="keyword" class="search" type="search" :placeholder="t('comics.storeSearchPlaceholder')" :aria-label="t('comics.storeSearchPlaceholder')" />
+        <input v-model="keyword" class="input search" type="search" :placeholder="t('comics.storeSearchPlaceholder')" :aria-label="t('comics.storeSearchPlaceholder')" />
       </div>
       <div class="toolbar-actions" role="group" :aria-label="t('comics.storeTitle')">
         <button class="btn btn-ghost" :disabled="scanningVersions || loading || !entries.length" :title="t('comics.storeScanVersions')" @click="scanAllVersions">
@@ -282,6 +284,7 @@ function openHome(entry: StoreEntry) {
     </div>
 
     <AppModal v-if="showSubs" :title="t('comics.storeSubscribe')" :description="t('comics.storeSubscribeHint')" @close="showSubs = false">
+      <div class="sub-dialog">
       <div class="sub-list">
         <div v-for="sub in subs" :key="sub.id" class="sub-row" :class="{ 'is-disabled': !sub.enabled }">
           <div class="sub-meta">
@@ -296,9 +299,10 @@ function openHome(entry: StoreEntry) {
         </div>
       </div>
       <div class="sub-add">
-        <input v-model="subName" class="search" type="text" :placeholder="t('comics.storeSubscribeName')" :aria-label="t('comics.storeSubscribeName')" />
-        <input v-model="subUrl" class="search" type="url" :placeholder="t('comics.storeSubscribeUrl')" :aria-label="t('comics.storeSubscribeUrl')" @keyup.enter="addSub" />
+        <input v-model="subName" class="input search" type="text" :placeholder="t('comics.storeSubscribeName')" :aria-label="t('comics.storeSubscribeName')" />
+        <input v-model="subUrl" class="input search" type="url" :placeholder="t('comics.storeSubscribeUrl')" :aria-label="t('comics.storeSubscribeUrl')" @keyup.enter="addSub" />
         <button class="btn btn-primary" :disabled="adding || !subUrl.trim()" @click="addSub">{{ t('comics.storeSubscribeAdd') }}</button>
+      </div>
       </div>
     </AppModal>
   </div>
@@ -386,6 +390,7 @@ function openHome(entry: StoreEntry) {
 .empty-actions { display: flex; gap: 10px; margin-top: 16px; }
 
 /* ---- 订阅弹窗 ---- */
+.sub-dialog { padding: 16px 20px 20px; }
 .sub-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 18px; }
 .sub-row { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; }
 .sub-row.is-disabled { opacity: 0.55; }

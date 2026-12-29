@@ -500,7 +500,7 @@ async function openFolder(task: DownloadTask) {
   position: sticky; top: 0; z-index: 20;
   display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
   margin: 0 calc(-1 * var(--page-x)) 18px;
-  padding: calc(var(--page-top) + 20px) calc(var(--page-x) + var(--chrome-inset-right)) 14px var(--page-x);
+  padding: calc(var(--page-top) + 20px) calc(var(--page-x) + var(--chrome-inset-right)) 12px var(--page-x);
   background: color-mix(in srgb, var(--bg) 78%, transparent);
   -webkit-backdrop-filter: blur(24px) saturate(1.4);
   backdrop-filter: blur(24px) saturate(1.4);
@@ -510,7 +510,7 @@ async function openFolder(task: DownloadTask) {
   .toolbar { background: var(--bg); }
 }
 .heading { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
-.toolbar h1 { font-size: var(--page-title); font-weight: var(--fw-semibold); letter-spacing: -0.01em; white-space: nowrap; }
+.toolbar h1 { font-size: var(--page-title); font-weight: 700; letter-spacing: -0.01em; white-space: nowrap; }
 .count { color: var(--text-3); font-size: var(--fs-small); white-space: nowrap; }
 .spacer { flex: 1; }
 .toolbar-actions { display: flex; align-items: center; gap: 8px; }

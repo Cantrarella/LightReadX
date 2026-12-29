@@ -651,7 +651,9 @@ function onKeydown(e: KeyboardEvent) {
   background: rgba(17, 20, 26, 0.5);
   color: #fff;
 }
-.selectable .compact-private {
+.selectable .compact-private,
+.selectable .shelf-series-pill,
+.selectable .shelf-pin-pill {
   display: none;
 }
 /* 生成封面: 纸色 + 衬线书名 + 细线, 不再是渐变色块 */
@@ -1008,6 +1010,7 @@ function onKeydown(e: KeyboardEvent) {
 }
 .book-card.glass-shelf .title {
   margin-top: 12px;
+  padding-left: 10px;
   height: 20px;
   line-height: 20px;
   white-space: nowrap;
@@ -1019,6 +1022,7 @@ function onKeydown(e: KeyboardEvent) {
   height: 24px;
   line-height: 24px;
   margin-top: 3px;
+  padding-left: 10px;
 }
 .book-card.glass-shelf:hover .title {
   color: var(--brand);

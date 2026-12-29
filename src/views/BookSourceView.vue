@@ -1164,7 +1164,7 @@ function doImport(text: string): boolean {
     <!-- ================= 视图 1：搜书 ================= -->
     <template v-if="view === 'search'">
       <!-- 搜前：极简居中搜索引擎首页 -->
-      <section v-if="!hasSearched" class="search-home">
+      <section v-if="!hasSearched" class="search-home" :class="{ 'has-shelf': shelfStore.sortedItems.length > 0 }">
         <div class="search-home-inner">
           <h1 class="home-title">全源聚合搜书</h1>
           <p class="home-subtitle">{{ t('bookSource.searchHint') }}</p>
@@ -1199,9 +1199,10 @@ function doImport(text: string): boolean {
               + 导入书源
             </button>
           </div>
+        </div>
 
-          <!-- 追更书架：秒加入、自动续读、独立于本地实体藏书 -->
-          <div v-if="shelfStore.sortedItems.length" class="bs-shelf">
+        <!-- 追更书架：独立宽容器（920px），避免被 620px 搜索栏锁死为双列 -->
+        <div v-if="shelfStore.sortedItems.length" class="bs-shelf">
             <div class="bs-shelf-head">
               <span class="bs-shelf-title">追更书架</span>
               <span class="count-chip">{{ shelfStore.sortedItems.length }}</span>
@@ -1249,7 +1250,6 @@ function doImport(text: string): boolean {
               </div>
             </div>
           </div>
-        </div>
       </section>
 
       <!-- 搜后：顶部收敛搜索条 + 居中单列高可读结果流 -->
@@ -2059,7 +2059,7 @@ function doImport(text: string): boolean {
 
 .heading {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 10px;
   min-width: 0;
 }
@@ -2117,9 +2117,15 @@ function doImport(text: string): boolean {
 .search-home {
   flex: 1;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   padding: 40px 0 88px;
+}
+
+.search-home.has-shelf {
+  justify-content: flex-start;
+  padding: 28px 0 48px;
 }
 
 .search-home-inner {
@@ -2452,7 +2458,7 @@ function doImport(text: string): boolean {
 
 .detail-title {
   margin: 0;
-  font-size: var(--fs-xl);
+  font-size: var(--fs-title);
   font-weight: var(--fw-semibold);
   color: var(--text);
 }
@@ -2613,7 +2619,7 @@ function doImport(text: string): boolean {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 24px;
+  padding: calc(10px + var(--lr-safe-top)) calc(24px + var(--lr-safe-right)) 10px calc(24px + var(--lr-safe-left));
   background: var(--r-bar);
   -webkit-backdrop-filter: blur(24px) saturate(1.5);
   backdrop-filter: blur(24px) saturate(1.5);
@@ -3175,7 +3181,7 @@ function doImport(text: string): boolean {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: calc(var(--titlebar-h, 0px) + 12px) 16px 14px;
+  padding: calc(14px + var(--lr-safe-top)) 16px 14px;
   border-bottom: 1px solid var(--border);
 }
 
@@ -3477,7 +3483,12 @@ function doImport(text: string): boolean {
     text-align: center;
   }
 
+  .detail-info {
+    width: 100%;
+  }
+
   .detail-sub,
+  .detail-actions,
   .source-chips {
     justify-content: center;
   }
@@ -3504,7 +3515,8 @@ function doImport(text: string): boolean {
 /* ---- 追更书架（书源页首页） & 详情操作行 & 保存 EPUB 弹窗 ---- */
 .bs-shelf {
   width: 100%;
-  margin-top: 28px;
+  max-width: 920px;
+  margin-top: 32px;
   text-align: left;
 }
 
@@ -3612,6 +3624,12 @@ function doImport(text: string): boolean {
 .bs-shelf-card:hover .bs-shelf-del,
 .bs-shelf-del:focus-visible {
   opacity: 1;
+}
+
+@media (hover: none) {
+  .bs-shelf-del {
+    opacity: 1;
+  }
 }
 
 .bs-shelf-del:hover {

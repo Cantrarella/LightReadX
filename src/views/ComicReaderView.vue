@@ -1131,10 +1131,10 @@ onBeforeUnmount(() => {
 .bar-peek.top { top: 0; }
 .bar-peek.bottom { bottom: 0; }
 
-.book-title { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
-.book-title strong { font-size: var(--fs-base); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40vw; }
-.book-title .chapter { font-size: var(--fs-xs); color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 26vw; }
-.bar-spacer { flex: 1; }
+.book-title { display: flex; align-items: baseline; gap: 10px; flex: 1; min-width: 0; overflow: hidden; }
+.book-title strong { font-size: var(--fs-base); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex-shrink: 1; }
+.book-title .chapter { font-size: var(--fs-xs); color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex-shrink: 2; }
+.bar-spacer { flex: 0 0 auto; }
 .counter { font-size: var(--fs-xs); color: var(--text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 .icon-btn {

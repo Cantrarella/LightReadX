@@ -787,7 +787,7 @@ async function updateAllPlugins() {
       <div class="spacer" />
       <div v-if="activeTab === 'local'" class="search-field">
         <svg class="search-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="m16.5 16.5 4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-        <input v-model="keyword" class="search" type="search" :placeholder="t('comics.searchLocal')" :aria-label="t('comics.searchLocal')" />
+        <input v-model="keyword" class="input search" type="search" :placeholder="t('comics.searchLocal')" :aria-label="t('comics.searchLocal')" />
       </div>
       <button v-if="activeTab === 'sources'" class="btn" @click="openStore">
         <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 6h16v12H4zM4 10h16M9 6v12"/></svg>
@@ -802,7 +802,7 @@ async function updateAllPlugins() {
         </AppSelect>
         <button
           v-if="localComics.length"
-          class="btn btn-sm"
+          class="btn"
           :class="manageMode ? 'btn-primary' : 'btn-ghost'"
           :aria-pressed="manageMode"
           @click="toggleManage"
@@ -838,7 +838,7 @@ async function updateAllPlugins() {
           <span class="resume-go" aria-hidden="true">{{ t('library.continue') }}</span>
         </span>
       </div>
-      <div class="resume-stats">
+      <div v-if="!phone" class="resume-stats">
         <router-link to="/stats" class="resume-stat" :title="t('stats.libraryTodayTitle', { m: todayMinutes })" @click.stop @keydown.enter.stop>
           <b>{{ todayMinutes }}<small>{{ goalMinutes > 0 ? t('library.statGoalMinutes', { goal: goalMinutes }) : t('library.statMinutes') }}</small></b>
           <span :class="{ done: todayDone }">{{ t('library.statToday') }}</span>
@@ -1454,6 +1454,7 @@ async function updateAllPlugins() {
   }
   .resume-pct { font-size: var(--fs-small); }
   .resume-go {
+    height: 32px;
     padding: 0 var(--space-4);
     border-radius: var(--radius-sm);
     font-size: var(--fs-small);
