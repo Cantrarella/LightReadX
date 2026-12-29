@@ -27,6 +27,7 @@
   :root[data-ui='ink'] .shell:not(.immersive) > .main {
     margin: var(--ink-gap) var(--ink-gap) var(--ink-gap) 0;
     border-radius: var(--radius-lg);
+    clip-path: inset(0 round var(--radius-lg));
     background: var(--bg);
   }
   :root[data-ui='ink'] .sidebar .nav-item.router-link-active::before {

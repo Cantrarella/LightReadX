@@ -61,6 +61,9 @@ const pageScroll = new Map<string, number>()
 // 仅在本次运行内存中记住上次停留的漫画源路径；重开软件默认回到漫画源列表首页
 const lastComicSourcesPath = ref('/comic-sources')
 
+const isReadingRoute = (p: string) =>
+  p.startsWith('/read/') || p.startsWith('/read-paper/') || p.startsWith('/read-djvu/')
+
 router.beforeEach((to, from) => {
   if (mainEl.value && to.path !== from.path) pageScroll.set(from.path, mainEl.value.scrollTop)
 })
@@ -69,7 +72,11 @@ router.afterEach((to, from) => {
     lastComicSourcesPath.value = to.fullPath
   }
   if (to.path === from.path) return
-  const top = pageScroll.get(to.path) ?? 0
+  // 从阅读页返回藏书/漫画书架时，刚读完的书/漫画已自动排到最上方，强制回到顶部避免停留在旧位置
+  const returningToShelfFromReader =
+    isReadingRoute(from.path) && (to.path === '/library' || to.path === '/comics')
+  if (returningToShelfFromReader) pageScroll.delete(to.path)
+  const top = returningToShelfFromReader ? 0 : (pageScroll.get(to.path) ?? 0)
   const restore = () => mainEl.value?.scrollTo({ top })
   // 新页面挂载后再滚; 列表异步加载时内容还不够高, 稍后再补一次
   void nextTick(restore)
@@ -701,13 +708,13 @@ const settingsNav = { path: '/settings', labelKey: 'nav.settings', icon: 'M9 3h6
 .sidebar-update.downloading {
   cursor: progress;
 }
-:root[data-theme='dark'] .sidebar-update {
+:where(:root[data-theme='dark']) .sidebar-update {
   border-color: color-mix(in srgb, var(--brand) 32%, transparent);
   background: linear-gradient(135deg, var(--brand-light), color-mix(in srgb, var(--brand) 22%, var(--card)));
   box-shadow: none;
 }
-:root[data-theme='dark'] .sidebar-update:hover,
-:root[data-theme='dark'] .sidebar-update.downloading {
+:where(:root[data-theme='dark']) .sidebar-update:hover,
+:where(:root[data-theme='dark']) .sidebar-update.downloading {
   border-color: color-mix(in srgb, var(--brand) 50%, transparent);
   box-shadow: 0 6px 20px color-mix(in srgb, var(--brand) 18%, transparent);
 }

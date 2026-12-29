@@ -3071,6 +3071,13 @@ onBeforeUnmount(() => {
   clearTimeout(pageSaveTimer)
   clearTimeout(jumpBackTimer)
   clearTimeout(tocFractionTimer)
+  clearTimeout(barsTimer)
+  clearTimeout(prefsTimer)
+  clearTimeout(steerCheckTimer)
+  clearTimeout(bookmarkTimer)
+  clearTimeout(skipTimer)
+  clearTimeout(settingsRestartTimer)
+  clearTimeout(flashTimer)
   clearInterval(nowTimer)
   clearInterval(twClockTimer)
   document.removeEventListener('pointerdown', onJumpOutside, true)
@@ -3344,7 +3351,7 @@ onBeforeUnmount(() => {
       @close="modes.closePanel()"
     >
       <template #top>
-        <DianjingToggle :dj="dj" @open-settings="router.push('/settings')" @open-outline="dj.openOutline()" @open-skim="dj.openSkim()" />
+        <DianjingToggle :dj="dj" @open-outline="dj.openOutline()" @open-skim="dj.openSkim()" />
       </template>
     </ReadingModePanel>
     <ReadingModeMini
@@ -3366,7 +3373,7 @@ onBeforeUnmount(() => {
     <DianjingChapterCard v-if="dj.chapterCard.value" :dj="dj" />
     <DianjingOutline v-if="dj.outlineOpen.value" :dj="dj" />
     <DianjingSkim v-if="dj.skimOpen.value" :dj="dj" />
-    <DianjingStatus :dj="dj" @open-settings="router.push('/settings')" />
+    <DianjingStatus :dj="dj" />
 
     <!-- 高亮选区浮条 -->
     <div v-if="selection" class="highlight-bar card">

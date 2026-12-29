@@ -184,3 +184,32 @@ test('manual merge, manual reorder, and detach keep download key intact', () => 
   assert.equal(afterDetach.length, 2)
   assert.equal(afterDetach.find(i => i.key === 'c')?.isSeries, false)
 })
+
+test('parseChineseNumber handles non-leading bare 十 (一百十 / 一千零十)', () => {
+  assert.equal(parseChineseNumber('十'), 10)
+  assert.equal(parseChineseNumber('一百十'), 110)
+  assert.equal(parseChineseNumber('一千零十'), 1010)
+})
+
+test('mixed explicitOrder and local sortKey chapters keep strict weak ordering across permutations', () => {
+  const a = makeComic('a', '混排作品 - 第10话', {
+    description: chapterDescription('jm', '777', 'ch1', 1),
+  })
+  const b = makeComic('b', '混排作品 - 第5话', {
+    source: '本地导入',
+    description: setManualSeriesTag(undefined, '混排作品'),
+  })
+  const c = makeComic('c', '混排作品 - 第1话', {
+    description: chapterDescription('jm', '777', 'ch2', 2),
+  })
+  // 显式指定为同一合集，验证不同输入排列结果完全一致（满足传递性）
+  a.description = setManualSeriesTag(a.description, '混排作品')
+  c.description = setManualSeriesTag(c.description, '混排作品')
+
+  const p1 = groupComicShelf([a, b, c])[0].chapters.map(x => x.book.id)
+  const p2 = groupComicShelf([c, b, a])[0].chapters.map(x => x.book.id)
+  const p3 = groupComicShelf([b, c, a])[0].chapters.map(x => x.book.id)
+  assert.deepEqual(p1, ['a', 'c', 'b'])
+  assert.deepEqual(p2, p1)
+  assert.deepEqual(p3, p1)
+})

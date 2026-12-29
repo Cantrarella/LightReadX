@@ -288,3 +288,35 @@ test('纯对象节点支持裸字段名与 $.field 读取', () => {
   assert.equal(evaluateRule('name', null, item, {}), '第1章')
   assert.equal(evaluateRule('url', null, item, {}), '/ch/1')
 })
+
+test('applyReplaceRule 多组 ## 替换不会吞掉第二组正则', () => {
+  assert.equal(
+    applyReplaceRule('广告A正文广告B末尾', '广告A####广告B##'),
+    '正文末尾',
+  )
+  assert.equal(
+    applyReplaceRule('foo bar baz', 'foo##FOO##baz##BAZ##'),
+    'FOO bar BAZ',
+  )
+})
+
+test('书源 JS 沙箱拦截宿主全局对象与 Tauri IPC 逃逸', () => {
+  assert.equal(
+    runJsRule('typeof window + ":" + typeof localStorage + ":" + typeof fetch', { result: 'ok' }),
+    'undefined:undefined:undefined',
+  )
+  // 含 __TAURI_INTERNALS__ 或 constructor 逃逸应直接拦截并回退原始 result
+  assert.equal(
+    runJsRule('__TAURI_INTERNALS__.invoke("secret")', { result: 'safe' }),
+    'safe',
+  )
+  assert.equal(
+    runJsRule('"".constructor.constructor("return process")()', { result: 'safe' }),
+    'safe',
+  )
+})
+
+test('replaceVariables 仅支持安全字面量与四则运算，不执行任意 JS', () => {
+  assert.equal(replaceVariables('v={{1+2*3}}', {}), 'v=7')
+  assert.equal(replaceVariables('v={{(globalThis.x = 1)}}', {}), 'v=')
+})

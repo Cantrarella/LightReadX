@@ -159,9 +159,12 @@ export function useComicCovers(
 
   async function fetchOne(key: string, url: string, timeoutMs = 20_000): Promise<void> {
     if (!url || covers[key] || disposed) return
+    const myEpoch = epoch
+    const targetUuid = getUuid()
     const h = await ensureHost()
-    if (disposed) return
+    if (disposed || myEpoch !== epoch || getUuid() !== targetUuid) return
     const bytes = await h.callBytes('fetchImageBytes', { url }, { timeoutMs })
+    if (disposed || myEpoch !== epoch || getUuid() !== targetUuid) return
     if (bytes?.length) setCover(key, bytesToObjectUrl(bytes, url))
   }
 
@@ -228,6 +231,8 @@ export function useComicCovers(
     for (const key of Object.keys(covers)) delete covers[key]
     coverOrder.length = 0
     coverInFlight.clear()
+    // 仍在挂载态（如 KeepAlive 缓存页）时重新建立懒加载观察，切回页面可自动按需补图
+    if (!disposed && lastSelector) watchSelector(lastSelector)
   }
 
   const cacheHandle: CoverCacheHandle = {

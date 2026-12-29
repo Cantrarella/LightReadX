@@ -539,7 +539,7 @@ export async function getFullContent(
 
     if (content.text) texts.push(content.text)
     nextUrl = content.nextUrl
-    if (!nextUrl) return { text: texts.join('\n') }
+    if (!nextUrl || nextUrl === currentUrl) return { text: texts.join('\n') }
     if (visited.has(nextUrl)) break
     currentUrl = nextUrl
   }
@@ -584,17 +584,22 @@ export async function searchAllSourcesMerged(
   key: string,
 ): Promise<MergedSearchBook[]> {
   const enabled = sources.filter(s => s.enabled !== false)
-  const tasks = enabled.map(async source => {
-    try {
-      return await searchSource(source, key)
-    } catch (err) {
-      console.warn(`[book-source] 搜索 ${source.bookSourceName} 失败`, err)
-      return []
+  // 限制并发数，避免导入大量书源时同时打爆连接池或触发目标站 429 限流
+  const MAX_CONCURRENCY = 6
+  const flat: SearchResultBook[] = []
+  let cursor = 0
+  const workerCount = Math.min(MAX_CONCURRENCY, enabled.length)
+  await Promise.all(Array.from({ length: workerCount }, async () => {
+    while (cursor < enabled.length) {
+      const source = enabled[cursor++]
+      try {
+        const list = await searchSource(source, key)
+        flat.push(...list)
+      } catch (err) {
+        console.warn(`[book-source] 搜索 ${source.bookSourceName} 失败`, err)
+      }
     }
-  })
-
-  const all = await Promise.all(tasks)
-  const flat = all.flat()
+  }))
 
   const grouped = new Map<string, SearchResultBook[]>()
   for (const book of flat) {

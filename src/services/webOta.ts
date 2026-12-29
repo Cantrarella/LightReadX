@@ -37,6 +37,33 @@ export async function getWebOtaStatus(): Promise<WebOtaStatus | null> {
   }
 }
 
+const SHA256_RE = /^[0-9a-f]{64}$/i
+
+/** 比较三段语义化版本号（忽略前导 v 与预发布后缀） */
+export function compareSemver(a: string, b: string): number {
+  const parse = (v: string) =>
+    v.trim().replace(/^v/i, '').split('-')[0].split('.').map(n => Number.parseInt(n, 10) || 0)
+  const pa = parse(a)
+  const pb = parse(b)
+  for (let i = 0; i < 3; i++) {
+    const diff = (pa[i] ?? 0) - (pb[i] ?? 0)
+    if (diff !== 0) return diff > 0 ? 1 : -1
+  }
+  return 0
+}
+
+/** 校验当前原生安装包版本是否与热更补丁兼容 */
+export function isNativeVersionCompatible(
+  nativeVersion: string,
+  minNativeVersion?: string,
+  baseNativeVersion?: string,
+): boolean {
+  if (!nativeVersion) return false
+  if (minNativeVersion && compareSemver(nativeVersion, minNativeVersion) < 0) return false
+  if (baseNativeVersion && compareSemver(nativeVersion, baseNativeVersion) > 0) return false
+  return true
+}
+
 export async function checkWebOtaUpdate(): Promise<WebOtaRemoteInfo> {
   const status = await getWebOtaStatus()
   if (!status) throw new Error('仅桌面安装版支持前端热更新')
@@ -58,36 +85,46 @@ export async function checkWebOtaUpdate(): Promise<WebOtaRemoteInfo> {
   if (!manifest?.otaVersion) {
     throw new Error('热更清单格式无效')
   }
-  let sha256 = ''
-  try {
-    const sRes = await fetchRemote(`${OTA_DOWNLOAD_BASE}/SHA256SUMS${bust}`, undefined, {
-      headers: { 'User-Agent': 'LightReadX' },
-      signal: AbortSignal.timeout(10_000),
-    })
-    if (sRes.ok) {
-      const text = await sRes.text()
-      const line = text.split(/\r?\n/).find((l: string) => l.includes('web-ota.zip'))
-      sha256 = line?.trim().split(/\s+/)[0] ?? ''
-    }
-  } catch { /* 无校验和时仍可由清单校验兜底 */ }
+  // 强制要求拉取并解析 64 位 SHA-256 校验和，不允许静默跳过完整性校验
+  const sRes = await fetchRemote(`${OTA_DOWNLOAD_BASE}/SHA256SUMS${bust}`, undefined, {
+    headers: { 'User-Agent': 'LightReadX' },
+    signal: AbortSignal.timeout(10_000),
+  })
+  if (!sRes.ok) {
+    throw new Error(`获取热更校验和失败 (HTTP ${sRes.status})`)
+  }
+  const sumsText = await sRes.text()
+  const sumLine = sumsText.split(/\r?\n/).find((l: string) => l.includes('web-ota.zip'))
+  const sha256 = sumLine?.trim().split(/\s+/)[0] ?? ''
+  if (!SHA256_RE.test(sha256)) {
+    throw new Error('热更包 SHA-256 校验和缺失或格式无效')
+  }
   const currentOta = status.otaVersion ?? ''
-  const hasUpdate = !!manifest.otaVersion && manifest.otaVersion !== currentOta
+  const compatible = isNativeVersionCompatible(
+    status.nativeVersion,
+    manifest.minNativeVersion,
+    manifest.baseNativeVersion,
+  )
+  const hasUpdate = compatible && !!manifest.otaVersion && manifest.otaVersion !== currentOta
   return {
     otaVersion: manifest.otaVersion,
     minNativeVersion: manifest.minNativeVersion ?? '',
     baseNativeVersion: manifest.baseNativeVersion ?? '',
     notes: manifest.notes || '',
-    zipUrl: `${OTA_DOWNLOAD_BASE}/web-ota.zip`,
+    zipUrl: `${OTA_DOWNLOAD_BASE}/web-ota.zip?v=${encodeURIComponent(manifest.otaVersion)}`,
     sha256,
     hasUpdate,
   }
 }
 
 export async function installWebOta(info: WebOtaRemoteInfo): Promise<void> {
+  if (!SHA256_RE.test(info.sha256)) {
+    throw new Error('热更包缺少有效 SHA-256 校验和，已拒绝安装')
+  }
   const { invoke } = await import('@tauri-apps/api/core')
   await invoke('web_ota_install', {
     url: info.zipUrl,
-    expectedSha256: info.sha256 || null,
+    expectedSha256: info.sha256,
     proxy: remoteProxy() || null,
   })
 }

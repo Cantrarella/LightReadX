@@ -446,6 +446,7 @@ export default {
   'library.emptyBooklist': 'This booklist is empty',
   'library.emptyBooklistHint': "Choose books from “All books” to add here",
   'library.chooseBooks': "Choose books",
+  'library.bookMissing': 'Book or comic file not found',
 
   // Choose a folder to import / upload
   'folder.createBooklists': 'Create booklists from folders',

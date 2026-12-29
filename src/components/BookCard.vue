@@ -272,7 +272,6 @@ function onKeydown(e: KeyboardEvent) {
           </span>
         </div>
       </div>
-      <div v-if="glassShelf" class="glass-shelf-ledge" :class="{ 'is-row-start': rowStart, 'is-row-end': rowEnd }" aria-hidden="true" />
     </div>
     <div class="title">
       <svg v-if="book.pinnedAt" class="pinned-mark" viewBox="0 0 24 24" width="12" height="12" :aria-label="t('library.pin')"><path fill="currentColor" d="M14.6 2.6a2 2 0 0 1 2.83 0l4 4a2 2 0 0 1 0 2.82l-3.18 3.18.35 2.47a2 2 0 0 1-.56 1.7l-1.1 1.1a1 1 0 0 1-1.42 0L11.6 13.9l-5.9 5.9a1 1 0 0 1-1.4-1.42l5.88-5.89-3.95-3.95a1 1 0 0 1 0-1.41l1.1-1.1a2 2 0 0 1 1.7-.57l2.47.35 3.1-3.2z"/></svg>{{ displayTitle }}
@@ -295,19 +294,20 @@ function onKeydown(e: KeyboardEvent) {
         <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="5" cy="12" r="1.7" fill="currentColor"/><circle cx="12" cy="12" r="1.7" fill="currentColor"/><circle cx="19" cy="12" r="1.7" fill="currentColor"/></svg>
       </button>
     </div>
-    <!-- 桌面操作菜单: 始终在 DOM 里 (v-show), 便于按类名找到某本书的某个操作 -->
-    <div
-      v-if="!selectable && !compact"
-      v-show="menuOpen"
-      ref="actionsEl"
-      class="card-menu"
-      :style="menuStyle"
-      role="menu"
-      :aria-label="t('common.moreActions')"
-      @click.stop
-      @keydown.stop
-      @keydown.esc="closeMenu(); moreEl?.focus()"
-    >
+    <!-- 桌面操作菜单: 通过 Teleport 挂载到 body，避免被书架行层叠上下文、Ink clip-path 或窗口 contain:layout 遮挡/裁切 -->
+    <Teleport v-if="!selectable && !compact" to="body">
+      <div
+        v-show="menuOpen"
+        ref="actionsEl"
+        class="card-menu"
+        :data-book-id="book.id"
+        :style="menuStyle"
+        role="menu"
+        :aria-label="t('common.moreActions')"
+        @click.stop
+        @keydown.stop
+        @keydown.esc="closeMenu(); moreEl?.focus()"
+      >
       <div class="card-menu-head" aria-hidden="true">{{ formatLabelOf(book) }}<template v-if="book.noSync"> · {{ t('library.privateBadge') }}</template></div>
       <button
         v-if="showBooklists"
@@ -373,7 +373,8 @@ function onKeydown(e: KeyboardEvent) {
         :aria-label="t('book.removeFromLibrary')"
         @click="menuAction('remove')"
       >{{ t('book.removeFromLibrary') }}</button>
-    </div>
+      </div>
+    </Teleport>
   </div>
 </template>
 
@@ -488,6 +489,7 @@ function onKeydown(e: KeyboardEvent) {
 .select-mark.on {
   background: var(--brand);
   border-color: var(--brand);
+  color: var(--on-brand);
 }
 /* 格式 / 进度角标不再画在封面上 (格式在「⋯」菜单顶部, 进度在书名下);
    仍留在 DOM 里: 读屏与按格式定位书卡的脚本都靠它们 */
@@ -532,10 +534,10 @@ function onKeydown(e: KeyboardEvent) {
   vertical-align: -1px;
 }
 
-/* 桌面「⋯」菜单: 使用 fixed 定位避免撑出滚动条导致整页跳动 */
+/* 桌面「⋯」菜单: 挂到 body 后的 fixed 定位，高于顶栏与书架行层叠上下文 */
 .card-menu {
   position: fixed;
-  z-index: 60;
+  z-index: 1400;
   min-width: 184px;
   padding: var(--space-1);
   border: 1px solid color-mix(in srgb, var(--border-strong) 65%, transparent);
@@ -635,6 +637,7 @@ function onKeydown(e: KeyboardEvent) {
 .compact .select-mark.on {
   background: var(--brand);
   border-color: var(--brand);
+  color: var(--on-brand);
 }
 .compact-private {
   position: absolute;
@@ -799,8 +802,6 @@ function onKeydown(e: KeyboardEvent) {
 .book-card.glass-shelf {
   padding: 0 11px;
   transform: none;
-  /* 仅隔离布局与样式计算，不设 paint 以免裁切 3D 书封上浮与冰蓝灯槽光晕 */
-  contain: layout style;
 }
 .book-card.glass-shelf:hover {
   transform: none;
@@ -808,7 +809,7 @@ function onKeydown(e: KeyboardEvent) {
 .book-card.glass-shelf .cover-stage {
   display: block;
   position: relative;
-  padding-bottom: 24px;
+  padding-bottom: 18px;
   perspective: 760px;
 }
 /* 书底柔和接地投影 */
@@ -817,7 +818,7 @@ function onKeydown(e: KeyboardEvent) {
   position: absolute;
   left: 8px;
   right: 8px;
-  bottom: 16px;
+  bottom: 12px;
   height: 8px;
   border-radius: var(--radius-pill);
   background: radial-gradient(ellipse at center, rgba(15, 23, 42, 0.34) 0%, transparent 72%);
@@ -958,6 +959,7 @@ function onKeydown(e: KeyboardEvent) {
 }
 .shelf-status-pill.is-done {
   background: color-mix(in srgb, var(--success) 88%, transparent);
+  color: var(--on-success);
 }
 .shelf-status-pill.is-unread {
   background: rgba(15, 23, 42, 0.66);
@@ -972,7 +974,7 @@ function onKeydown(e: KeyboardEvent) {
   border-radius: var(--radius-pill);
   background: rgba(15, 23, 42, 0.78);
   color: #fff;
-  font-size: var(--fs-2xs);
+  font-size: 11px;
   font-weight: var(--fw-semibold);
   letter-spacing: 0.02em;
   border: 1px solid rgba(255, 255, 255, 0.22);
@@ -1004,59 +1006,19 @@ function onKeydown(e: KeyboardEvent) {
   display: grid;
   place-items: center;
 }
-/* 方案 2 · 建筑光影冰蓝灯槽展架（与 .shelf-empty-ledge 共用同一套尺寸令牌，零接缝、零高低断层） */
-.glass-shelf-ledge {
-  position: absolute;
-  left: -13px;
-  right: -13px;
-  bottom: 0;
-  height: var(--shelf-ledge-h);
-  pointer-events: none;
-  z-index: 0;
-}
-.glass-shelf-ledge::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 0;
-  height: var(--shelf-top-h);
-  background: var(--glass-shelf-top);
-}
-.glass-shelf-ledge::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: var(--shelf-front-h);
-  background: var(--glass-shelf-bg);
-  border-top: 1px solid var(--glass-shelf-border-top);
-  border-bottom: 1.5px solid var(--glass-shelf-border-bottom);
-  box-shadow: var(--glass-shelf-shadow);
-}
-.glass-shelf-ledge.is-row-start {
-  left: -11px;
-}
-.glass-shelf-ledge.is-row-start::before {
-  left: 0;
-  border-radius: 4px 0 0 0;
-}
-.glass-shelf-ledge.is-row-start::after {
-  border-radius: 2px 0 0 4px;
-}
-.glass-shelf-ledge.is-row-end {
-  right: -11px;
-}
-.glass-shelf-ledge.is-row-end::before {
-  right: 0;
-  border-radius: 0 4px 0 0;
-}
-.glass-shelf-ledge.is-row-end::after {
-  border-radius: 0 2px 4px 0;
-}
 .book-card.glass-shelf .title {
   margin-top: 12px;
+  height: 20px;
+  line-height: 20px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.book-card.glass-shelf .meta {
+  min-height: 24px;
+  height: 24px;
+  line-height: 24px;
+  margin-top: 3px;
 }
 .book-card.glass-shelf:hover .title {
   color: var(--brand);

@@ -132,28 +132,40 @@ function handleKeydown(e: KeyboardEvent) {
   }
 }
 
+let disposed = false
+
 onMounted(async () => {
   window.addEventListener('keydown', handleKeydown)
   try {
     const storage = await getStorage()
+    if (disposed) return
     meta.value = await storage.getBook(bookId)
+    if (disposed) return
     if (!meta.value) {
       error.value = t('reader.bookNotFound')
       return
     }
     const blob = await storage.getBookFile(bookId)
-    doc = await openDjvu(blob)
+    if (disposed) return
+    const opened = await openDjvu(blob)
+    if (disposed) {
+      opened.close?.()
+      return
+    }
+    doc = opened
     pageCount.value = doc.pageCount
     currentPage.value = Math.min(parseInt(meta.value.location ?? '1', 10) || 1, doc.pageCount)
     loading.value = false
     await render()
+    if (disposed || !box.value) return
 
     resizeObserver = new ResizeObserver(() => {
       clearTimeout(resizeTimer)
       resizeTimer = setTimeout(render, 200)
     })
-    resizeObserver.observe(box.value!)
+    resizeObserver.observe(box.value)
   } catch (e: any) {
+    if (disposed) return
     console.error(e)
     error.value = e?.message ?? t('reader.cantOpenDjvu')
     loading.value = false
@@ -161,10 +173,12 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  disposed = true
   window.removeEventListener('keydown', handleKeydown)
   clearTimeout(saveTimer)
   clearTimeout(resizeTimer)
   resizeObserver?.disconnect()
+  resizeObserver = null
   pageCache.clear()
   doc?.close?.()
   doc = null

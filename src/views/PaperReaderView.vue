@@ -4441,7 +4441,6 @@ onBeforeUnmount(() => {
           </div>
           <div class="pt-setup">
             <p>{{ t('paper.setupHint') }}</p>
-            <button class="btn btn-sm btn-primary" @click="router.push('/settings')">{{ t('ai.goSettings') }}</button>
           </div>
         </div>
 

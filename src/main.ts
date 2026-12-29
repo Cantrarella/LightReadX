@@ -22,22 +22,28 @@ async function tryBootOta(): Promise<boolean> {
   const ota = w.__LIGHTREAD_OTA__
   if (!ota || w.__LIGHTREAD_OTA_ACTIVE__ || !ota.baseUrl || !ota.entryJs) return false
   w.__LIGHTREAD_OTA_ACTIVE__ = true
+  // 先禁用而非直接删除内置样式表，热更入口确认成功后再移除，失败回滚时可无损恢复
+  const builtinLinks = Array.from(document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]'))
+  const otaLinks: HTMLLinkElement[] = []
   try {
-    // 移掉内置旧样式，避免与热更样式叠在一起
-    document.querySelectorAll('link[rel="stylesheet"]').forEach(el => el.remove())
+    builtinLinks.forEach(el => { el.disabled = true })
     for (const css of ota.entryCss ?? []) {
       const link = document.createElement('link')
       link.rel = 'stylesheet'
       link.crossOrigin = ''
       link.href = `${ota.baseUrl}/${css.replace(/^\/+/, '')}`
       document.head.appendChild(link)
+      otaLinks.push(link)
     }
     const entryUrl = `${ota.baseUrl}/${ota.entryJs.replace(/^\/+/, '')}`
     await import(/* @vite-ignore */ entryUrl)
+    builtinLinks.forEach(el => el.remove())
     return true
   } catch (err) {
     console.error('[web-ota] 热更启动失败，自动回退内置版本', err)
     w.__LIGHTREAD_OTA_ACTIVE__ = false
+    otaLinks.forEach(el => el.remove())
+    builtinLinks.forEach(el => { el.disabled = false })
     try {
       const { invoke } = await import('@tauri-apps/api/core')
       await invoke('web_ota_clear')

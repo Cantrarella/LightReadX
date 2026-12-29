@@ -46,22 +46,28 @@ export function decodeEntities(s: string): string {
 export function applyReplaceRule(text: string, cleanRule: string | null | undefined): string {
   if (!cleanRule) return text
   let result = text
-  // 按 ## 切分。Legado 的清洗规则里，正则本身可能含 ##（极少数），按惯例忽略。
+  // 按 ## 切分。Legado 多组清洗规则按 "正则##替换" 两段配对；
+  // 仅当末尾第 3 段严格为合法正则标志（如 g/i/m/s/u/y）且后面不再有配对时才视作 flags。
   const segments = cleanRule.split('##')
   let i = 0
   while (i < segments.length) {
     const pattern = segments[i]
     if (!pattern) { i++; continue }
-    let replacement = ''
+    const replacement = i + 1 < segments.length ? segments[i + 1] : ''
     let flags = ''
-    if (i + 1 < segments.length) replacement = segments[i + 1]
-    if (i + 2 < segments.length) flags = segments[i + 2]
-    // 标志里的合法正则标志（g/i/m/s/u），其他字符丢弃
-    const validFlags = (flags.match(/[gimsuy]/g) ?? []).join('')
+    let step = 2
+    if (
+      i + 2 < segments.length
+      && i + 3 >= segments.length
+      && /^[gimsuy]+$/.test(segments[i + 2])
+    ) {
+      flags = segments[i + 2]
+      step = 3
+    }
     try {
-      const re = new RegExp(pattern, validFlags || 'g')
+      const re = new RegExp(pattern, flags || 'g')
       result = result.replace(re, replacement)
-      i += 3
+      i += step
     } catch {
       // 正则非法：跳过该段（不中断后续清洗）
       i += 1
@@ -666,15 +672,78 @@ export function replaceVariables(
       const v = vars[expr]
       return v == null ? '' : String(v)
     }
-    // JS 字面量（如 'xxx'、数字）
-    try {
-      const fn = new Function('return (' + expr + ')')
-      const v = fn()
-      return v == null ? '' : String(v)
-    } catch {
-      return ''
-    }
+    // 安全字面量或四则运算（如 'xxx'、数字、1+2），不再使用 new Function
+    const v = safeEvalLiteralOrArith(expr)
+    return v == null ? '' : String(v)
   })
+}
+
+/**
+ * 安全的字面量与四则运算求值器（替代 new Function）：
+ * 仅支持字符串字面量、数字、true/false/null、括号与 + - * / %，杜绝任意 JS 执行。
+ */
+function safeEvalLiteralOrArith(raw: string): unknown {
+  const s = raw.trim()
+  if (!s) return ''
+  // 纯字符串字面量
+  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+    const inner = s.slice(1, -1)
+    if (s.startsWith('"')) {
+      try { return JSON.parse(s) } catch { return inner }
+    }
+    return inner.replace(/\\(['"\\nrt])/g, (_m, c) =>
+      c === 'n' ? '\n' : c === 'r' ? '\r' : c === 't' ? '\t' : c,
+    )
+  }
+  if (s === 'true') return true
+  if (s === 'false') return false
+  if (s === 'null') return null
+  // 将带引号的数字字面量（如 "1700000000"*1000）归一化后再走算术解析
+  const normalized = s.replace(/["'](-?\d+(?:\.\d+)?)["']/g, '$1')
+  if (!/^[\d\s.+\-*/()%]+$/.test(normalized)) return null
+  let pos = 0
+  const skip = () => { while (pos < normalized.length && /\s/.test(normalized[pos])) pos++ }
+  const parseExpr = (): number => {
+    let val = parseTerm()
+    while (true) {
+      skip()
+      if (normalized[pos] === '+') { pos++; val += parseTerm() }
+      else if (normalized[pos] === '-') { pos++; val -= parseTerm() }
+      else break
+    }
+    return val
+  }
+  const parseTerm = (): number => {
+    let val = parseFactor()
+    while (true) {
+      skip()
+      if (normalized[pos] === '*') { pos++; val *= parseFactor() }
+      else if (normalized[pos] === '/') { pos++; val /= parseFactor() }
+      else if (normalized[pos] === '%') { pos++; val %= parseFactor() }
+      else break
+    }
+    return val
+  }
+  const parseFactor = (): number => {
+    skip()
+    if (normalized[pos] === '+') { pos++; return parseFactor() }
+    if (normalized[pos] === '-') { pos++; return -parseFactor() }
+    if (normalized[pos] === '(') {
+      pos++
+      const val = parseExpr()
+      skip()
+      if (normalized[pos] !== ')') return Number.NaN
+      pos++
+      return val
+    }
+    const start = pos
+    while (pos < normalized.length && /[\d.]/.test(normalized[pos])) pos++
+    if (pos === start) return Number.NaN
+    return Number(normalized.slice(start, pos))
+  }
+  const val = parseExpr()
+  skip()
+  return pos === normalized.length && Number.isFinite(val) ? val : null
 }
 
 /** Java API 降级实现 */
@@ -755,8 +824,9 @@ function evalInnerExpr(expr: string, vars: Record<string, unknown>): unknown {
       const v = evalInnerExpr(raw, vars)
       return v == null ? '0' : JSON.stringify(v)
     })
-    // 替换后再整体求值（可能含算术）
-    try { return new Function('return (' + substituted + ')')() } catch { return substituted }
+    // 替换后再用安全求值器计算（仅允许字面量与四则运算）
+    const evaled = safeEvalLiteralOrArith(substituted)
+    return evaled !== null ? evaled : substituted
   }
   // 含 $.path 的算术表达式（如 $.update_time*1000）：先替换再算
   if (s.includes('$.')) {
@@ -766,11 +836,13 @@ function evalInnerExpr(expr: string, vars: Record<string, unknown>): unknown {
       const v = queryByJsonPath(vars, m)
       return v == null ? '0' : JSON.stringify(v)
     })
-    try { return new Function('return (' + substituted + ')')() } catch { return s }
+    const evaled = safeEvalLiteralOrArith(substituted)
+    return evaled !== null ? evaled : s
   }
   // 字符串字面量
   if (s.startsWith('"') || s.startsWith("'")) {
-    try { return new Function('return ' + s)() } catch { return s.replace(/['"]/g, '') }
+    const evaled = safeEvalLiteralOrArith(s)
+    return evaled !== null ? evaled : s.replace(/['"]/g, '')
   }
   // 数字或算术
   const n = Number(s)
@@ -906,16 +978,39 @@ export function runJsRule(
       body = `${code}\nreturn result;`
     }
 
+    // 静态安全拦截：禁止访问宿主原生 IPC、原型链逃逸、eval 与动态 import
+    const FORBIDDEN_JS_RE = /\b(__TAURI_INTERNALS__|__TAURI__|__TAURI_IPC__|constructor|__proto__|prototype|process|require|importScripts|eval)\b|\bimport\s*\(/
+    if (FORBIDDEN_JS_RE.test(body)) {
+      console.warn('[legado] 拦截到不安全的书源 JS 规则:', code.slice(0, 200))
+      return ctx.result ?? ''
+    }
+
+    // 受限沙箱：在严格模式下遮蔽全部宿主敏感全局对象，仅暴露 Legado 白名单上下文
+    const SHADOWED_GLOBALS = [
+      'window', 'self', 'globalThis', 'document', 'location', 'navigator',
+      'fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource',
+      'localStorage', 'sessionStorage', 'indexedDB', 'caches', 'cookieStore',
+      'Function', '__TAURI__', '__TAURI_INTERNALS__', '__TAURI_IPC__',
+      'top', 'parent', 'frames', 'opener',
+    ] as const
     const fn = new Function(
       'result',
       'java',
       'baseUrl',
       'bookSource',
       'book',
-      body,
+      ...SHADOWED_GLOBALS,
+      `"use strict";\n${body}`,
     )
     const bookObj = ctx.book ?? { bookUrl: ctx.baseUrl ?? '' }
-    const ret = fn(ctx.result ?? '', java, ctx.baseUrl ?? '', ctx.bookSource, bookObj)
+    const ret = fn(
+      ctx.result ?? '',
+      java,
+      ctx.baseUrl ?? '',
+      ctx.bookSource,
+      bookObj,
+      ...SHADOWED_GLOBALS.map(() => undefined),
+    )
     return ret !== undefined ? ret : ctx.result ?? ''
   } catch (err) {
     // 脚本执行失败：返回原始 result（不中断链路，但记录）

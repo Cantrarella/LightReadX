@@ -158,8 +158,15 @@ async function doSearch() {
   }
 }
 
-function resetSearchHome() {
+function cancelInFlight() {
   nextToken()
+  searching.value = false
+  loadingToc.value = false
+  loadingChapter.value = false
+}
+
+function resetSearchHome() {
+  cancelInFlight()
   hasSearched.value = false
   results.value = []
   searchError.value = ''
@@ -169,7 +176,7 @@ function resetSearchHome() {
 }
 
 function openBook(book: MergedSearchBook) {
-  nextToken()
+  cancelInFlight()
   currentBook.value = book
   selectedEntry.value = book.primary
   tocFilter.value = ''
@@ -259,7 +266,7 @@ async function clearCurrentBookCache() {
 }
 
 function backToSearch() {
-  nextToken()
+  cancelInFlight()
   view.value = 'search'
 }
 
@@ -495,7 +502,7 @@ function reloadCurrentChapter() {
 }
 
 function backToToc() {
-  nextToken()
+  cancelInFlight()
   showToc.value = false
   showAppearance.value = false
   chapterText.value = ''
@@ -607,8 +614,9 @@ onMounted(() => {
 onBeforeUnmount(() => {
   saveSessionState()
   setImmersiveChrome(false)
-  // 取消在途异步回写、定时器、全局监听与正文大字符串引用，确保组件卸载后干净释放内存
-  nextToken()
+  // 取消在途异步回写、检测任务、定时器、全局监听与正文大字符串引用，确保组件卸载后干净释放内存
+  cancelInFlight()
+  checkSeq++
   if (progressTimer !== null) {
     clearTimeout(progressTimer)
     progressTimer = null
@@ -731,6 +739,10 @@ async function clearSources() {
     deleteConfirmOptions(t('bookSource.clearSources')),
   )
   if (!ok) return
+  cancelInFlight()
+  checkSeq++
+  checkingId.value = null
+  checkingAll.value = false
   store.clearAll()
   results.value = []
   currentBook.value = null
@@ -763,40 +775,48 @@ async function removeSource(id: string) {
   toast(t('bookSource.deleted'), 'success')
 }
 
+let checkSeq = 0
+
 async function checkOne(id: string) {
   const rec = store.records.find(r => r.id === id)
-  if (!rec || checkingId.value) return
+  if (!rec || checkingId.value || checkingAll.value) return
+  const seq = ++checkSeq
   checkingId.value = id
   try {
     const result = await checkSource(rec.source)
+    if (seq !== checkSeq || !store.records.some(r => r.id === id)) return
     checkResults.value[id] = { ok: result.ok, message: result.message, count: result.count }
   } catch (err) {
+    if (seq !== checkSeq || !store.records.some(r => r.id === id)) return
     checkResults.value[id] = { ok: false, message: String(err), count: 0 }
   } finally {
-    checkingId.value = null
+    if (seq === checkSeq) checkingId.value = null
   }
 }
 
 async function checkAll() {
-  if (checkingAll.value) return
+  if (checkingAll.value || checkingId.value) return
+  const seq = ++checkSeq
   checkingAll.value = true
   const list = store.records.filter(r => r.enabled)
   let cursor = 0
   const workers = Math.min(4, list.length)
   try {
     await Promise.all(Array.from({ length: workers }, async () => {
-      while (cursor < list.length) {
+      while (cursor < list.length && seq === checkSeq) {
         const rec = list[cursor++]
         try {
           const result = await checkSource(rec.source)
+          if (seq !== checkSeq || !store.records.some(r => r.id === rec.id)) continue
           checkResults.value[rec.id] = { ok: result.ok, message: result.message, count: result.count }
         } catch (err) {
+          if (seq !== checkSeq || !store.records.some(r => r.id === rec.id)) continue
           checkResults.value[rec.id] = { ok: false, message: String(err), count: 0 }
         }
       }
     }))
   } finally {
-    checkingAll.value = false
+    if (seq === checkSeq) checkingAll.value = false
   }
 }
 

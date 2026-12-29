@@ -234,7 +234,7 @@ watch(() => props.coverSrc, src => {
 .lr-quick-dl-btn.is-done {
   background: color-mix(in srgb, var(--success) 90%, transparent);
   border-color: color-mix(in srgb, #fff 38%, transparent);
-  color: var(--on-brand);
+  color: var(--on-success);
 }
 .lr-quick-dl-btn.is-done:hover:not(:disabled) {
   background: var(--success);
@@ -248,8 +248,8 @@ watch(() => props.coverSrc, src => {
   width: 11px;
   height: 11px;
   border-radius: var(--radius-pill);
-  border: 2px solid rgba(255, 255, 255, 0.35);
-  border-top-color: #fff;
+  border: 2px solid color-mix(in srgb, currentColor 28%, transparent);
+  border-top-color: currentColor;
   animation: lr-spin 0.7s linear infinite;
 }
 @keyframes lr-spin {

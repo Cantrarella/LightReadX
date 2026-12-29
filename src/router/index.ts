@@ -29,5 +29,6 @@ export const router = createRouter({
     { path: '/transfer', component: () => import('../views/TransferView.vue') },
     { path: '/settings', component: () => import('../views/SettingsView.vue') },
     { path: '/manual', component: () => import('../views/ManualView.vue') },
+    { path: '/:pathMatch(.*)*', redirect: '/library' },
   ],
 })

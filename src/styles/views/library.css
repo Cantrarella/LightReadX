@@ -850,7 +850,7 @@
   font-size: 14px;
   white-space: nowrap;
 }
-:root[data-theme='dark'] .paper-chip {
+:where(:root[data-theme='dark']) .paper-chip {
   background: var(--surface-2);
   box-shadow: none;
 }
@@ -988,7 +988,7 @@
     box-shadow: var(--shadow-sm);
     font-size: 15px;
   }
-  :root[data-theme='dark'] .search-field .search {
+  :where(:root[data-theme='dark']) .search-field .search {
     background: var(--surface-2);
     box-shadow: none;
   }

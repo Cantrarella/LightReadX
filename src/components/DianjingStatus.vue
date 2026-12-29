@@ -48,9 +48,8 @@ const offerBasic = computed(() => canFix.value || status.value === 'offline')
     </button>
     <div v-if="open" class="dj-pop" role="status">
       <p>{{ message }}</p>
-      <div v-if="canFix || offerBasic" class="dj-pop-actions">
-        <button v-if="canFix" type="button" class="btn btn-sm btn-primary" @click="open = false; emit('open-settings')">{{ t('dianjing.openSettings') }}</button>
-        <button v-if="offerBasic" type="button" class="btn btn-sm" @click="open = false; dj.switchToBasic()">{{ t('dianjing.useBasic') }}</button>
+      <div v-if="offerBasic" class="dj-pop-actions">
+        <button type="button" class="btn btn-sm" @click="open = false; dj.switchToBasic()">{{ t('dianjing.useBasic') }}</button>
       </div>
     </div>
   </div>

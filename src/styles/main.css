@@ -48,24 +48,23 @@
   --cover-edge: rgba(29, 33, 41, 0.08);
   --cover-shadow: 0 1px 2px rgba(29, 33, 41, 0.1), 0 6px 14px -4px rgba(29, 33, 41, 0.18);
   --hero-ambient-opacity: 0.14;
-  /* 方案 2 · 建筑光影冰蓝灯槽展架（统一尺寸令牌 + 柔和向下晕开的冰蓝隐藏灯带） */
-  --shelf-ledge-h: 22px;
-  --shelf-top-h: 13px;
-  --shelf-front-h: 9px;
-  --glass-shelf-top: linear-gradient(180deg, #d7e1ef 0%, #eaf0f8 58%, #f8fbff 100%);
-  --glass-shelf-bg: linear-gradient(180deg, #ffffff 0%, #dce5f2 58%, #c6d4e8 100%);
-  --glass-shelf-border-top: rgba(255, 255, 255, 0.96);
-  --glass-shelf-border-bottom: rgba(56, 152, 255, 0.56);
-  --glass-shelf-shadow:
-    0 4px 10px 0 rgba(56, 152, 255, 0.28),
-    0 12px 24px 0 rgba(56, 152, 255, 0.18),
-    0 20px 36px -4px rgba(56, 152, 255, 0.1),
-    0 2px 5px -1px rgba(15, 23, 42, 0.12);
+
+  /* 按钮语义令牌（浅色 / 深色统一通过变量切换，杜绝高特异性选择器压死 :hover / :active） */
+  --btn-bg: color-mix(in srgb, var(--card) 92%, var(--surface-2));
+  --btn-bg-hover: var(--card);
+  --btn-border: color-mix(in srgb, var(--text) 11%, transparent);
+  --btn-border-hover: color-mix(in srgb, var(--text) 20%, transparent);
+  --btn-shadow: 0 1px 3px rgba(0, 0, 0, 0.05), inset 0 0.5px 0 rgba(255, 255, 255, 0.78);
+  --btn-primary-shadow: 0 2px 10px color-mix(in srgb, var(--brand) 34%, transparent), inset 0 0.5px 0 rgba(255, 255, 255, 0.45);
+  --btn-primary-shadow-hover: 0 4px 16px color-mix(in srgb, var(--brand) 46%, transparent), inset 0 0.5px 0 rgba(255, 255, 255, 0.52);
+  --btn-danger-bg: color-mix(in srgb, var(--danger) 10%, transparent);
+  --btn-danger-border: color-mix(in srgb, var(--danger) 24%, transparent);
 
   /* 状态 */
   --danger: #e5383b;
   --danger-soft: color-mix(in srgb, var(--danger) 10%, transparent);
   --success: #128a3e;
+  --on-success: #ffffff;
   --success-soft: color-mix(in srgb, var(--success) 10%, transparent);
   --warning: #b45309;
   --warning-soft: color-mix(in srgb, var(--warning) 10%, transparent);
@@ -226,19 +225,20 @@
   --cover-edge: rgba(255, 255, 255, 0.06);
   --cover-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 6px 14px -4px rgba(0, 0, 0, 0.6);
   --hero-ambient-opacity: 0.22;
-  /* 方案 2 · 建筑光影展架（深色：阳极氧化暗灰台面 + 向下柔和晕开的冰蓝灯槽氛围光） */
-  --glass-shelf-top: linear-gradient(180deg, #191e27 0%, #242b37 62%, #313a4a 100%);
-  --glass-shelf-bg: linear-gradient(180deg, #3c4659 0%, #293140 58%, #1d232e 100%);
-  --glass-shelf-border-top: rgba(255, 255, 255, 0.18);
-  --glass-shelf-border-bottom: rgba(110, 195, 255, 0.78);
-  --glass-shelf-shadow:
-    0 3px 10px 0 rgba(110, 195, 255, 0.55),
-    0 11px 24px 1px rgba(64, 162, 255, 0.34),
-    0 22px 40px -2px rgba(40, 130, 255, 0.18),
-    0 6px 14px -2px rgba(0, 0, 0, 0.6);
+
+  --btn-bg: color-mix(in srgb, var(--card) 86%, var(--surface-2));
+  --btn-bg-hover: var(--surface-2);
+  --btn-border: rgba(255, 255, 255, 0.12);
+  --btn-border-hover: rgba(255, 255, 255, 0.24);
+  --btn-shadow: 0 1px 4px rgba(0, 0, 0, 0.26), inset 0 0.5px 0 rgba(255, 255, 255, 0.16);
+  --btn-primary-shadow: 0 2px 12px color-mix(in srgb, var(--brand) 38%, transparent), inset 0 0.5px 0 rgba(255, 255, 255, 0.35);
+  --btn-primary-shadow-hover: 0 4px 18px color-mix(in srgb, var(--brand) 52%, transparent), inset 0 0.5px 0 rgba(255, 255, 255, 0.45);
+  --btn-danger-bg: color-mix(in srgb, var(--danger) 14%, transparent);
+  --btn-danger-border: color-mix(in srgb, var(--danger) 30%, transparent);
 
   --danger: #ff6b6b;
   --success: #4ade80;
+  --on-success: #0b2414;
   --warning: #f5a524;
 
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
@@ -556,7 +556,7 @@ svg {
   border: 0;
 }
 
-/* ---- 按钮 (方案 1 · Liquid Glass 液态玻璃胶囊: 高性能纯合成层实现，无逐按钮 backdrop-filter 拖慢长列表滚动) ---- */
+/* ---- 按钮 (方案 1 · Liquid Glass 液态玻璃胶囊: 全变量驱动，确保浅色/深色/水墨模式下 hover/active 100% 生效) ---- */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -564,38 +564,26 @@ svg {
   gap: 5px;
   height: var(--control-h);
   padding: 0 14px;
-  border: 1px solid color-mix(in srgb, var(--text) 11%, transparent);
+  border: 1px solid var(--btn-border);
   border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--card) 92%, var(--surface-2));
+  background: var(--btn-bg);
   color: var(--text);
   font-size: var(--fs-small);
   font-weight: var(--fw-medium);
   line-height: 1;
   white-space: nowrap;
-  box-shadow:
-    0 1px 3px rgba(0, 0, 0, 0.05),
-    inset 0 0.5px 0 rgba(255, 255, 255, 0.78);
+  box-shadow: var(--btn-shadow);
   transition:
     background var(--dur-fast) var(--ease-fluid),
     border-color var(--dur-fast) var(--ease-fluid),
     color var(--dur-fast) var(--ease-fluid),
+    box-shadow var(--dur-fast) var(--ease-fluid),
     transform 120ms var(--ease-spring);
 }
-:root[data-theme='dark'] .btn {
-  background: color-mix(in srgb, var(--card) 86%, var(--surface-2));
-  border-color: rgba(255, 255, 255, 0.12);
-  box-shadow:
-    0 1px 4px rgba(0, 0, 0, 0.26),
-    inset 0 0.5px 0 rgba(255, 255, 255, 0.16);
-}
-.btn:hover {
-  background: var(--card);
-  border-color: color-mix(in srgb, var(--text) 18%, transparent);
+.btn:hover:not(:disabled) {
+  background: var(--btn-bg-hover);
+  border-color: var(--btn-border-hover);
   text-decoration: none;
-}
-:root[data-theme='dark'] .btn:not(.btn-primary):not(.btn-danger):not(.btn-ghost):hover {
-  background: var(--surface-2);
-  border-color: rgba(255, 255, 255, 0.2);
 }
 .btn:active:not(:disabled) {
   transform: scale(0.95);
@@ -616,27 +604,17 @@ svg {
   flex-shrink: 0;
 }
 .btn-primary {
-  background: color-mix(in srgb, var(--brand) 92%, #fff);
+  background: var(--brand);
   border-color: rgba(255, 255, 255, 0.22);
   color: var(--on-brand);
-  box-shadow:
-    0 2px 10px color-mix(in srgb, var(--brand) 34%, transparent),
-    inset 0 0.5px 0 rgba(255, 255, 255, 0.45);
+  box-shadow: var(--btn-primary-shadow);
 }
-:root[data-theme='dark'] .btn-primary {
-  background: color-mix(in srgb, var(--brand) 92%, #fff);
-  border-color: rgba(255, 255, 255, 0.2);
-  box-shadow:
-    0 2px 12px color-mix(in srgb, var(--brand) 40%, transparent),
-    inset 0 0.5px 0 rgba(255, 255, 255, 0.35);
-}
-.btn-primary:hover {
+.btn-primary:hover:not(:disabled) {
   background: var(--brand-hover);
-  border-color: rgba(255, 255, 255, 0.26);
+  border-color: rgba(255, 255, 255, 0.28);
   color: var(--on-brand);
-  box-shadow:
-    0 4px 14px color-mix(in srgb, var(--brand) 44%, transparent),
-    inset 0 0.5px 0 rgba(255, 255, 255, 0.5);
+  box-shadow: var(--btn-primary-shadow-hover);
+  transform: translateY(-0.5px);
 }
 .btn-primary:active:not(:disabled) {
   background: var(--brand-active);
@@ -648,41 +626,34 @@ svg {
   box-shadow: none;
 }
 .btn-danger {
-  border-color: color-mix(in srgb, var(--danger) 24%, transparent);
-  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  border-color: var(--btn-danger-border);
+  background: var(--btn-danger-bg);
   color: var(--danger);
   box-shadow: none;
 }
-:root[data-theme='dark'] .btn-danger {
-  border-color: color-mix(in srgb, var(--danger) 30%, transparent);
-  background: color-mix(in srgb, var(--danger) 14%, transparent);
-  box-shadow: none;
-}
-.btn-danger:hover {
-  background: color-mix(in srgb, var(--danger) 18%, transparent);
-  border-color: color-mix(in srgb, var(--danger) 36%, transparent);
+.btn-danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 22%, transparent);
+  border-color: color-mix(in srgb, var(--danger) 42%, transparent);
   color: var(--danger);
+}
+.btn-danger:active:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 28%, transparent);
+  transform: scale(0.95);
 }
 .btn-ghost {
   border-color: transparent;
   background: transparent;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
   color: var(--text-2);
   box-shadow: none;
 }
-:root[data-theme='dark'] .btn-ghost {
-  border-color: transparent;
-  background: transparent;
-  box-shadow: none;
-}
-.btn-ghost:hover {
-  background: color-mix(in srgb, var(--text) 7%, transparent);
+.btn-ghost:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
   border-color: transparent;
   color: var(--text);
 }
 .btn-ghost:active:not(:disabled) {
-  background: color-mix(in srgb, var(--text) 12%, transparent);
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+  transform: scale(0.95);
 }
 .btn-sm {
   height: var(--control-h-sm);
@@ -1123,62 +1094,71 @@ input[type='range'] {
   background: transparent;
 }
 
-/* ---- 满行贯通 Liquid Glass 书架末尾空位补齐（与 BookCard.glass-shelf 像素级齐平） ---- */
-.shelf-empty-slot {
-  padding: 0 11px;
+/* ---- 整排一体式建筑光影展架（3D 梯形台面 + 7px 哑光薄立面 + 椭圆冰蓝灯槽柔光，零接缝） ---- */
+.shelf-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+.shelf-row {
+  position: relative;
+}
+.shelf-row-grid {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(var(--shelf-cols, 6), minmax(0, 1fr));
+  column-gap: 4px;
+  padding: 0 14px;
+}
+.gallery-shelf {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 30px;
+  z-index: 0;
   pointer-events: none;
   user-select: none;
 }
-.shelf-empty-stage {
+.gallery-shelf-top {
+  height: 16px;
+  margin: 0 6px;
+  border-radius: 3px 3px 0 0;
+  background: linear-gradient(180deg, #d7e0ed 0%, #e9eef6 64%, #f8faff 100%);
+  transform: perspective(600px) rotateX(48deg);
+  transform-origin: bottom center;
+}
+.gallery-shelf-front {
   position: relative;
-  padding-bottom: 24px;
+  height: 7px;
+  border-radius: 2px 2px 3px 3px;
+  background: linear-gradient(180deg, #ffffff 0%, #d4deec 100%);
+  box-shadow: 0 1px 0 rgba(15, 23, 42, 0.12);
 }
-.shelf-empty-spacer {
-  padding-left: 10px;
+.gallery-shelf-glow {
+  height: 24px;
+  margin: 0 18px;
+  background: radial-gradient(
+    ellipse at 50% 0%,
+    rgba(56, 152, 255, 0.34) 0%,
+    rgba(56, 152, 255, 0.12) 44%,
+    transparent 76%
+  );
 }
-.shelf-empty-box {
-  aspect-ratio: 3 / 4;
-  border: 1px solid transparent;
+:root[data-theme='dark'] .gallery-shelf-top {
+  background: linear-gradient(180deg, #1b2029 0%, #262c38 68%, #333c4c 100%);
 }
-.shelf-empty-ledge {
-  position: absolute;
-  left: -13px;
-  right: -13px;
-  bottom: 0;
-  height: var(--shelf-ledge-h);
-  pointer-events: none;
-  z-index: 0;
+:root[data-theme='dark'] .gallery-shelf-front {
+  background: linear-gradient(180deg, #3c4557 0%, #262d3a 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
-.shelf-empty-ledge::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 0;
-  height: var(--shelf-top-h);
-  background: var(--glass-shelf-top);
-}
-.shelf-empty-ledge::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: var(--shelf-front-h);
-  background: var(--glass-shelf-bg);
-  border-top: 1px solid var(--glass-shelf-border-top);
-  border-bottom: 1.5px solid var(--glass-shelf-border-bottom);
-  box-shadow: var(--glass-shelf-shadow);
-}
-.shelf-empty-slot.is-row-end .shelf-empty-ledge {
-  right: -11px;
-}
-.shelf-empty-slot.is-row-end .shelf-empty-ledge::before {
-  right: 0;
-  border-radius: 0 4px 0 0;
-}
-.shelf-empty-slot.is-row-end .shelf-empty-ledge::after {
-  border-radius: 0 2px 4px 0;
+:root[data-theme='dark'] .gallery-shelf-glow {
+  background: radial-gradient(
+    ellipse at 50% 0%,
+    rgba(96, 184, 255, 0.5) 0%,
+    rgba(56, 148, 255, 0.18) 45%,
+    transparent 78%
+  );
 }
 
 /* ---- 尊重减少动态偏好 ---- */

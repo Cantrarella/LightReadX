@@ -288,7 +288,15 @@ const filtered = computed(() => {
   ]
 })
 const filteredCount = computed(() => filtered.value.length)
-const { cols: shelfCols, emptySlots: shelfEmptySlots } = useShelfColumns(shelfGridRef, shelfDensity, filteredCount)
+const { cols: shelfCols } = useShelfColumns(shelfGridRef, shelfDensity, filteredCount)
+const shelfRows = computed(() => {
+  const cols = Math.max(1, shelfCols.value)
+  const rows: BookMeta[][] = []
+  for (let i = 0; i < filtered.value.length; i += cols) {
+    rows.push(filtered.value.slice(i, i + cols))
+  }
+  return rows
+})
 
 async function handleFiles(files: FileList | Array<File | LazyImportFile | NativeImportFile>, folder?: { name: string; entries: FolderFile[] }) {
   if (!files.length || importing.value) return
@@ -1349,28 +1357,56 @@ async function batchClearTags() {
       </li>
     </ul>
 
-    <div
-      v-else-if="filtered.length"
-      ref="shelfGridRef"
-      class="grid"
-      :class="[!phone && 'shelf-grid', !phone && `density-${shelfDensity}`]"
-      :style="!phone ? { '--shelf-cols': shelfCols } : undefined"
-    >
+    <!-- 桌面：按行一体式建筑灯槽书架（零接缝）；手机：紧凑单网格 -->
+    <div v-else-if="filtered.length && !phone" ref="shelfGridRef" class="shelf-rows" :class="[`density-${shelfDensity}`]">
+      <div v-for="(row, rowIdx) in shelfRows" :key="rowIdx" class="shelf-row">
+        <div class="shelf-row-grid" :style="{ '--shelf-cols': shelfCols }">
+          <BookCard
+            v-for="book in row"
+            :key="book.id"
+            :book="book"
+            :cover-url="library.coverUrls[book.id]"
+            glass-shelf
+            :selectable="manageMode"
+            :selected="selectedIds.has(book.id)"
+            :show-booklists="!paperMode"
+            :convertible="canConvertToEpub(book.format)"
+            :converting="!!converting"
+            :sendable="settings.features.transfer"
+            @open="openBook(book)"
+            @menu="menuBookId = book.id"
+            @long-press="onLongPress(book)"
+            @remove="removeBook(book)"
+            @toggle-select="toggleSelect(book.id)"
+            @toggle-pin="togglePin(book)"
+            @rename="openRename(book)"
+            @add-to-booklist="openBooklistPicker([book.id])"
+            @export="exportBook(book)"
+            @convert="convertBooks([book.id])"
+            @send="sendBookToDevices(book.id)"
+            @toggle-private="setPrivate([book.id], !book.noSync)"
+          />
+        </div>
+        <div class="gallery-shelf" aria-hidden="true">
+          <div class="gallery-shelf-top" />
+          <div class="gallery-shelf-front" />
+          <div class="gallery-shelf-glow" />
+        </div>
+      </div>
+    </div>
+    <div v-else-if="filtered.length" ref="shelfGridRef" class="grid">
       <BookCard
-        v-for="(book, idx) in filtered"
+        v-for="book in filtered"
         :key="book.id"
         :book="book"
         :cover-url="library.coverUrls[book.id]"
-        :glass-shelf="!phone"
-        :row-start="!phone && idx % shelfCols === 0"
-        :row-end="!phone && idx % shelfCols === shelfCols - 1"
         :selectable="manageMode"
         :selected="selectedIds.has(book.id)"
         :show-booklists="!paperMode"
         :convertible="canConvertToEpub(book.format)"
         :converting="!!converting"
         :sendable="settings.features.transfer"
-        :compact="phone"
+        compact
         @open="openBook(book)"
         @menu="menuBookId = book.id"
         @long-press="onLongPress(book)"
@@ -1384,20 +1420,6 @@ async function batchClearTags() {
         @send="sendBookToDevices(book.id)"
         @toggle-private="setPrivate([book.id], !book.noSync)"
       />
-      <template v-if="!phone">
-        <div
-          v-for="n in shelfEmptySlots"
-          :key="`empty-${n}`"
-          class="shelf-empty-slot"
-          :class="{ 'is-row-end': n === shelfEmptySlots }"
-          aria-hidden="true"
-        >
-          <div class="shelf-empty-stage">
-            <div class="shelf-empty-spacer"><div class="shelf-empty-box" /></div>
-            <div class="shelf-empty-ledge" />
-          </div>
-        </div>
-      </template>
     </div>
 
     <!-- 书单里还不在藏书中的书 (待找) -->

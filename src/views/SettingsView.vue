@@ -519,7 +519,7 @@ async function resetTypographyConfirmed() {
 onMounted(() => {
   scroller = rootEl.value?.closest<HTMLElement>('.main') ?? null
   scroller?.addEventListener('scroll', onSettingsScroll, { passive: true })
-  // 深链: /settings?section=agents 直接定位 (并展开) 对应分区; 手机上直接进对应二级页
+  // 深链: /settings?section=sync 等直接定位对应分区; 手机上直接进对应二级页
   const section = typeof route.query.section === 'string' ? route.query.section : ''
   if (!section || !navSections.value.some(s => s.id === section)) return
   if (phone.value) {

@@ -349,9 +349,13 @@ function onStageClick(event: MouseEvent) {
 function evict(budget = MAX_CACHED) {
   const keys = Object.keys(urls).map(Number)
   if (keys.length <= budget) return
+  const protectedPages = new Set<number>([...currentSpread.value, ...(prevSpread.value ?? [])])
+  const evictable = keys.filter(k => !protectedPages.has(k))
+  const excess = keys.length - budget
+  if (excess <= 0 || !evictable.length) return
   const current = pageIndex.value
-  keys.sort((a, b) => Math.abs(b - current) - Math.abs(a - current))
-  for (const index of keys.slice(0, keys.length - budget)) {
+  evictable.sort((a, b) => Math.abs(b - current) - Math.abs(a - current))
+  for (const index of evictable.slice(0, excess)) {
     URL.revokeObjectURL(urls[index])
     delete urls[index]
     delete errors[index]
@@ -517,8 +521,12 @@ function scheduleLibraryProgress() {
   librarySaveTimer = setTimeout(flushLibraryProgress, 800)
 }
 
+let unmounted = false
+let chapterLoadSeq = 0
+
 async function loadChapter(id: string) {
   if (!host || !id) return
+  const seq = ++chapterLoadSeq
   loading.value = true
   clearPages()
   chapterName.value = ''
@@ -528,6 +536,7 @@ async function loadChapter(id: string) {
       { comicId: comicId.value, chapterId: id },
       { timeoutMs: 60_000 },
     )
+    if (unmounted || seq !== chapterLoadSeq) return
     const content = normalizeChapter(raw)
     chapterName.value = content.chapterName || currentChapter.value?.name || ''
     pages.value = content.pages
@@ -539,33 +548,37 @@ async function loadChapter(id: string) {
     pageIndex.value = start
 
     await new Promise(resolve => requestAnimationFrame(resolve))
+    if (unmounted || seq !== chapterLoadSeq) return
     if (mode.value === 'long') {
       setupObserver()
       scrollToPage(start)
     } else preloadAround(start)
   } catch (e: any) {
+    if (unmounted || seq !== chapterLoadSeq) return
     bootError.value = e?.message ?? t('common.unknownError')
     toast(bootError.value, 'error', 6000)
   } finally {
-    loading.value = false
-    showBars(true)
+    if (!unmounted && seq === chapterLoadSeq) {
+      loading.value = false
+      showBars(true)
+    }
   }
 }
 
-let unmounted = false
-
 async function boot() {
+  const seq = ++chapterLoadSeq
   loading.value = true
   bootError.value = ''
   if (isLocal.value) { await bootLocal(); return }
   try {
     const createdHost = await openPlugin(uuid.value)
-    if (unmounted) {
+    if (unmounted || seq !== chapterLoadSeq) {
       createdHost.dispose()
       return
     }
     host = createdHost
     const raw = await host.call<ComicDetailResult>('getComicDetail', { comicId: comicId.value }, { timeoutMs: 45_000 })
+    if (unmounted || seq !== chapterLoadSeq) return
     const info = normalizeDetail(raw)
     chapters.value = [...info.chapters].sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
     comicTitle.value = info.info?.title || comicTitle.value
@@ -577,6 +590,7 @@ async function boot() {
     }
     await loadChapter(target)
   } catch (e: any) {
+    if (unmounted || seq !== chapterLoadSeq) return
     bootError.value = e?.message ?? t('common.unknownError')
     loading.value = false
     toast(bootError.value, 'error', 6000)
@@ -585,6 +599,7 @@ async function boot() {
 
 /** 本地漫画: 仅扫描目录建立页表, 阅读时按页按需解压并配合 LRU 回收 (不走插件) */
 async function bootLocal() {
+  const seq = ++chapterLoadSeq
   loading.value = true
   bootError.value = ''
   clearPages()
@@ -593,12 +608,13 @@ async function bootLocal() {
   zoom.value = 1
   try {
     localArchive?.close()
-    localArchive = await openLocalComicArchive(activeBookId.value)
-    if (unmounted) {
-      localArchive.close()
-      localArchive = null
+    localArchive = null
+    const opened = await openLocalComicArchive(activeBookId.value)
+    if (unmounted || seq !== chapterLoadSeq) {
+      opened.close()
       return
     }
+    localArchive = opened
     const series = findLocalComicSeries(library.books, activeBookId.value)
     if (series) {
       comicTitle.value = series.seriesTitle
@@ -621,12 +637,14 @@ async function bootLocal() {
     const saved = readProgress()[`local:${activeBookId.value}`]
     const meta = library.books.find(b => b.id === activeBookId.value)
       ?? await (await getStorage()).getBook(activeBookId.value)
+    if (unmounted || seq !== chapterLoadSeq) return
     const start = saved
       ? Math.min(Math.max(saved.page, 0), pages.value.length - 1)
       : comicResumeIndex(meta?.location, meta?.progress, pages.value.length)
     pageIndex.value = start
 
     await new Promise(resolve => requestAnimationFrame(resolve))
+    if (unmounted || seq !== chapterLoadSeq) return
     if (mode.value === 'long') {
       setupObserver()
       scrollToPage(start)
@@ -636,11 +654,14 @@ async function bootLocal() {
     // 打开即算「最近阅读」: 先落一次库, 卡片不用等翻页才出现
     flushLibraryProgress()
   } catch (e: any) {
+    if (unmounted || seq !== chapterLoadSeq) return
     bootError.value = e?.message ?? t('common.unknownError')
     toast(bootError.value, 'error', 6000)
   } finally {
-    loading.value = false
-    showBars(true)
+    if (!unmounted && seq === chapterLoadSeq) {
+      loading.value = false
+      showBars(true)
+    }
   }
 }
 

@@ -207,6 +207,8 @@ export function createWebdavRemote(
         blob: read === 'blob' && ok ? await res.blob().catch(unreachable) : null,
       }
     })()
+    // 防止 deadline 先超时后 work 分支因 abort 再次 reject 引发未捕获 Rejection
+    work.catch(() => {})
     try {
       return await Promise.race([work, deadline])
     } catch (err) {

@@ -33,6 +33,7 @@ import BookCard from '../components/BookCard.vue'
 import AppModal from '../components/AppModal.vue'
 import AppSelect from '../components/AppSelect.vue'
 import { useShelfColumns, type ShelfDensity } from '../composables/useShelfColumns'
+import { MQ, useMediaQuery } from '../composables/useMediaQuery'
 import { vAutofocus } from '../directives/autofocus'
 import { sendBookToDevices } from '../services/transfer'
 import { exportBooksToFolder, exportSingleBook } from '../services/bookExport'
@@ -41,6 +42,7 @@ const route = useRoute()
 const router = useRouter()
 const library = useLibrary()
 const settings = useSettings()
+const phone = useMediaQuery(MQ.phone)
 
 // ---- 今日 / 本周阅读时长 (与藏书页一致, 并入「最近阅读」卡片) ----
 const todaySeconds = ref(0)
@@ -163,7 +165,15 @@ const filtered = computed(() => {
   })
 })
 const filteredCount = computed(() => filtered.value.length)
-const { cols: shelfCols, emptySlots: shelfEmptySlots } = useShelfColumns(shelfGridRef, shelfDensity, filteredCount)
+const { cols: shelfCols } = useShelfColumns(shelfGridRef, shelfDensity, filteredCount)
+const shelfRows = computed(() => {
+  const cols = Math.max(1, shelfCols.value)
+  const rows: typeof filtered.value[] = []
+  for (let i = 0; i < filtered.value.length; i += cols) {
+    rows.push(filtered.value.slice(i, i + cols))
+  }
+  return rows
+})
 
 // ---- 最近阅读 (本地漫画里最近打开的一本) ----
 const resumeComic = computed(() => {
@@ -875,21 +885,16 @@ async function updateAllPlugins() {
       </div>
 
       <div
-        v-if="filtered.length"
-        ref="shelfGridRef"
-        class="grid shelf-grid"
-        :class="[`density-${shelfDensity}`]"
-        :style="{ '--shelf-cols': shelfCols }"
+        v-if="filtered.length && phone"
+        class="grid"
       >
         <BookCard
-          v-for="(item, idx) in filtered"
+          v-for="item in filtered"
           :key="item.key"
           :book="item.cardBook"
           :cover-url="library.coverUrls[item.coverBookId]"
           :series-count="item.isSeries ? item.chapters.length : undefined"
-          glass-shelf
-          :row-start="idx % shelfCols === 0"
-          :row-end="idx % shelfCols === shelfCols - 1"
+          compact
           :selectable="manageMode"
           :selected="isItemSelected(item)"
           :sendable="settings.features.transfer && !item.isSeries"
@@ -903,16 +908,40 @@ async function updateAllPlugins() {
           @send="sendBookToDevices(item.resumeBook.id)"
           @toggle-private="setPrivateItem(item, !item.cardBook.noSync)"
         />
-        <div
-          v-for="n in shelfEmptySlots"
-          :key="`empty-${n}`"
-          class="shelf-empty-slot"
-          :class="{ 'is-row-end': n === shelfEmptySlots }"
-          aria-hidden="true"
-        >
-          <div class="shelf-empty-stage">
-            <div class="shelf-empty-spacer"><div class="shelf-empty-box" /></div>
-            <div class="shelf-empty-ledge" />
+      </div>
+      <div
+        v-else-if="filtered.length"
+        ref="shelfGridRef"
+        class="shelf-rows"
+        :class="[`density-${shelfDensity}`]"
+      >
+        <div v-for="(row, rowIdx) in shelfRows" :key="rowIdx" class="shelf-row">
+          <div class="shelf-row-grid" :style="{ '--shelf-cols': shelfCols }">
+            <BookCard
+              v-for="item in row"
+              :key="item.key"
+              :book="item.cardBook"
+              :cover-url="library.coverUrls[item.coverBookId]"
+              :series-count="item.isSeries ? item.chapters.length : undefined"
+              glass-shelf
+              :selectable="manageMode"
+              :selected="isItemSelected(item)"
+              :sendable="settings.features.transfer && !item.isSeries"
+              @open="openShelfItem(item)"
+              @remove="removeShelfItem(item)"
+              @long-press="onLongPressItem(item)"
+              @toggle-select="toggleSelectItem(item)"
+              @toggle-pin="togglePinItem(item)"
+              @rename="openRenameItem(item)"
+              @export="exportShelfItem(item)"
+              @send="sendBookToDevices(item.resumeBook.id)"
+              @toggle-private="setPrivateItem(item, !item.cardBook.noSync)"
+            />
+          </div>
+          <div class="gallery-shelf" aria-hidden="true">
+            <div class="gallery-shelf-top" />
+            <div class="gallery-shelf-front" />
+            <div class="gallery-shelf-glow" />
           </div>
         </div>
       </div>
@@ -1315,7 +1344,7 @@ async function updateAllPlugins() {
   box-shadow: var(--shadow-sm);
 }
 
-.comic-tabs { display: flex; gap: 4px; margin: 4px 0 0; border-bottom: 1px solid var(--line); }
+.comic-tabs { display: flex; gap: 4px; margin: 4px 0 0; border-bottom: 1px solid var(--border); }
 .comic-tab {
   display: inline-flex; align-items: center; gap: 8px;
   border: 0; background: none; color: var(--text-3);
@@ -1329,23 +1358,15 @@ async function updateAllPlugins() {
 .section-head { display: flex; align-items: center; gap: 10px; }
 .section-head .section-title { margin-right: 0; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 22px 16px; }
-.shelf-grid {
-  grid-template-columns: repeat(var(--shelf-cols, 5), minmax(0, 1fr));
-  row-gap: 34px;
-  column-gap: 0;
-  margin: 0;
-}
-.shelf-grid.density-compact { row-gap: 26px; }
-.shelf-grid.density-large { row-gap: 36px; }
 .empty {
   display: flex;
   flex-direction: column;
   align-items: center;
   text-align: center;
   padding: 40px 16px;
-  border: 1px dashed var(--line);
+  border: 1px dashed var(--border);
   border-radius: var(--radius-lg, 14px);
-  background: var(--surface-1);
+  background: var(--card);
 }
 .empty-icon { color: var(--text-3); width: 38px; height: 38px; margin-bottom: 12px; }
 .empty-icon svg { width: 100%; height: 100%; }
@@ -1357,8 +1378,8 @@ async function updateAllPlugins() {
 .source-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
 .source-card {
   display: flex; flex-direction: column; gap: 14px;
-  padding: 16px; border: 1px solid var(--line); border-radius: var(--radius-lg, 14px);
-  background: var(--surface-1);
+  padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-lg, 14px);
+  background: var(--card);
 }
 .source-card.is-disabled { opacity: 0.6; }
 .source-top { display: flex; gap: 12px; align-items: flex-start; min-width: 0; }
@@ -1368,7 +1389,7 @@ async function updateAllPlugins() {
 .source-meta { min-width: 0; }
 .source-name { font-size: var(--fs-base); font-weight: 600; display: flex; align-items: baseline; gap: 7px; flex-wrap: wrap; }
 .source-version { font-size: var(--fs-xs); font-weight: 400; color: var(--text-3); }
-.source-badge { font-size: var(--fs-xs); font-weight: 500; color: var(--text-3); border: 1px solid var(--line); border-radius: 999px; padding: 1px 7px; }
+.source-badge { font-size: var(--fs-xs); font-weight: 500; color: var(--text-3); border: 1px solid var(--border); border-radius: 999px; padding: 1px 7px; }
 .source-update-badge { color: var(--accent, currentColor); border-color: var(--accent, currentColor); }
 .btn-update { color: var(--accent, currentColor); }
 .source-desc { margin: 5px 0 0; font-size: var(--fs-xs); line-height: 1.5; color: var(--text-3); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
@@ -1377,7 +1398,7 @@ async function updateAllPlugins() {
 
 /* ---- 安装弹窗: AppModal 的 body 没有内边距, 这里自己留白避免按钮贴边 ---- */
 .install-dialog { padding: 16px 20px 20px; }
-.install-tabs { display: flex; gap: 6px; margin-bottom: 18px; border-bottom: 1px solid var(--line); }
+.install-tabs { display: flex; gap: 6px; margin-bottom: 18px; border-bottom: 1px solid var(--border); }
 .install-tabs button { border: 0; background: none; color: var(--text-3); padding: 8px 14px; font-size: 13px; cursor: pointer; border-bottom: 2px solid transparent; }
 .install-tabs button.active { color: var(--text); border-bottom-color: var(--accent, currentColor); font-weight: 600; }
 .install-body { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
@@ -1476,7 +1497,7 @@ async function updateAllPlugins() {
   position: fixed;
   inset: 0;
   z-index: 1050;
-  background: var(--overlay-bg);
+  background: var(--overlay);
   -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
   display: grid;
@@ -1615,7 +1636,7 @@ async function updateAllPlugins() {
   gap: 11px;
   padding: 8px 10px;
   border-radius: var(--radius);
-  background: var(--surface-1);
+  background: var(--surface-2);
   border: 1px solid var(--border);
   cursor: pointer;
   transition: border-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
@@ -1661,13 +1682,14 @@ async function updateAllPlugins() {
   border-radius: var(--radius-pill);
   background: rgba(15, 23, 42, 0.72);
   color: #fff;
-  font-size: var(--fs-2xs);
+  font-size: 10px;
   font-weight: var(--fw-semibold);
   display: grid;
   place-items: center;
 }
 .series-ch-card.is-current .series-ch-badge {
   background: var(--brand);
+  color: var(--on-brand);
 }
 .series-ch-info {
   flex: 1;

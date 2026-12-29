@@ -137,7 +137,8 @@ export function parseChineseNumber(raw: string): number | null {
       seen = true
     } else if (ch in CN_UNITS) {
       const unit = CN_UNITS[ch]
-      total += (current || (unit === 10 && !seen ? 1 : 0)) * unit
+      // 裸「十」（如「十」「一百十」「一千零十」）在 current 为 0 时系数为 1
+      total += (current || (unit === 10 ? 1 : 0)) * unit
       current = 0
       seen = true
     } else {
@@ -203,24 +204,29 @@ function extractChapterSortKey(chapterName: string): ChapterSortKey | null {
   return null
 }
 
+function canonicalChapterRank(
+  entry: { explicitOrder: number | null; sortKey: ChapterSortKey | null },
+): { group: number; num: number; hasNum: number } {
+  // 单一规范排序键：保证严格弱序与传递性（显式序号优先，其次语义分组+章号）
+  if (entry.explicitOrder !== null) {
+    return { group: 1, num: entry.explicitOrder, hasNum: 0 }
+  }
+  if (entry.sortKey) {
+    return { group: entry.sortKey.group, num: entry.sortKey.num, hasNum: 0 }
+  }
+  return { group: 1, num: Number.POSITIVE_INFINITY, hasNum: 1 }
+}
+
 function compareChapterEntries(
   a: { book: BookMeta; chapterName: string; explicitOrder: number | null; sortKey: ChapterSortKey | null },
   b: { book: BookMeta; chapterName: string; explicitOrder: number | null; sortKey: ChapterSortKey | null },
 ): number {
-  // 1. 两者都有显式序号（原站 chapter.order 或用户手动排序）时严格按显式序号排
-  if (a.explicitOrder !== null && b.explicitOrder !== null) {
-    if (a.explicitOrder !== b.explicitOrder) return a.explicitOrder - b.explicitOrder
-  }
-  // 2. 语义序词 + 中文数字 / 阿拉伯数字排序
-  if (a.sortKey && b.sortKey) {
-    if (a.sortKey.group !== b.sortKey.group) return a.sortKey.group - b.sortKey.group
-    if (a.sortKey.num !== b.sortKey.num) return a.sortKey.num - b.sortKey.num
-  } else if (a.explicitOrder !== null && b.sortKey && b.sortKey.group === 1) {
-    if (a.explicitOrder !== b.sortKey.num) return a.explicitOrder - b.sortKey.num
-  } else if (b.explicitOrder !== null && a.sortKey && a.sortKey.group === 1) {
-    if (a.sortKey.num !== b.explicitOrder) return a.sortKey.num - b.explicitOrder
-  }
-  // 3. 字符串自然排序 + 入库时间 + ID 兜底
+  const ra = canonicalChapterRank(a)
+  const rb = canonicalChapterRank(b)
+  if (ra.group !== rb.group) return ra.group - rb.group
+  if (ra.hasNum !== rb.hasNum) return ra.hasNum - rb.hasNum
+  if (ra.num !== rb.num) return ra.num - rb.num
+  // 字符串自然排序 + 入库时间 + ID 兜底
   return naturalCollator.compare(a.chapterName, b.chapterName)
     || (a.book.addedAt - b.book.addedAt)
     || a.book.id.localeCompare(b.book.id)

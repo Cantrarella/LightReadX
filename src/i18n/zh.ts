@@ -446,6 +446,7 @@ export default {
   'library.emptyBooklist': '这个书单还是空的',
   'library.emptyBooklistHint': '到「全部藏书」选几本书，加入这里',
   'library.chooseBooks': '去选书',
+  'library.bookMissing': '未找到该书籍或漫画文件',
 
   // 选择文件夹导入 / 上传
   'folder.createBooklists': '按文件夹建立书单',

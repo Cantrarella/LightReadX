@@ -259,10 +259,9 @@ function openOutline() {
           <span class="dj-dot" aria-hidden="true"></span>
           <span>{{ statusText }}</span>
         </p>
-        <!-- 智能版眼下用不了: 去修好它, 或一步换成基础版接着读 -->
+        <!-- 智能版眼下用不了: 一步换成基础版接着读 -->
         <div v-if="offerBasic" class="dj-actions dj-fix">
           <button type="button" class="btn btn-sm" @click="dj.switchToBasic()">{{ t('dianjing.useBasic') }}</button>
-          <button v-if="needsSettings" type="button" class="btn btn-sm" @click="emit('open-settings')">{{ t('dianjing.openSettings') }}</button>
         </div>
         <p v-if="dj.remaining.value != null && status !== 'quota'" class="dj-hint">{{ t('dianjing.remaining', { n: dj.remaining.value }) }}</p>
 
