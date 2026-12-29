@@ -46,8 +46,12 @@ const savedSession: BookSourceSession = {
 import { computed, nextTick, ref, onMounted, onBeforeUnmount, watch } from 'vue'
 import AppModal from '../components/AppModal.vue'
 import { useBookSourceStore, parseBookSourceJson } from '../stores/bookSource'
+import { useBookSourceShelfStore, makeShelfBookId, type BookSourceShelfItem } from '../stores/bookSourceShelf'
+import { useLibrary } from '../stores/library'
 import { searchAllSourcesMerged, checkSource, htmlToReadableText } from '../services/legado/crawler'
 import { getTocForEntry, getChapterCached, clearCachedBook } from '../services/legado/reader'
+import { buildBookSourceEpubFromRange, type FetchEpubProgress } from '../services/legado/epubExport'
+import { createInteractiveDuplicateHandler, importFiles } from '../services/importer'
 import { loadZhConverter, type Convert } from '../services/zhConvert'
 import { setImmersiveChrome } from '../services/windowChrome'
 import { toast } from '../services/toast'
@@ -55,6 +59,8 @@ import { askConfirm, deleteConfirmOptions } from '../services/confirm'
 import { t } from '../i18n'
 
 const store = useBookSourceStore()
+const shelfStore = useBookSourceShelfStore()
+const library = useLibrary()
 
 // ---------------------------------------------------------------------------
 // 繁转简开关（持久化在 localStorage，默认开启，方便阅读繁体书源）
@@ -239,7 +245,191 @@ async function selectEntry(entry: BookSourceEntry) {
   selectedEntry.value = entry
   readingIndex.value = -1
   chapterText.value = ''
+  if (currentBook.value && shelfStore.has(currentBook.value.name, currentBook.value.author)) {
+    shelfStore.addOrUpdate({
+      name: currentBook.value.name,
+      author: currentBook.value.author,
+      coverUrl: entry.coverUrl || currentBook.value.primary.coverUrl,
+      intro: entry.intro || currentBook.value.primary.intro,
+      lastChapter: entry.lastChapter || currentBook.value.primary.lastChapter,
+      sourceUrl: entry.source.bookSourceUrl,
+      sourceName: entry.sourceName,
+      bookUrl: entry.bookUrl,
+    })
+  }
   await loadToc()
+}
+
+// ---------------------------------------------------------------------------
+// 书源追更书架（秒加入 / 自动续读 / 刷新目录）+ 打包 EPUB 保存到「藏书」
+// ---------------------------------------------------------------------------
+const currentShelfItem = computed(() =>
+  currentBook.value ? shelfStore.findById(makeShelfBookId(currentBook.value.name, currentBook.value.author)) : undefined,
+)
+const isInShelf = computed(() => !!currentShelfItem.value)
+
+function toggleCurrentShelf() {
+  const book = currentBook.value
+  const entry = selectedEntry.value
+  if (!book || !entry) return
+  if (isInShelf.value && currentShelfItem.value) {
+    shelfStore.remove(currentShelfItem.value.id)
+    toast('已移出追更书架', 'info')
+    return
+  }
+  const idx = readingIndex.value >= 0 ? readingIndex.value : 0
+  shelfStore.addOrUpdate({
+    name: book.name,
+    author: book.author,
+    coverUrl: entry.coverUrl || book.primary.coverUrl,
+    intro: entry.intro || book.primary.intro,
+    lastChapter: entry.lastChapter || book.primary.lastChapter,
+    sourceUrl: entry.source.bookSourceUrl,
+    sourceName: entry.sourceName,
+    bookUrl: entry.bookUrl,
+    readingIndex: idx,
+    readingChapterName: chapters.value[idx]?.name,
+    totalChapters: chapters.value.length || undefined,
+  })
+  toast('已加入追更书架', 'success')
+}
+
+function openShelfBook(item: BookSourceShelfItem) {
+  const rec = store.records.find(r => r.source.bookSourceUrl === item.sourceUrl)
+    ?? store.records.find(r => r.source.bookSourceName === item.sourceName)
+  if (!rec) {
+    toast(`未找到对应书源「${item.sourceName}」，请先在书源管理中导入`, 'error')
+    return
+  }
+  const entry: BookSourceEntry = {
+    sourceName: rec.source.bookSourceName,
+    source: rec.source,
+    bookUrl: item.bookUrl,
+    intro: item.intro,
+    coverUrl: item.coverUrl,
+    lastChapter: item.lastChapter,
+  }
+  const merged: MergedSearchBook = {
+    name: item.name,
+    author: item.author,
+    sources: [entry],
+    primary: entry,
+  }
+  cancelInFlight()
+  currentBook.value = merged
+  selectedEntry.value = entry
+  tocFilter.value = ''
+  tocReversed.value = false
+  readingIndex.value = item.readingIndex
+  chapterText.value = ''
+  readerTocFilter.value = ''
+  readerTocReversed.value = false
+  view.value = 'detail'
+  void loadToc()
+}
+
+function removeShelfBook(item: BookSourceShelfItem) {
+  shelfStore.remove(item.id)
+  toast('已移出追更书架', 'info')
+}
+
+function startOrContinueReading() {
+  if (!chapters.value.length) return
+  const savedIdx = currentShelfItem.value?.readingIndex ?? readingIndex.value
+  const target = savedIdx >= 0 && savedIdx < chapters.value.length ? savedIdx : 0
+  void openChapter(target)
+}
+
+const showSaveEpubModal = ref(false)
+const saveRangeMode = ref<'all' | 'custom'>('all')
+const saveStartChapter = ref(1)
+const saveEndChapter = ref(1)
+const savingEpub = ref(false)
+const saveProgress = ref<FetchEpubProgress>({ done: 0, total: 0, failed: 0, currentTitle: '' })
+let saveAbortCtrl: AbortController | null = null
+
+function openSaveEpubModal() {
+  if (!chapters.value.length) {
+    toast('目录尚未加载，请稍候', 'info')
+    return
+  }
+  saveRangeMode.value = 'all'
+  saveStartChapter.value = 1
+  saveEndChapter.value = chapters.value.length
+  saveProgress.value = { done: 0, total: chapters.value.length, failed: 0, currentTitle: '' }
+  showSaveEpubModal.value = true
+}
+
+function closeSaveEpubModal() {
+  if (savingEpub.value) {
+    saveAbortCtrl?.abort()
+  }
+  showSaveEpubModal.value = false
+}
+
+async function startSaveToLibrary() {
+  const book = currentBook.value
+  const entry = selectedEntry.value
+  if (!book || !entry || !chapters.value.length || savingEpub.value) return
+
+  const maxIdx = chapters.value.length
+  const start = saveRangeMode.value === 'all'
+    ? 0
+    : Math.max(0, Math.min((Math.floor(saveStartChapter.value) || 1) - 1, maxIdx - 1))
+  const end = saveRangeMode.value === 'all'
+    ? maxIdx - 1
+    : Math.max(start, Math.min((Math.floor(saveEndChapter.value) || maxIdx) - 1, maxIdx - 1))
+
+  const ctrl = new AbortController()
+  saveAbortCtrl = ctrl
+  savingEpub.value = true
+  saveProgress.value = { done: 0, total: end - start + 1, failed: 0, currentTitle: '' }
+
+  try {
+    const res = await buildBookSourceEpubFromRange({
+      entry,
+      bookName: book.name,
+      author: book.author,
+      intro: entry.intro || book.primary.intro,
+      coverUrl: entry.coverUrl || book.primary.coverUrl,
+      chapters: chapters.value,
+      startIndex: start,
+      endIndex: end,
+      concurrency: 3,
+      transformText: displayZh,
+      signal: ctrl.signal,
+      onProgress: p => { saveProgress.value = p },
+    })
+
+    const file = new File([res.epub], res.fileName, { type: 'application/epub+zip' })
+    const importResults = await importFiles(
+      [file],
+      `书源 · ${entry.sourceName}`,
+      undefined,
+      undefined,
+      { onDuplicate: createInteractiveDuplicateHandler(1) },
+    )
+    const first = importResults[0]
+    if (!first?.ok) {
+      toast(first?.error || '保存到藏书失败', 'error')
+      return
+    }
+    await library.refresh()
+    showSaveEpubModal.value = false
+    const msg = res.failed > 0
+      ? `已保存到藏书（成功 ${res.succeeded}/${res.total} 章，${res.failed} 章抓取失败）`
+      : `已保存到藏书（共 ${res.total} 章）`
+    toast(msg, 'success')
+  } catch (err: any) {
+    if (err?.name === 'AbortError') {
+      toast('已取消保存', 'info')
+    } else {
+      toast(`保存失败：${err?.message ?? String(err)}`, 'error')
+    }
+  } finally {
+    savingEpub.value = false
+    if (saveAbortCtrl === ctrl) saveAbortCtrl = null
+  }
 }
 
 const clearingCache = ref(false)
@@ -482,6 +672,7 @@ async function openChapter(index: number, forceRefresh = false, preserveScroll =
     )
     if (token !== requestSeq) return
     chapterText.value = content.text
+    shelfStore.updateProgress(book.name, book.author, index, chapters.value[index]?.name, chapters.value.length)
     void nextTick(() => {
       if (!preserveScroll) scrollReaderToTop()
       updateReadProgress()
@@ -599,6 +790,7 @@ function saveSessionState() {
 
 onMounted(() => {
   store.load()
+  shelfStore.load()
   window.addEventListener('keydown', onKeydown)
   bindScrollListener()
   // 从其他页面切回阅读器时：从本地缓存秒恢复正文并保留 App.vue 还原的滚动位置，不常驻大文本在内存
@@ -614,9 +806,11 @@ onMounted(() => {
 onBeforeUnmount(() => {
   saveSessionState()
   setImmersiveChrome(false)
-  // 取消在途异步回写、检测任务、定时器、全局监听与正文大字符串引用，确保组件卸载后干净释放内存
+  // 取消在途异步回写、检测任务、保存任务、定时器、全局监听与正文大字符串引用，确保组件卸载后干净释放内存
   cancelInFlight()
   checkSeq++
+  saveAbortCtrl?.abort()
+  saveAbortCtrl = null
   if (progressTimer !== null) {
     clearTimeout(progressTimer)
     progressTimer = null
@@ -643,9 +837,36 @@ function openImportModal(mode: 'file' | 'url' | 'paste' = 'file') {
   showImportModal.value = true
 }
 
-async function importFromUrl() {
-  const url = importUrl.value.trim()
-  if (!url || importingUrl.value) return
+/** 解析直接链接或 Legado/阅读深链（如 legado://import/bookSource?src=https://...）中的真实书源 URL */
+function extractSourceImportUrl(raw: string): string | null {
+  const s = raw.trim()
+  if (!s) return null
+  if (/^https?:\/\/\S+$/i.test(s)) return s
+  if (/^(?:legado|yuedu):\/\//i.test(s)) {
+    try {
+      const u = new URL(s)
+      const src = u.searchParams.get('src')?.trim()
+      if (src && /^https?:\/\//i.test(src)) return src
+    } catch {
+      const m = s.match(/[?&]src=([^&\s]+)/i)
+      if (m) {
+        try {
+          const decoded = decodeURIComponent(m[1])
+          if (/^https?:\/\//i.test(decoded)) return decoded
+        } catch { /* 忽略 */ }
+      }
+    }
+  }
+  return null
+}
+
+async function fetchAndImportUrl(rawUrl: string): Promise<boolean> {
+  const url = extractSourceImportUrl(rawUrl)
+  if (!url) {
+    toast(t('bookSource.importUrlFailed', { msg: '请输入有效的 http(s) 或 legado:// 书源链接' }), 'error')
+    return false
+  }
+  if (importingUrl.value) return false
   importingUrl.value = true
   try {
     const { fetchRemote } = await import('../services/net')
@@ -653,16 +874,23 @@ async function importFromUrl() {
     const text = await res.text()
     if (!text.trim()) {
       toast(t('bookSource.importNothing'), 'info')
-      return
+      return false
     }
-    if (doImport(text)) {
-      importUrl.value = ''
-      showImportModal.value = false
-    }
+    return doImport(text)
   } catch (err) {
     toast(t('bookSource.importUrlFailed', { msg: String(err) }), 'error')
+    return false
   } finally {
     importingUrl.value = false
+  }
+}
+
+async function importFromUrl() {
+  const raw = importUrl.value.trim()
+  if (!raw) return
+  if (await fetchAndImportUrl(raw)) {
+    importUrl.value = ''
+    showImportModal.value = false
   }
 }
 
@@ -724,9 +952,17 @@ async function importFile() {
   }
 }
 
-function importPaste() {
+async function importPaste() {
   const text = importText.value.trim()
   if (!text) return
+  // 若用户直接粘贴了 legado:// 导链或 http(s) 书源地址，自动转为网络拉取导入
+  if (extractSourceImportUrl(text)) {
+    if (await fetchAndImportUrl(text)) {
+      importText.value = ''
+      showImportModal.value = false
+    }
+    return
+  }
   if (doImport(text)) {
     showImportModal.value = false
   }
@@ -963,6 +1199,56 @@ function doImport(text: string): boolean {
               + 导入书源
             </button>
           </div>
+
+          <!-- 追更书架：秒加入、自动续读、独立于本地实体藏书 -->
+          <div v-if="shelfStore.sortedItems.length" class="bs-shelf">
+            <div class="bs-shelf-head">
+              <span class="bs-shelf-title">追更书架</span>
+              <span class="count-chip">{{ shelfStore.sortedItems.length }}</span>
+            </div>
+            <div class="bs-shelf-grid">
+              <div
+                v-for="item in shelfStore.sortedItems"
+                :key="item.id"
+                class="bs-shelf-card card"
+                role="button"
+                tabindex="0"
+                @click="openShelfBook(item)"
+                @keydown.enter="openShelfBook(item)"
+              >
+                <div class="bs-shelf-cover">
+                  <img
+                    v-if="validCover(item.coverUrl)"
+                    :src="item.coverUrl"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                    referrerpolicy="no-referrer"
+                    @error="markBrokenCover(item.coverUrl)"
+                  />
+                  <span v-else class="book-cover-fallback">{{ shortCoverTitle(item.name) }}</span>
+                </div>
+                <div class="bs-shelf-info">
+                  <div class="bs-shelf-name" :title="displayZh(item.name)">{{ displayZh(item.name) }}</div>
+                  <div class="bs-shelf-meta">
+                    {{ displayZh(item.author) || '未知作者' }} · {{ item.sourceName }}
+                  </div>
+                  <div class="bs-shelf-progress">
+                    {{ item.readingChapterName ? `读至：${displayZh(item.readingChapterName)}` : `第 ${item.readingIndex + 1} 章` }}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  class="bs-shelf-del"
+                  title="移出追更书架"
+                  aria-label="移出追更书架"
+                  @click.stop="removeShelfBook(item)"
+                >
+                  ×
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -1073,6 +1359,40 @@ function doImport(text: string): boolean {
             <p v-if="selectedEntry?.intro || currentBook.primary.intro" class="detail-intro">
               {{ displayZh(selectedEntry?.intro || currentBook.primary.intro) }}
             </p>
+            <div class="detail-actions">
+              <button
+                type="button"
+                class="btn btn-sm btn-primary"
+                :disabled="!chapters.length"
+                @click="startOrContinueReading"
+              >
+                {{ (currentShelfItem && currentShelfItem.readingIndex > 0) || readingIndex > 0 ? '继续阅读' : '开始阅读' }}
+              </button>
+              <button
+                type="button"
+                class="btn btn-sm"
+                :class="{ 'is-active-pill': isInShelf }"
+                @click="toggleCurrentShelf"
+              >
+                {{ isInShelf ? '已在追更书架' : '+ 加入追更书架' }}
+              </button>
+              <button
+                type="button"
+                class="btn btn-sm"
+                :disabled="!chapters.length || loadingToc"
+                @click="openSaveEpubModal"
+              >
+                保存 EPUB 到藏书
+              </button>
+              <button
+                type="button"
+                class="btn btn-sm btn-ghost"
+                :disabled="loadingToc"
+                @click="loadToc"
+              >
+                {{ loadingToc ? '刷新中…' : '刷新目录' }}
+              </button>
+            </div>
             <div v-if="currentBook.sources.length > 1" class="detail-sources">
               <span class="detail-sources-label">{{ t('bookSource.selectSource') }}</span>
               <div class="source-chips">
@@ -1540,10 +1860,103 @@ function doImport(text: string): boolean {
           />
           <div class="import-footer">
             <button type="button" class="btn btn-sm" @click="showImportModal = false">{{ t('common.cancel') }}</button>
-            <button type="button" class="btn btn-sm btn-primary" :disabled="importing || !importText.trim()" @click="importPaste">
-              {{ t('bookSource.importPaste') }}
+            <button type="button" class="btn btn-sm btn-primary" :disabled="importing || importingUrl || !importText.trim()" @click="importPaste">
+              {{ importingUrl ? t('bookSource.importingUrl') : t('bookSource.importPaste') }}
             </button>
           </div>
+        </div>
+      </div>
+    </AppModal>
+
+    <!-- ================= 居中弹窗：保存 EPUB 到藏书 ================= -->
+    <AppModal
+      v-if="showSaveEpubModal && currentBook"
+      title="保存 EPUB 到藏书"
+      :description="`${displayZh(currentBook.name)} · 共 ${chapters.length} 章`"
+      @close="closeSaveEpubModal"
+    >
+      <div class="save-epub-dialog">
+        <div class="import-tabs save-epub-tabs" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="saveRangeMode === 'all'"
+            :class="{ active: saveRangeMode === 'all' }"
+            :disabled="savingEpub"
+            @click="saveRangeMode = 'all'"
+          >
+            全部章节（1–{{ chapters.length }}）
+          </button>
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="saveRangeMode === 'custom'"
+            :class="{ active: saveRangeMode === 'custom' }"
+            :disabled="savingEpub"
+            @click="saveRangeMode = 'custom'"
+          >
+            指定区间
+          </button>
+        </div>
+
+        <div v-if="saveRangeMode === 'custom'" class="save-range-row">
+          <label class="save-range-field">
+            <span>起始章</span>
+            <input
+              v-model.number="saveStartChapter"
+              type="number"
+              class="import-field"
+              min="1"
+              :max="chapters.length"
+              :disabled="savingEpub"
+            />
+          </label>
+          <span class="save-range-sep">至</span>
+          <label class="save-range-field">
+            <span>结束章</span>
+            <input
+              v-model.number="saveEndChapter"
+              type="number"
+              class="import-field"
+              min="1"
+              :max="chapters.length"
+              :disabled="savingEpub"
+            />
+          </label>
+        </div>
+
+        <p class="import-hint">
+          已缓存的章节直接复用，未缓存章节限速抓取后打包为标准 EPUB 自动加入「藏书」（支持离线阅读、划线笔记、听书与 WebDAV 同步）。{{ t2sEnabled ? '当前已开启繁→简，导出正文将自动转为简体。' : '' }}
+        </p>
+
+        <div v-if="savingEpub" class="save-progress">
+          <div class="save-progress-head">
+            <span>正在抓取 {{ saveProgress.done }} / {{ saveProgress.total }} 章</span>
+            <span v-if="saveProgress.failed > 0" class="save-progress-fail">失败 {{ saveProgress.failed }} 章</span>
+          </div>
+          <div class="save-progress-track">
+            <div
+              class="save-progress-fill"
+              :style="{ width: saveProgress.total ? `${Math.round((saveProgress.done / saveProgress.total) * 100)}%` : '0%' }"
+            />
+          </div>
+          <div v-if="saveProgress.currentTitle" class="save-progress-cur">
+            {{ saveProgress.currentTitle }}
+          </div>
+        </div>
+
+        <div class="import-footer">
+          <button type="button" class="btn btn-sm" @click="closeSaveEpubModal">
+            {{ savingEpub ? '取消抓取' : t('common.cancel') }}
+          </button>
+          <button
+            type="button"
+            class="btn btn-sm btn-primary"
+            :disabled="savingEpub"
+            @click="startSaveToLibrary"
+          >
+            {{ savingEpub ? '打包中…' : '开始保存到藏书' }}
+          </button>
         </div>
       </div>
     </AppModal>
@@ -3086,5 +3499,208 @@ function doImport(text: string): boolean {
     order: 3;
     text-align: center;
   }
+}
+
+/* ---- 追更书架（书源页首页） & 详情操作行 & 保存 EPUB 弹窗 ---- */
+.bs-shelf {
+  width: 100%;
+  margin-top: 28px;
+  text-align: left;
+}
+
+.bs-shelf-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.bs-shelf-title {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  color: var(--text-2);
+}
+
+.bs-shelf-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 10px;
+}
+
+.bs-shelf-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 30px 10px 10px;
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+}
+
+.bs-shelf-card:hover {
+  border-color: var(--brand);
+  transform: translateY(-1px);
+}
+
+.bs-shelf-cover {
+  width: 44px;
+  height: 60px;
+  flex-shrink: 0;
+  border-radius: var(--radius-xs);
+  overflow: hidden;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  display: grid;
+  place-items: center;
+}
+
+.bs-shelf-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.bs-shelf-info {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.bs-shelf-name {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bs-shelf-meta,
+.bs-shelf-progress {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bs-shelf-progress {
+  color: var(--text-2);
+}
+
+.bs-shelf-del {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-3);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.bs-shelf-card:hover .bs-shelf-del,
+.bs-shelf-del:focus-visible {
+  opacity: 1;
+}
+
+.bs-shelf-del:hover {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.save-epub-dialog {
+  padding: 16px 20px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.save-epub-tabs {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.save-range-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.save-range-field {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+
+.save-range-sep {
+  padding-bottom: 8px;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+
+.save-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.save-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--fs-xs);
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.save-progress-fail {
+  color: var(--danger);
+}
+
+.save-progress-track {
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.save-progress-fill {
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--brand);
+  transition: width 160ms var(--ease);
+}
+
+.save-progress-cur {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 </style>
