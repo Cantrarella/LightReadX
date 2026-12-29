@@ -802,6 +802,8 @@ function onKeydown(e: KeyboardEvent) {
 .book-card.glass-shelf {
   padding: 0 11px;
   transform: none;
+  /* 仅隔离布局与样式计算，不设 paint 以免裁切 3D 书封上浮与冰蓝灯槽光晕 */
+  contain: layout style;
 }
 .book-card.glass-shelf:hover {
   transform: none;
@@ -838,7 +840,7 @@ function onKeydown(e: KeyboardEvent) {
   transform-style: preserve-3d;
   transform-origin: center bottom;
   transform: rotateY(14deg);
-  transition: transform var(--dur-slow) var(--ease);
+  transition: transform 220ms var(--ease-fluid);
 }
 /* 右侧极细内页衬边 */
 .book-card.glass-shelf .cover-3d-wrap::after {
@@ -853,7 +855,11 @@ function onKeydown(e: KeyboardEvent) {
   background: color-mix(in srgb, var(--card) 86%, var(--border-strong));
 }
 .book-card.glass-shelf:hover .cover-3d-wrap {
-  transform: translateY(-10px) rotateY(5deg);
+  transform: translateY(-9px) rotateY(5deg);
+}
+.book-card.glass-shelf:active .cover-3d-wrap {
+  transform: translateY(-3px) rotateY(9deg) scale(0.97);
+  transition-duration: 90ms;
 }
 /* 左侧封面同源延展圆弧书脊（与封面左侧零缝贴合、轻微柔化避免重复图案割裂感） */
 .cover-spine {
@@ -912,10 +918,6 @@ function onKeydown(e: KeyboardEvent) {
   border: 1px solid color-mix(in srgb, #fff 28%, var(--border));
   border-left: 0;
   box-shadow: var(--shadow-md);
-  transition: box-shadow var(--dur-slow) var(--ease);
-}
-.book-card.glass-shelf:hover .cover {
-  box-shadow: var(--shadow-lg);
 }
 /* 书脊压痕 + 斜向玻璃高光（顺滑衔接书脊折痕） */
 .book-card.glass-shelf .cover::before {
@@ -1026,7 +1028,7 @@ function onKeydown(e: KeyboardEvent) {
   opacity: 1;
   transform: none;
 }
-/* 无缝 Liquid Glass 磨砂玻璃展架（上斜承托台面 + 前沿厚玻璃立面 + 三层下方投影 + 左右圆角收口） */
+/* 方案 2 · 建筑光影隐藏灯槽展架（3D 纵深哑光台面 + 8px 利落薄立面 + 嵌入式冰蓝柔光灯带） */
 .glass-shelf-ledge {
   position: absolute;
   left: -12px;
@@ -1042,10 +1044,10 @@ function onKeydown(e: KeyboardEvent) {
   left: 0;
   right: 0;
   top: 0;
-  height: 10px;
+  height: 15px;
   background: var(--glass-shelf-top);
   border-top: 1px solid var(--glass-shelf-border-top);
-  transform: perspective(500px) rotateX(24deg);
+  transform: perspective(560px) rotateX(44deg);
   transform-origin: bottom center;
 }
 .glass-shelf-ledge::after {
@@ -1054,10 +1056,10 @@ function onKeydown(e: KeyboardEvent) {
   left: 0;
   right: 0;
   bottom: 0;
-  height: 13px;
+  height: 8px;
   background: var(--glass-shelf-bg);
   border-top: 1px solid var(--glass-shelf-border-top);
-  border-bottom: 1px solid var(--glass-shelf-border-bottom);
+  border-bottom: 1.5px solid var(--glass-shelf-border-bottom);
   box-shadow: var(--glass-shelf-shadow);
 }
 .glass-shelf-ledge.is-row-start {

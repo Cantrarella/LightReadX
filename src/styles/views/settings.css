@@ -282,7 +282,7 @@ h2:focus {
   inset: 0;
   border-radius: var(--radius-pill);
   background: var(--border-strong);
-  transition: background var(--dur) var(--ease);
+  transition: background var(--dur) var(--ease-fluid);
 }
 .switch-track::after {
   content: '';
@@ -291,16 +291,25 @@ h2:focus {
   left: 3px;
   width: 18px;
   height: 18px;
-  border-radius: 50%;
+  border-radius: var(--radius-pill);
   background: var(--on-brand);
-  box-shadow: var(--shadow-sm);
-  transition: transform var(--dur) var(--ease);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+  transition:
+    transform 220ms var(--ease-spring),
+    width 140ms var(--ease-fluid);
+}
+.switch input:active:not(:disabled) + .switch-track::after {
+  width: 23px;
 }
 .switch input:checked + .switch-track {
   background: var(--brand);
 }
 .switch input:checked + .switch-track::after {
   transform: translateX(16px);
+}
+.switch input:checked:active:not(:disabled) + .switch-track::after {
+  transform: translateX(11px);
+  width: 23px;
 }
 .switch input:focus-visible + .switch-track {
   box-shadow: var(--ring);

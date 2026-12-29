@@ -240,7 +240,7 @@ const settingsNav = { path: '/settings', labelKey: 'nav.settings', icon: 'M9 3h6
 <template>
   <div class="frame">
     <WindowTitleBar v-if="windowChrome.custom" :overlay="!immersive" />
-    <div class="shell" :class="{ immersive }">
+    <div class="shell" :class="{ immersive, 'immersive-scroll': windowChrome.immersiveOverride }">
       <aside v-if="!immersive" class="sidebar" :class="{ collapsed: sidebarCollapsed }" :style="{ '--sidebar-w': `${sidebarWidth}px` }">
         <ColumnResizer v-if="!sidebarCollapsed" v-model="sidebarWidth" class="sidebar-resizer" v-bind="sidebarRange(chineseUi)" :label="t('nav.resize')" />
         <button
@@ -330,9 +330,11 @@ const settingsNav = { path: '/settings', labelKey: 'nav.settings', icon: 'M9 3h6
       </aside>
       <main ref="mainEl" class="main">
         <router-view v-slot="{ Component }">
-          <KeepAlive include="ComicSourceView" :max="1">
-            <component :is="Component" :key="routerViewKey" />
-          </KeepAlive>
+          <Transition name="page-enter">
+            <KeepAlive include="ComicSourceView" :max="1">
+              <component :is="Component" :key="routerViewKey" />
+            </KeepAlive>
+          </Transition>
         </router-view>
       </main>
       <LibraryUploadStatus />
@@ -731,6 +733,30 @@ const settingsNav = { path: '/settings', labelKey: 'nav.settings', icon: 'M9 3h6
 
 .immersive .main {
   overflow: hidden;
+}
+
+/* 书源等纵向滚动式沉浸阅读页：允许 .main 纵向滚动，同时保持无侧栏沉浸壳 */
+.immersive.immersive-scroll .main {
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-gutter: auto;
+}
+
+/* 非阻塞轻量切页入场：仅新页面 140ms 柔和淡入微升，不延迟旧页卸载 */
+.page-enter-enter-active {
+  transition: opacity 140ms var(--ease-fluid), transform 140ms var(--ease-fluid);
+}
+.page-enter-enter-from {
+  opacity: 0;
+  transform: translateY(4px);
+}
+.page-enter-leave-active {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .page-enter-enter-active {
+    transition: none;
+  }
 }
 
 /* 平板 / 窄窗口: 收成图标栏, 悬停显示 title */

@@ -1230,10 +1230,11 @@ async function updateAllPlugins() {
   display: flex; gap: 18px; max-width: none; margin: 4px 0 22px;
   padding: 18px 22px; border: 1px solid color-mix(in srgb, var(--border-strong) 55%, transparent);
   border-radius: var(--radius-xl);
-  box-shadow: var(--shadow); cursor: pointer;
-  transition: transform var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
+  box-shadow: none; cursor: pointer;
+  transition: transform var(--dur) var(--ease-fluid);
 }
-.resume:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); }
+.resume:hover { transform: translateY(-2px); }
+.resume:active { transform: scale(0.99); transition-duration: 90ms; }
 .resume:active { transform: none; }
 .resume:focus-visible { outline: none; box-shadow: var(--ring); }
 .hero-ambient {

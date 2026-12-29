@@ -163,6 +163,8 @@ function resetSearchHome() {
   hasSearched.value = false
   results.value = []
   searchError.value = ''
+  readingIndex.value = -1
+  chapterText.value = ''
   view.value = 'search'
 }
 
@@ -172,6 +174,10 @@ function openBook(book: MergedSearchBook) {
   selectedEntry.value = book.primary
   tocFilter.value = ''
   tocReversed.value = false
+  readingIndex.value = -1
+  chapterText.value = ''
+  readerTocFilter.value = ''
+  readerTocReversed.value = false
   view.value = 'detail'
   loadToc()
 }
@@ -182,6 +188,7 @@ function openBook(book: MergedSearchBook) {
 const currentBook = ref<MergedSearchBook | null>(savedSession.currentBook)
 const selectedEntry = ref<BookSourceEntry | null>(savedSession.selectedEntry)
 const chapters = ref<ChapterItem[]>(savedSession.chapters)
+const detailTocGridEl = ref<HTMLElement | null>(null)
 const loadingToc = ref(false)
 const tocFilter = ref(savedSession.tocFilter)
 const tocReversed = ref(savedSession.tocReversed)
@@ -207,6 +214,9 @@ async function loadToc() {
     const list = await getTocForEntry(entry)
     if (token !== requestSeq) return
     chapters.value = list
+    void nextTick(() => {
+      detailTocGridEl.value?.scrollTo({ top: 0 })
+    })
     if (list.length === 0) {
       toast(t('bookSource.tocEmpty'), 'info')
     }
@@ -220,6 +230,8 @@ async function loadToc() {
 
 async function selectEntry(entry: BookSourceEntry) {
   selectedEntry.value = entry
+  readingIndex.value = -1
+  chapterText.value = ''
   await loadToc()
 }
 
@@ -1091,7 +1103,7 @@ function doImport(text: string): boolean {
           <div v-if="loadingToc" class="empty-inline">{{ t('bookSource.loadingToc') }}</div>
           <div v-else-if="!chapters.length" class="empty-inline">{{ t('bookSource.tocEmpty') }}</div>
           <div v-else-if="!displayedChapters.length" class="empty-inline">没有匹配的章节</div>
-          <div v-else class="chapter-grid">
+          <div v-else ref="detailTocGridEl" class="chapter-grid">
             <button
               v-for="item in displayedChapters"
               :key="item.ch.url + item.index"
@@ -1211,16 +1223,19 @@ function doImport(text: string): boolean {
         </main>
       </div>
 
-      <!-- 阅读器外观弹出面板（Teleport 到 body，避免被顶栏或滚动容器裁切遮挡） -->
+      <!-- 阅读器外观弹出面板（Teleport 到 body，对称进退场动画 + 零遮挡） -->
       <Teleport to="body">
-        <div v-if="showAppearance" class="popover-mask" @click="closeAppearance" />
-        <section
-          v-if="showAppearance"
-          class="appearance-popover"
-          :data-reader-theme="readerPrefs.theme"
-          role="dialog"
-          aria-label="阅读外观设置"
-        >
+        <Transition name="fade-mask">
+          <div v-if="showAppearance" class="popover-mask" @click="closeAppearance" />
+        </Transition>
+        <Transition name="pop-panel">
+          <section
+            v-if="showAppearance"
+            class="appearance-popover"
+            :data-reader-theme="readerPrefs.theme"
+            role="dialog"
+            aria-label="阅读外观设置"
+          >
           <div class="ap-head">
             <span>阅读外观</span>
             <button type="button" class="ap-reset" @click="resetReaderPrefs">恢复默认</button>
@@ -1291,19 +1306,23 @@ function doImport(text: string): boolean {
             </div>
           </div>
         </section>
+        </Transition>
       </Teleport>
 
-      <!-- 阅读器目录抽屉（Teleport 到 body，避免层叠上下文冲突） -->
+      <!-- 阅读器目录抽屉（Teleport 到 body，对称右侧滑入滑出） -->
       <Teleport to="body">
-        <div v-if="showToc" class="drawer-mask" @click="closeToc" />
-        <aside
-          v-if="showToc"
-          class="side-drawer reader-toc-drawer"
-          :data-reader-theme="readerPrefs.theme"
-          role="dialog"
-          aria-modal="true"
-          :aria-label="t('bookSource.chapters')"
-        >
+        <Transition name="fade-mask">
+          <div v-if="showToc" class="drawer-mask" @click="closeToc" />
+        </Transition>
+        <Transition name="drawer-right">
+          <aside
+            v-if="showToc"
+            class="side-drawer reader-toc-drawer"
+            :data-reader-theme="readerPrefs.theme"
+            role="dialog"
+            aria-modal="true"
+            :aria-label="t('bookSource.chapters')"
+          >
           <div class="drawer-head">
             <div class="drawer-head-title">
               <h3>{{ t('bookSource.chapters') }}</h3>
@@ -1345,13 +1364,17 @@ function doImport(text: string): boolean {
             </button>
           </div>
         </aside>
+        </Transition>
       </Teleport>
     </template>
 
     <!-- ================= 右侧滑出：书源管理抽屉 ================= -->
     <Teleport to="body">
-      <div v-if="showManageDrawer" class="drawer-mask" @click="showManageDrawer = false" />
-      <aside v-if="showManageDrawer" class="side-drawer manage-drawer" role="dialog" aria-modal="true" :aria-label="t('bookSource.manageSources')">
+      <Transition name="fade-mask">
+        <div v-if="showManageDrawer" class="drawer-mask" @click="showManageDrawer = false" />
+      </Transition>
+      <Transition name="drawer-right">
+        <aside v-if="showManageDrawer" class="side-drawer manage-drawer" role="dialog" aria-modal="true" :aria-label="t('bookSource.manageSources')">
         <div class="drawer-head">
           <div class="drawer-head-title">
             <h3>{{ t('bookSource.manageSources') }}</h3>
@@ -1422,6 +1445,7 @@ function doImport(text: string): boolean {
           </div>
         </div>
       </aside>
+      </Transition>
     </Teleport>
 
     <!-- ================= 导入书源居中弹窗 ================= -->
@@ -2604,6 +2628,55 @@ function doImport(text: string): boolean {
 .reader-toc-tools .drawer-filter-input {
   flex: 1;
   min-width: 0;
+}
+
+/* ---- 对称进退场动效（遮罩 / 外观面板 / 右侧抽屉，退场禁点击不锁交互） ---- */
+.fade-mask-enter-active,
+.fade-mask-leave-active {
+  transition: opacity 180ms var(--ease-fluid);
+}
+.fade-mask-leave-active {
+  pointer-events: none;
+}
+.fade-mask-enter-from,
+.fade-mask-leave-to {
+  opacity: 0;
+}
+
+.pop-panel-enter-active {
+  transform-origin: top right;
+  transition: opacity 180ms var(--ease-fluid), transform 180ms var(--ease-fluid);
+}
+.pop-panel-leave-active {
+  transform-origin: top right;
+  pointer-events: none;
+  transition: opacity 140ms var(--ease-fluid), transform 140ms var(--ease-fluid);
+}
+.pop-panel-enter-from,
+.pop-panel-leave-to {
+  opacity: 0;
+  transform: translateY(-6px) scale(0.96);
+}
+
+.drawer-right-enter-active {
+  transition: transform 220ms var(--ease-fluid);
+}
+.drawer-right-leave-active {
+  pointer-events: none;
+  transition: transform 170ms var(--ease-fluid);
+}
+.drawer-right-enter-from,
+.drawer-right-leave-to {
+  transform: translateX(100%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pop-panel-enter-from,
+  .pop-panel-leave-to,
+  .drawer-right-enter-from,
+  .drawer-right-leave-to {
+    transform: none;
+  }
 }
 
 /* ---- 通用侧滑抽屉（书源管理 & 阅读目录） ---- */
