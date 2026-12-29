@@ -1,3 +1,39 @@
+<script lang="ts">
+import type { MergedSearchBook, BookSourceEntry, ChapterItem } from '../services/legado/types'
+
+/**
+ * 模块级会话态：切到藏书/漫画/设置再切回「书源」页时保留当前搜书结果、目录与正在读的章节，
+ * 同时让组件正常卸载清理键盘/滚动监听，避免跨页误触发快捷键。
+ */
+interface BookSourceSession {
+  view: 'search' | 'detail' | 'reader'
+  searchKey: string
+  hasSearched: boolean
+  results: MergedSearchBook[]
+  currentBook: MergedSearchBook | null
+  selectedEntry: BookSourceEntry | null
+  chapters: ChapterItem[]
+  tocFilter: string
+  tocReversed: boolean
+  readingIndex: number
+  readerTocReversed: boolean
+}
+
+const savedSession: BookSourceSession = {
+  view: 'search',
+  searchKey: '',
+  hasSearched: false,
+  results: [],
+  currentBook: null,
+  selectedEntry: null,
+  chapters: [],
+  tocFilter: '',
+  tocReversed: false,
+  readingIndex: -1,
+  readerTocReversed: false,
+}
+</script>
+
 <script setup lang="ts">
 /**
  * 书源搜书页（方案 B · 极简搜索居中 + 搜索后单列结果流 + 右侧滑出书源管理抽屉）。
@@ -7,12 +43,11 @@
  * - 书源管理：右侧滑出抽屉（筛选 / 启停 / 批量检测 / 删除失效 / 导出 / 清空）+ 导入居中弹窗；
  * - 内置繁转简开关（复用项目内置 OpenCC t2cn），自动将繁体书源的书名、目录与正文转为简体。
  */
-import { computed, ref, onMounted, onBeforeUnmount, watch } from 'vue'
+import { computed, nextTick, ref, onMounted, onBeforeUnmount, watch } from 'vue'
 import AppModal from '../components/AppModal.vue'
 import { useBookSourceStore, parseBookSourceJson } from '../stores/bookSource'
-import { searchAllSourcesMerged, checkSource } from '../services/legado/crawler'
+import { searchAllSourcesMerged, checkSource, htmlToReadableText } from '../services/legado/crawler'
 import { getTocForEntry, getChapterCached, clearCachedBook } from '../services/legado/reader'
-import type { MergedSearchBook, BookSourceEntry, ChapterItem } from '../services/legado/types'
 import { loadZhConverter, type Convert } from '../services/zhConvert'
 import { toast } from '../services/toast'
 import { askConfirm, deleteConfirmOptions } from '../services/confirm'
@@ -58,7 +93,7 @@ function displayZh(text?: string): string {
 // 视图状态：search → detail（选源/目录）→ reader（正文阅读 + 缓存）
 // ---------------------------------------------------------------------------
 type View = 'search' | 'detail' | 'reader'
-const view = ref<View>('search')
+const view = ref<View>(savedSession.view)
 
 /** 递增令牌：每次异步操作前取一个，回写前校验是否仍是最新，避免过期请求覆盖新视图。 */
 let requestSeq = 0
@@ -69,11 +104,11 @@ function nextToken(): number {
 // ---------------------------------------------------------------------------
 // 搜索
 // ---------------------------------------------------------------------------
-const searchKey = ref('')
+const searchKey = ref(savedSession.searchKey)
 const searching = ref(false)
 const searchError = ref('')
-const hasSearched = ref(false)
-const results = ref<MergedSearchBook[]>([])
+const hasSearched = ref(savedSession.hasSearched)
+const results = ref<MergedSearchBook[]>(savedSession.results)
 const brokenCovers = ref<Set<string>>(new Set())
 
 function markBrokenCover(url?: string) {
@@ -143,12 +178,12 @@ function openBook(book: MergedSearchBook) {
 // ---------------------------------------------------------------------------
 // 详情 / 选源 / 目录
 // ---------------------------------------------------------------------------
-const currentBook = ref<MergedSearchBook | null>(null)
-const selectedEntry = ref<BookSourceEntry | null>(null)
-const chapters = ref<ChapterItem[]>([])
+const currentBook = ref<MergedSearchBook | null>(savedSession.currentBook)
+const selectedEntry = ref<BookSourceEntry | null>(savedSession.selectedEntry)
+const chapters = ref<ChapterItem[]>(savedSession.chapters)
 const loadingToc = ref(false)
-const tocFilter = ref('')
-const tocReversed = ref(false)
+const tocFilter = ref(savedSession.tocFilter)
+const tocReversed = ref(savedSession.tocReversed)
 
 const displayedChapters = computed(() => {
   const indexed = chapters.value.map((ch, index) => ({ ch, index }))
@@ -216,31 +251,192 @@ function backToSearch() {
 }
 
 // ---------------------------------------------------------------------------
-// 阅读器
+// 阅读器（主题 / 字体 / 字号 / 行距 / 版心 + 真实滚动容器进度 + 目录搜索 + 重抓）
 // ---------------------------------------------------------------------------
-const readingIndex = ref(-1)
+type ReaderTheme = 'paper' | 'warm' | 'sepia' | 'night'
+type ReaderFont = 'sans' | 'serif' | 'kai'
+type ReaderWidth = 'narrow' | 'medium' | 'wide'
+
+interface ReaderPrefs {
+  theme: ReaderTheme
+  font: ReaderFont
+  fontSize: number
+  lineHeight: number
+  width: ReaderWidth
+}
+
+const READER_PREFS_KEY = 'lightread.bookSource.readerPrefs.v1'
+const DEFAULT_READER_PREFS: ReaderPrefs = {
+  theme: 'paper',
+  font: 'sans',
+  fontSize: 18,
+  lineHeight: 1.9,
+  width: 'medium',
+}
+
+function loadReaderPrefs(): ReaderPrefs {
+  try {
+    const raw = localStorage.getItem(READER_PREFS_KEY)
+    if (!raw) return { ...DEFAULT_READER_PREFS }
+    const p = JSON.parse(raw) as Partial<ReaderPrefs>
+    const theme: ReaderTheme = p.theme === 'paper' || p.theme === 'warm' || p.theme === 'sepia' || p.theme === 'night'
+      ? p.theme : DEFAULT_READER_PREFS.theme
+    const font: ReaderFont = p.font === 'sans' || p.font === 'serif' || p.font === 'kai'
+      ? p.font : DEFAULT_READER_PREFS.font
+    const width: ReaderWidth = p.width === 'narrow' || p.width === 'medium' || p.width === 'wide'
+      ? p.width : DEFAULT_READER_PREFS.width
+    const fontSize = typeof p.fontSize === 'number' && p.fontSize >= 14 && p.fontSize <= 28
+      ? Math.round(p.fontSize) : DEFAULT_READER_PREFS.fontSize
+    const lineHeight = typeof p.lineHeight === 'number' && p.lineHeight >= 1.5 && p.lineHeight <= 2.4
+      ? Math.round(p.lineHeight * 10) / 10 : DEFAULT_READER_PREFS.lineHeight
+    return { theme, font, fontSize, lineHeight, width }
+  } catch {
+    return { ...DEFAULT_READER_PREFS }
+  }
+}
+
+const pageEl = ref<HTMLElement | null>(null)
+const readerTocListEl = ref<HTMLElement | null>(null)
+const readingIndex = ref(savedSession.readingIndex)
 const chapterText = ref('')
 const loadingChapter = ref(false)
-const fontSize = ref(18)
 const showToc = ref(false)
+const showAppearance = ref(false)
+const readerTocFilter = ref('')
+const readerTocReversed = ref(savedSession.readerTocReversed)
+const readProgress = ref(0)
+const readerPrefs = ref<ReaderPrefs>(loadReaderPrefs())
+let progressTimer: ReturnType<typeof setTimeout> | null = null
+
+watch(readerPrefs, val => {
+  try { localStorage.setItem(READER_PREFS_KEY, JSON.stringify(val)) } catch { /* 忽略存储不可用 */ }
+}, { deep: true })
+
+const READER_THEMES: Array<{ id: ReaderTheme; label: string; swatch: string; ink: string }> = [
+  { id: 'paper', label: '纯白', swatch: '#ffffff', ink: '#1d1d1f' },
+  { id: 'warm', label: '护眼', swatch: '#f6f2e9', ink: '#2c261f' },
+  { id: 'sepia', label: '羊皮', swatch: '#efe5cf', ink: '#3b2e1e' },
+  { id: 'night', label: '夜间', swatch: '#1b1d21', ink: '#d6d9df' },
+]
+
+const READER_FONTS: Array<{ id: ReaderFont; label: string; stack: string }> = [
+  { id: 'sans', label: '黑体', stack: 'var(--font-sans, -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif)' },
+  { id: 'serif', label: '宋体', stack: '"Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", "SimSun", Georgia, serif' },
+  { id: 'kai', label: '楷体', stack: '"Kaiti SC", "STKaiti", "KaiTi", "FangSong", serif' },
+]
+
+const READER_WIDTHS: Array<{ id: ReaderWidth; label: string; px: string }> = [
+  { id: 'narrow', label: '窄版', px: '680px' },
+  { id: 'medium', label: '适中', px: '800px' },
+  { id: 'wide', label: '宽版', px: '960px' },
+]
+
+const readerArticleStyle = computed(() => {
+  const fontStack = READER_FONTS.find(f => f.id === readerPrefs.value.font)?.stack ?? READER_FONTS[0].stack
+  const maxWidth = READER_WIDTHS.find(w => w.id === readerPrefs.value.width)?.px ?? '800px'
+  return {
+    fontSize: `${readerPrefs.value.fontSize}px`,
+    lineHeight: String(readerPrefs.value.lineHeight),
+    fontFamily: fontStack,
+    '--reader-max-w': maxWidth,
+  } as Record<string, string>
+})
 
 const renderedParagraphs = computed(() => {
-  const raw = displayZh(chapterText.value)
+  // 渲染层再兜底清洗一次 HTML 标签，确保旧版缓存里的 <p></p> 也能干净分段
+  const cleaned = htmlToReadableText(chapterText.value)
+  const raw = displayZh(cleaned)
   return raw.split(/\n+/).map(p => p.trim()).filter(Boolean)
 })
 
-function toggleToc() { showToc.value = !showToc.value }
-function closeToc() { showToc.value = false }
-function jumpChapter(index: number) { closeToc(); openChapter(index) }
-function decFont() { if (fontSize.value > 14) fontSize.value-- }
-function incFont() { if (fontSize.value < 28) fontSize.value++ }
+const readerDisplayedChapters = computed(() => {
+  const indexed = chapters.value.map((ch, index) => ({ ch, index }))
+  const ordered = readerTocReversed.value ? [...indexed].reverse() : indexed
+  const kw = readerTocFilter.value.trim().toLowerCase()
+  if (!kw) return ordered
+  return ordered.filter(item =>
+    item.ch.name.toLowerCase().includes(kw) || displayZh(item.ch.name).toLowerCase().includes(kw),
+  )
+})
 
-async function openChapter(index: number) {
+function getScrollHost(): HTMLElement | null {
+  return (pageEl.value?.closest('.main') as HTMLElement | null) ?? null
+}
+
+function scrollReaderToTop() {
+  const host = getScrollHost()
+  if (host) {
+    host.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior })
+  } else {
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior })
+  }
+  readProgress.value = 0
+}
+
+function updateReadProgress() {
+  if (view.value !== 'reader') return
+  const host = getScrollHost()
+  if (host) {
+    const max = host.scrollHeight - host.clientHeight
+    readProgress.value = max <= 0 ? 100 : Math.min(100, Math.max(0, Math.round((host.scrollTop / max) * 100)))
+  } else {
+    const docEl = document.documentElement
+    const max = docEl.scrollHeight - window.innerHeight
+    readProgress.value = max <= 0 ? 100 : Math.min(100, Math.max(0, Math.round((window.scrollY / max) * 100)))
+  }
+}
+
+let boundScrollHost: HTMLElement | Window | null = null
+function bindScrollListener() {
+  unbindScrollListener()
+  const target: HTMLElement | Window = getScrollHost() ?? window
+  target.addEventListener('scroll', updateReadProgress, { passive: true })
+  boundScrollHost = target
+}
+function unbindScrollListener() {
+  if (!boundScrollHost) return
+  boundScrollHost.removeEventListener('scroll', updateReadProgress)
+  boundScrollHost = null
+}
+
+function toggleToc() {
+  showAppearance.value = false
+  showToc.value = !showToc.value
+  if (showToc.value) {
+    void nextTick(() => {
+      const active = readerTocListEl.value?.querySelector('.drawer-ch-item.active') as HTMLElement | null
+      active?.scrollIntoView({ block: 'center', behavior: 'instant' as ScrollBehavior })
+    })
+  }
+}
+function closeToc() { showToc.value = false }
+function toggleAppearance() {
+  showToc.value = false
+  showAppearance.value = !showAppearance.value
+}
+function closeAppearance() { showAppearance.value = false }
+function jumpChapter(index: number) { closeToc(); void openChapter(index) }
+function decFont() { if (readerPrefs.value.fontSize > 14) readerPrefs.value.fontSize-- }
+function incFont() { if (readerPrefs.value.fontSize < 28) readerPrefs.value.fontSize++ }
+function decLineHeight() {
+  if (readerPrefs.value.lineHeight > 1.5) {
+    readerPrefs.value.lineHeight = Math.round((readerPrefs.value.lineHeight - 0.1) * 10) / 10
+  }
+}
+function incLineHeight() {
+  if (readerPrefs.value.lineHeight < 2.4) {
+    readerPrefs.value.lineHeight = Math.round((readerPrefs.value.lineHeight + 0.1) * 10) / 10
+  }
+}
+function resetReaderPrefs() { readerPrefs.value = { ...DEFAULT_READER_PREFS } }
+
+async function openChapter(index: number, forceRefresh = false, preserveScroll = false) {
   const entry = selectedEntry.value
   const book = currentBook.value
   if (!entry || !book || index < 0 || index >= chapters.value.length) return
   readingIndex.value = index
   view.value = 'reader'
+  showAppearance.value = false
   const token = nextToken()
   chapterText.value = ''
   loadingChapter.value = true
@@ -250,10 +446,15 @@ async function openChapter(index: number) {
       book.name,
       book.author,
       chapters.value[index],
+      forceRefresh,
     )
     if (token !== requestSeq) return
     chapterText.value = content.text
-    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior })
+    void nextTick(() => {
+      if (!preserveScroll) scrollReaderToTop()
+      updateReadProgress()
+    })
+    if (forceRefresh) toast('已重新抓取本章', 'success')
   } catch {
     if (token !== requestSeq) return
     toast(t('bookSource.chapterEmpty'), 'error')
@@ -263,17 +464,25 @@ async function openChapter(index: number) {
   }
 }
 
+function reloadCurrentChapter() {
+  if (readingIndex.value < 0 || loadingChapter.value) return
+  void openChapter(readingIndex.value, true)
+}
+
 function backToToc() {
   nextToken()
+  showToc.value = false
+  showAppearance.value = false
+  chapterText.value = ''
   view.value = 'detail'
 }
 
 function prevChapter() {
-  if (readingIndex.value > 0) openChapter(readingIndex.value - 1)
+  if (readingIndex.value > 0) void openChapter(readingIndex.value - 1)
 }
 
 function nextChapter() {
-  if (readingIndex.value < chapters.value.length - 1) openChapter(readingIndex.value + 1)
+  if (readingIndex.value < chapters.value.length - 1) void openChapter(readingIndex.value + 1)
 }
 
 // ---------------------------------------------------------------------------
@@ -309,20 +518,78 @@ const checkResults = ref<Record<string, { ok: boolean; message: string; count: n
 const checkingId = ref<string | null>(null)
 const checkingAll = ref(false)
 
+function isEditableTarget(el: EventTarget | null): boolean {
+  if (!(el instanceof HTMLElement)) return false
+  const tag = el.tagName
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable
+}
+
 function onKeydown(ev: KeyboardEvent) {
-  if (ev.key !== 'Escape') return
-  if (showImportModal.value) return
-  if (showManageDrawer.value) { showManageDrawer.value = false; return }
-  if (showToc.value) { showToc.value = false }
+  if (ev.key === 'Escape') {
+    if (showImportModal.value) return
+    if (showAppearance.value) { showAppearance.value = false; return }
+    if (showManageDrawer.value) { showManageDrawer.value = false; return }
+    if (showToc.value) { showToc.value = false }
+    return
+  }
+  if (
+    view.value === 'reader'
+    && !showToc.value
+    && !showAppearance.value
+    && !showManageDrawer.value
+    && !showImportModal.value
+    && !isEditableTarget(ev.target)
+    && !ev.ctrlKey && !ev.metaKey && !ev.altKey
+  ) {
+    if (ev.key === 'ArrowLeft') {
+      ev.preventDefault()
+      prevChapter()
+    } else if (ev.key === 'ArrowRight') {
+      ev.preventDefault()
+      nextChapter()
+    }
+  }
+}
+
+function saveSessionState() {
+  savedSession.view = view.value
+  savedSession.searchKey = searchKey.value
+  savedSession.hasSearched = hasSearched.value
+  savedSession.results = results.value
+  savedSession.currentBook = currentBook.value
+  savedSession.selectedEntry = selectedEntry.value
+  savedSession.chapters = chapters.value
+  savedSession.tocFilter = tocFilter.value
+  savedSession.tocReversed = tocReversed.value
+  savedSession.readingIndex = readingIndex.value
+  savedSession.readerTocReversed = readerTocReversed.value
 }
 
 onMounted(() => {
   store.load()
   window.addEventListener('keydown', onKeydown)
+  bindScrollListener()
+  // 从其他页面切回阅读器时：从本地缓存秒恢复正文并保留 App.vue 还原的滚动位置，不常驻大文本在内存
+  if (view.value === 'reader' && readingIndex.value >= 0 && currentBook.value && selectedEntry.value) {
+    void openChapter(readingIndex.value, false, true)
+    progressTimer = setTimeout(() => {
+      progressTimer = null
+      updateReadProgress()
+    }, 320)
+  }
 })
 
 onBeforeUnmount(() => {
+  saveSessionState()
+  // 取消在途异步回写、定时器、全局监听与正文大字符串引用，确保组件卸载后干净释放内存
+  nextToken()
+  if (progressTimer !== null) {
+    clearTimeout(progressTimer)
+    progressTimer = null
+  }
+  chapterText.value = ''
   window.removeEventListener('keydown', onKeydown)
+  unbindScrollListener()
 })
 
 const hasSources = computed(() => store.count > 0)
@@ -440,8 +707,16 @@ async function clearSources() {
   if (!ok) return
   store.clearAll()
   results.value = []
+  currentBook.value = null
+  selectedEntry.value = null
+  chapters.value = []
+  readingIndex.value = -1
+  chapterText.value = ''
+  hasSearched.value = false
+  view.value = 'search'
   importText.value = ''
   checkResults.value = {}
+  saveSessionState()
   toast(t('bookSource.cleared'), 'success')
 }
 
@@ -571,7 +846,12 @@ function doImport(text: string): boolean {
 </script>
 
 <template>
-  <div class="bs-page">
+  <div
+    ref="pageEl"
+    class="bs-page"
+    :class="{ 'is-reader': view === 'reader' }"
+    :data-reader-theme="view === 'reader' ? readerPrefs.theme : undefined"
+  >
     <!-- ================= 顶部吸顶栏（位置、字号、右侧窗口按钮留白与藏书/漫画页完全一致） ================= -->
     <header v-if="view !== 'reader'" class="toolbar">
       <div class="heading">
@@ -816,70 +1096,242 @@ function doImport(text: string): boolean {
 
     <!-- ================= 视图 3：在线阅读器 ================= -->
     <template v-else-if="view === 'reader' && currentBook && readingIndex >= 0">
-      <div class="reader-view">
+      <div class="reader-shell" :style="readerArticleStyle">
         <header class="reader-bar">
           <div class="reader-bar-left">
-            <button type="button" class="btn btn-sm" @click="backToToc">← {{ t('bookSource.readerBack') }}</button>
-            <span class="reader-title" :title="displayZh(chapters[readingIndex]?.name)">
-              {{ displayZh(chapters[readingIndex]?.name) }}
-            </span>
+            <button type="button" class="reader-btn" @click="backToToc">← {{ t('bookSource.readerBack') }}</button>
+            <div class="reader-meta">
+              <span class="reader-book-name" :title="displayZh(currentBook.name)">{{ displayZh(currentBook.name) }}</span>
+              <span class="reader-title" :title="displayZh(chapters[readingIndex]?.name)">
+                {{ displayZh(chapters[readingIndex]?.name) }}
+              </span>
+            </div>
           </div>
           <div class="reader-bar-right">
             <button
               type="button"
-              class="btn btn-sm"
-              :class="{ 'is-active-pill': t2sEnabled }"
+              class="reader-btn"
+              :class="{ 'is-on': t2sEnabled }"
+              title="切换繁体转简体"
               @click="t2sEnabled = !t2sEnabled"
             >
               {{ t2sEnabled ? '简' : '原' }}
             </button>
-            <button type="button" class="btn btn-sm" @click="toggleToc">{{ t('bookSource.chapters') }}</button>
-            <div class="font-step" role="group" :aria-label="t('bookSource.fontSize')">
-              <button type="button" class="btn btn-sm font-btn" :disabled="fontSize <= 14" aria-label="A-" @click="decFont">A−</button>
-              <span class="font-value" :title="t('bookSource.fontSize')">{{ t('bookSource.fontSizeValue', { size: fontSize }) }}</span>
-              <button type="button" class="btn btn-sm font-btn" :disabled="fontSize >= 28" aria-label="A+" @click="incFont">A+</button>
-            </div>
+            <button
+              type="button"
+              class="reader-btn"
+              :disabled="loadingChapter"
+              title="绕过缓存重新抓取本章正文"
+              @click="reloadCurrentChapter"
+            >
+              重抓
+            </button>
+            <button
+              type="button"
+              class="reader-btn"
+              :class="{ 'is-on': showAppearance }"
+              @click="toggleAppearance"
+            >
+              外观
+            </button>
+            <button
+              type="button"
+              class="reader-btn"
+              :class="{ 'is-on': showToc }"
+              @click="toggleToc"
+            >
+              {{ t('bookSource.chapters') }}
+            </button>
+          </div>
+          <div class="reader-progress-track" aria-hidden="true">
+            <div class="reader-progress-fill" :style="{ width: readProgress + '%' }" />
           </div>
         </header>
 
-        <div v-if="showToc" class="drawer-mask" @click="closeToc"></div>
-        <aside v-if="showToc" class="side-drawer">
-          <div class="drawer-head">
-            <h3>{{ t('bookSource.chapters') }}（{{ chapters.length }}）</h3>
-            <button type="button" class="btn btn-sm btn-ghost" @click="closeToc">×</button>
+        <main class="reader-body">
+          <div v-if="loadingChapter" class="reader-state">
+            <div class="reader-spinner" aria-hidden="true" />
+            <span>{{ t('bookSource.loadingChapter') }}</span>
           </div>
-          <div class="drawer-list">
+
+          <article v-else-if="renderedParagraphs.length" class="reader-paper">
+            <header class="reader-paper-head">
+              <div class="reader-paper-kicker">
+                <span>{{ displayZh(currentBook.name) }}</span>
+                <span v-if="selectedEntry">· {{ selectedEntry.sourceName }}</span>
+                <span>· 第 {{ readingIndex + 1 }} / {{ chapters.length }} 章</span>
+              </div>
+              <h1 class="reader-chapter-heading">{{ displayZh(chapters[readingIndex]?.name) }}</h1>
+            </header>
+            <div class="reader-paragraphs">
+              <p v-for="(para, pi) in renderedParagraphs" :key="pi">{{ para }}</p>
+            </div>
+          </article>
+
+          <div v-else class="reader-state">
+            <p>{{ t('bookSource.chapterEmpty') }}</p>
+            <button type="button" class="reader-btn" @click="reloadCurrentChapter">重新抓取本章</button>
+          </div>
+
+          <footer class="reader-nav">
             <button
-              v-for="(ch, i) in chapters"
-              :key="ch.url + i"
+              type="button"
+              class="reader-nav-btn"
+              :disabled="readingIndex <= 0"
+              @click="prevChapter"
+            >
+              <span class="nav-dir">← {{ t('bookSource.prevChapter') }}</span>
+              <span v-if="readingIndex > 0" class="nav-ch-title">{{ displayZh(chapters[readingIndex - 1]?.name) }}</span>
+            </button>
+            <span class="reader-progress-label">{{ readingIndex + 1 }} / {{ chapters.length }} · {{ readProgress }}%</span>
+            <button
+              type="button"
+              class="reader-nav-btn is-next"
+              :disabled="readingIndex >= chapters.length - 1"
+              @click="nextChapter"
+            >
+              <span class="nav-dir">{{ t('bookSource.nextChapter') }} →</span>
+              <span v-if="readingIndex < chapters.length - 1" class="nav-ch-title">{{ displayZh(chapters[readingIndex + 1]?.name) }}</span>
+            </button>
+          </footer>
+        </main>
+      </div>
+
+      <!-- 阅读器外观弹出面板（Teleport 到 body，避免被顶栏或滚动容器裁切遮挡） -->
+      <Teleport to="body">
+        <div v-if="showAppearance" class="popover-mask" @click="closeAppearance" />
+        <section
+          v-if="showAppearance"
+          class="appearance-popover"
+          :data-reader-theme="readerPrefs.theme"
+          role="dialog"
+          aria-label="阅读外观设置"
+        >
+          <div class="ap-head">
+            <span>阅读外观</span>
+            <button type="button" class="ap-reset" @click="resetReaderPrefs">恢复默认</button>
+          </div>
+
+          <div class="ap-group">
+            <span class="ap-label">纸张主题</span>
+            <div class="ap-themes">
+              <button
+                v-for="th in READER_THEMES"
+                :key="th.id"
+                type="button"
+                class="ap-theme-btn"
+                :class="{ active: readerPrefs.theme === th.id }"
+                :style="{ background: th.swatch, color: th.ink }"
+                @click="readerPrefs.theme = th.id"
+              >
+                {{ th.label }}
+              </button>
+            </div>
+          </div>
+
+          <div class="ap-group">
+            <span class="ap-label">字体</span>
+            <div class="ap-seg">
+              <button
+                v-for="f in READER_FONTS"
+                :key="f.id"
+                type="button"
+                :class="{ active: readerPrefs.font === f.id }"
+                @click="readerPrefs.font = f.id"
+              >
+                {{ f.label }}
+              </button>
+            </div>
+          </div>
+
+          <div class="ap-group ap-row">
+            <span class="ap-label">字号</span>
+            <div class="ap-stepper">
+              <button type="button" :disabled="readerPrefs.fontSize <= 14" @click="decFont">A−</button>
+              <span>{{ readerPrefs.fontSize }}px</span>
+              <button type="button" :disabled="readerPrefs.fontSize >= 28" @click="incFont">A+</button>
+            </div>
+          </div>
+
+          <div class="ap-group ap-row">
+            <span class="ap-label">行距</span>
+            <div class="ap-stepper">
+              <button type="button" :disabled="readerPrefs.lineHeight <= 1.5" @click="decLineHeight">−</button>
+              <span>{{ readerPrefs.lineHeight.toFixed(1) }}</span>
+              <button type="button" :disabled="readerPrefs.lineHeight >= 2.4" @click="incLineHeight">+</button>
+            </div>
+          </div>
+
+          <div class="ap-group">
+            <span class="ap-label">版心宽度</span>
+            <div class="ap-seg">
+              <button
+                v-for="w in READER_WIDTHS"
+                :key="w.id"
+                type="button"
+                :class="{ active: readerPrefs.width === w.id }"
+                @click="readerPrefs.width = w.id"
+              >
+                {{ w.label }}
+              </button>
+            </div>
+          </div>
+        </section>
+      </Teleport>
+
+      <!-- 阅读器目录抽屉（Teleport 到 body，避免层叠上下文冲突） -->
+      <Teleport to="body">
+        <div v-if="showToc" class="drawer-mask" @click="closeToc" />
+        <aside
+          v-if="showToc"
+          class="side-drawer reader-toc-drawer"
+          :data-reader-theme="readerPrefs.theme"
+          role="dialog"
+          aria-modal="true"
+          :aria-label="t('bookSource.chapters')"
+        >
+          <div class="drawer-head">
+            <div class="drawer-head-title">
+              <h3>{{ t('bookSource.chapters') }}</h3>
+              <span class="drawer-head-sub">共 {{ chapters.length }} 章</span>
+            </div>
+            <button type="button" class="btn btn-sm btn-ghost" @click="closeToc">关闭</button>
+          </div>
+          <div class="drawer-toolbar">
+            <div class="reader-toc-tools">
+              <input
+                v-model="readerTocFilter"
+                type="search"
+                class="drawer-filter-input"
+                placeholder="筛选章节名"
+                aria-label="筛选章节名"
+              />
+              <button
+                v-if="chapters.length > 1"
+                type="button"
+                class="btn btn-sm"
+                @click="readerTocReversed = !readerTocReversed"
+              >
+                {{ readerTocReversed ? '正序' : '倒序' }}
+              </button>
+            </div>
+          </div>
+          <div ref="readerTocListEl" class="drawer-list">
+            <div v-if="!readerDisplayedChapters.length" class="empty-inline">没有匹配的章节</div>
+            <button
+              v-for="item in readerDisplayedChapters"
+              :key="item.ch.url + item.index"
               type="button"
               class="drawer-ch-item"
-              :class="{ active: i === readingIndex }"
-              @click="jumpChapter(i)"
+              :class="{ active: item.index === readingIndex }"
+              @click="jumpChapter(item.index)"
             >
-              <span class="ch-idx">{{ i + 1 }}</span>
-              <span class="ch-name">{{ displayZh(ch.name) }}</span>
+              <span class="ch-idx">{{ item.index + 1 }}</span>
+              <span class="ch-name">{{ displayZh(item.ch.name) }}</span>
             </button>
           </div>
         </aside>
-
-        <div v-if="loadingChapter" class="reader-loading">{{ t('bookSource.loadingChapter') }}</div>
-        <article v-else-if="renderedParagraphs.length" class="reader-content card" :style="{ fontSize: fontSize + 'px' }">
-          <h1 class="reader-chapter-heading">{{ displayZh(chapters[readingIndex]?.name) }}</h1>
-          <p v-for="(para, pi) in renderedParagraphs" :key="pi">{{ para }}</p>
-        </article>
-        <div v-else class="reader-loading">{{ t('bookSource.chapterEmpty') }}</div>
-
-        <footer class="reader-nav">
-          <button type="button" class="btn" :disabled="readingIndex <= 0" @click="prevChapter">
-            ← {{ t('bookSource.prevChapter') }}
-          </button>
-          <span class="reader-progress">{{ readingIndex + 1 }} / {{ chapters.length }}</span>
-          <button type="button" class="btn" :disabled="readingIndex >= chapters.length - 1" @click="nextChapter">
-            {{ t('bookSource.nextChapter') }} →
-          </button>
-        </footer>
-      </div>
+      </Teleport>
     </template>
 
     <!-- ================= 右侧滑出：书源管理抽屉 ================= -->
@@ -1048,6 +1500,71 @@ function doImport(text: string): boolean {
   display: flex;
   flex-direction: column;
   padding: 0 var(--page-x) calc(var(--page-bottom) + var(--lr-safe-bottom));
+}
+
+.bs-page.is-reader {
+  max-width: none;
+  padding: 0;
+  background: var(--r-bg);
+  color: var(--r-text);
+  transition: background-color 0.2s var(--ease), color 0.2s var(--ease);
+}
+
+/* ---- 阅读器 4 套纸张主题色板（阅读主区、外观面板、目录抽屉共用） ---- */
+[data-reader-theme="paper"] {
+  --r-bg: #f5f6f8;
+  --r-paper: #ffffff;
+  --r-bar: rgba(255, 255, 255, 0.88);
+  --r-text: #1d1f23;
+  --r-muted: #6c727f;
+  --r-border: rgba(15, 23, 42, 0.09);
+  --r-btn-bg: rgba(15, 23, 42, 0.04);
+  --r-btn-hover: rgba(15, 23, 42, 0.08);
+  --r-accent: var(--brand, #2563eb);
+  --r-accent-soft: color-mix(in srgb, var(--brand, #2563eb) 12%, transparent);
+  --r-shadow: 0 2px 14px rgba(15, 23, 42, 0.05);
+}
+
+[data-reader-theme="warm"] {
+  --r-bg: #efe9dc;
+  --r-paper: #f8f4ea;
+  --r-bar: rgba(248, 244, 234, 0.9);
+  --r-text: #2c261f;
+  --r-muted: #786d5e;
+  --r-border: rgba(92, 74, 48, 0.14);
+  --r-btn-bg: rgba(92, 74, 48, 0.06);
+  --r-btn-hover: rgba(92, 74, 48, 0.12);
+  --r-accent: #9a5b13;
+  --r-accent-soft: rgba(154, 91, 19, 0.13);
+  --r-shadow: 0 2px 14px rgba(72, 54, 28, 0.06);
+}
+
+[data-reader-theme="sepia"] {
+  --r-bg: #e5d8bd;
+  --r-paper: #f1e6cf;
+  --r-bar: rgba(241, 230, 207, 0.92);
+  --r-text: #382b1a;
+  --r-muted: #7b664b;
+  --r-border: rgba(90, 66, 36, 0.18);
+  --r-btn-bg: rgba(90, 66, 36, 0.07);
+  --r-btn-hover: rgba(90, 66, 36, 0.14);
+  --r-accent: #8b4a10;
+  --r-accent-soft: rgba(139, 74, 16, 0.15);
+  --r-shadow: 0 2px 16px rgba(70, 50, 22, 0.08);
+}
+
+[data-reader-theme="night"] {
+  --r-bg: #14161a;
+  --r-paper: #1c1f24;
+  --r-bar: rgba(24, 27, 32, 0.9);
+  --r-text: #d7dbe2;
+  --r-muted: #8b92a0;
+  --r-border: rgba(255, 255, 255, 0.1);
+  --r-btn-bg: rgba(255, 255, 255, 0.06);
+  --r-btn-hover: rgba(255, 255, 255, 0.12);
+  --r-accent: #60a5fa;
+  --r-accent-soft: rgba(96, 165, 250, 0.18);
+  --r-shadow: 0 4px 20px rgba(0, 0, 0, 0.35);
 }
 
 /* ---- 顶部吸顶栏（对齐藏书页 / 漫画页） ---- */
@@ -1613,36 +2130,62 @@ function doImport(text: string): boolean {
   white-space: nowrap;
 }
 
-/* ---- 阅读器 ---- */
-.reader-view {
+/* ---- 在线阅读器（无遮挡吸顶栏 + 沉浸纸面 + 独立外观面板） ---- */
+.reader-shell {
   width: 100%;
-  max-width: 780px;
-  margin: 0 auto;
+  min-height: 100%;
   display: flex;
   flex-direction: column;
-  min-height: calc(100vh - var(--page-bottom) - 20px);
-  padding-top: var(--page-top);
 }
 
 .reader-bar {
   position: sticky;
   top: 0;
-  z-index: 10;
+  z-index: 20;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: calc(var(--page-top) + 20px) var(--chrome-inset-right, 0px) 10px 0;
-  background: var(--bg);
-  border-bottom: 1px solid var(--border);
-  margin-bottom: 18px;
+  padding: calc(var(--page-top) + 20px) calc(var(--page-x) + var(--chrome-inset-right, 0px)) 12px var(--page-x);
+  background: var(--r-bar);
+  -webkit-backdrop-filter: blur(20px) saturate(1.3);
+  backdrop-filter: blur(20px) saturate(1.3);
+  border-bottom: 1px solid var(--r-border);
 }
 
 .reader-bar-left {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
+  flex: 1;
   min-width: 0;
+}
+
+.reader-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.reader-book-name {
+  flex-shrink: 0;
+  max-width: 180px;
+  font-size: var(--fs-xs);
+  color: var(--r-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reader-title {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  color: var(--r-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .reader-bar-right {
@@ -1652,69 +2195,390 @@ function doImport(text: string): boolean {
   flex-shrink: 0;
 }
 
-.reader-title {
+.reader-btn {
+  height: 30px;
+  padding: 0 11px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--r-border);
+  background: var(--r-btn-bg);
+  color: var(--r-text);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background-color 0.15s var(--ease), border-color 0.15s var(--ease), color 0.15s var(--ease);
+}
+
+.reader-btn:hover:not(:disabled) {
+  background: var(--r-btn-hover);
+}
+
+.reader-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.reader-btn.is-on {
+  border-color: var(--r-accent);
+  background: var(--r-accent-soft);
+  color: var(--r-accent);
+}
+
+.reader-progress-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: transparent;
+  pointer-events: none;
+}
+
+.reader-progress-fill {
+  height: 100%;
+  background: var(--r-accent);
+  transition: width 0.12s linear;
+}
+
+.reader-body {
+  flex: 1;
+  width: 100%;
+  max-width: calc(var(--reader-max-w, 800px) + 2 * var(--page-x));
+  margin: 0 auto;
+  padding: 24px var(--page-x) calc(var(--page-bottom) + var(--lr-safe-bottom) + 24px);
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  box-sizing: border-box;
+}
+
+.reader-state {
+  min-height: 46vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--r-muted);
+  font-size: var(--fs-sm);
+}
+
+.reader-spinner {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid var(--r-border);
+  border-top-color: var(--r-accent);
+  animation: bs-spin 0.8s linear infinite;
+}
+
+@keyframes bs-spin {
+  to { transform: rotate(360deg); }
+}
+
+.reader-paper {
+  width: 100%;
+  padding: 40px 48px 52px;
+  border-radius: 14px;
+  background: var(--r-paper);
+  border: 1px solid var(--r-border);
+  box-shadow: var(--r-shadow);
+  box-sizing: border-box;
+}
+
+.reader-paper-head {
+  margin-bottom: 28px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--r-border);
+}
+
+.reader-paper-kicker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--r-muted);
+}
+
+.reader-chapter-heading {
+  margin: 0;
+  font-size: 1.38em;
+  line-height: 1.4;
   font-weight: var(--fw-semibold);
+  color: var(--r-text);
+  letter-spacing: -0.01em;
+}
+
+.reader-paragraphs p {
+  margin: 0 0 0.95em;
+  text-indent: 2em;
+  letter-spacing: 0.02em;
+  color: var(--r-text);
+  word-break: break-word;
+}
+
+.reader-paragraphs p:last-child {
+  margin-bottom: 0;
+}
+
+.reader-nav {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  margin-top: auto;
+  padding-top: 4px;
+}
+
+.reader-nav-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-width: 0;
+  padding: 12px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--r-border);
+  background: var(--r-paper);
+  color: var(--r-text);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s var(--ease), background-color 0.15s var(--ease);
+}
+
+.reader-nav-btn.is-next {
+  align-items: flex-end;
+  text-align: right;
+}
+
+.reader-nav-btn:hover:not(:disabled) {
+  border-color: var(--r-accent);
+  background: var(--r-accent-soft);
+}
+
+.reader-nav-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.nav-dir {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  color: var(--r-text);
+}
+
+.nav-ch-title {
+  max-width: 100%;
+  font-size: var(--fs-xs);
+  color: var(--r-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.font-step {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.font-btn {
-  min-width: 30px;
-  font-weight: var(--fw-semibold);
-}
-
-.font-value {
-  min-width: 26px;
-  text-align: center;
+.reader-progress-label {
   font-size: var(--fs-xs);
-  color: var(--text-2);
+  color: var(--r-muted);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
-.reader-loading {
-  padding: 64px 0;
-  text-align: center;
-  color: var(--text-3);
+/* ---- 外观设置弹出面板（Teleport 到 body，避免被顶栏或窗口控制按钮遮挡） ---- */
+.popover-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  background: transparent;
 }
 
-.reader-content {
-  padding: 28px 34px 40px;
-  line-height: 1.95;
-  letter-spacing: 0.3px;
+.appearance-popover {
+  position: fixed;
+  top: calc(var(--page-top, 20px) + 70px);
+  right: 20px;
+  width: min(320px, calc(100vw - 32px));
+  max-height: calc(100vh - var(--page-top, 20px) - 90px);
+  overflow-y: auto;
+  z-index: 1102;
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--r-paper);
+  color: var(--r-text);
+  border: 1px solid var(--r-border);
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-sizing: border-box;
 }
 
-.reader-chapter-heading {
-  margin: 0 0 22px;
-  font-size: 1.3em;
-  line-height: 1.4;
-  font-weight: var(--fw-semibold);
-}
-
-.reader-content p {
-  margin: 0 0 0.95em;
-  text-indent: 2em;
-}
-
-.reader-nav {
+.ap-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 16px 0 24px;
-  margin-top: auto;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
 }
 
-.reader-progress {
+.ap-reset {
+  border: 0;
+  background: transparent;
+  color: var(--r-muted);
   font-size: var(--fs-xs);
-  color: var(--text-3);
+  cursor: pointer;
+  padding: 2px 4px;
+}
+
+.ap-reset:hover {
+  color: var(--r-accent);
+}
+
+.ap-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ap-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.ap-label {
+  font-size: var(--fs-xs);
+  color: var(--r-muted);
+}
+
+.ap-themes {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.ap-theme-btn {
+  height: 34px;
+  border-radius: 9px;
+  border: 1.5px solid var(--r-border);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
+  cursor: pointer;
+  transition: border-color 0.15s var(--ease), transform 0.12s var(--ease);
+}
+
+.ap-theme-btn.active {
+  border-color: var(--r-accent);
+  box-shadow: 0 0 0 2px var(--r-accent-soft);
+}
+
+.ap-seg {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--r-btn-bg);
+}
+
+.ap-seg > button {
+  height: 30px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--r-muted);
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+
+.ap-seg > button.active {
+  background: var(--r-paper);
+  color: var(--r-text);
+  font-weight: var(--fw-semibold);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+}
+
+.ap-stepper {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ap-stepper > button {
+  width: 34px;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid var(--r-border);
+  background: var(--r-btn-bg);
+  color: var(--r-text);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  cursor: pointer;
+}
+
+.ap-stepper > button:hover:not(:disabled) {
+  background: var(--r-btn-hover);
+}
+
+.ap-stepper > button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.ap-stepper > span {
+  min-width: 42px;
+  text-align: center;
+  font-size: var(--fs-xs);
+  color: var(--r-text);
   font-variant-numeric: tabular-nums;
+}
+
+.reader-toc-drawer {
+  background: var(--r-paper);
+  color: var(--r-text);
+  border-left-color: var(--r-border);
+}
+
+.reader-toc-drawer .drawer-head,
+.reader-toc-drawer .drawer-toolbar {
+  border-bottom-color: var(--r-border);
+}
+
+.reader-toc-drawer .drawer-head-sub,
+.reader-toc-drawer .ch-idx {
+  color: var(--r-muted);
+}
+
+.reader-toc-drawer .drawer-filter-input {
+  background: var(--r-bg);
+  color: var(--r-text);
+  border-color: var(--r-border);
+}
+
+.reader-toc-drawer .drawer-ch-item {
+  color: var(--r-text);
+}
+
+.reader-toc-drawer .drawer-ch-item:hover {
+  background: var(--r-btn-bg);
+}
+
+.reader-toc-drawer .drawer-ch-item.active {
+  background: var(--r-accent-soft);
+  color: var(--r-accent);
+}
+
+.reader-toc-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.reader-toc-tools .drawer-filter-input {
+  flex: 1;
+  min-width: 0;
 }
 
 /* ---- 通用侧滑抽屉（书源管理 & 阅读目录） ---- */
@@ -2051,8 +2915,22 @@ function doImport(text: string): boolean {
     justify-content: center;
   }
 
-  .reader-content {
-    padding: 20px 18px 32px;
+  .reader-paper {
+    padding: 24px 20px 32px;
+  }
+
+  .reader-book-name {
+    display: none;
+  }
+
+  .reader-nav {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .reader-progress-label {
+    grid-column: 1 / -1;
+    order: 3;
+    text-align: center;
   }
 }
 </style>

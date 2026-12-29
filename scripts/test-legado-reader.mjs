@@ -265,3 +265,132 @@ test('阅读器不缓存循环分页造成的残缺正文', async () => {
     globalThis.__readerNet.fetchRemote = original
   }
 })
+
+// ---- 真实书源目录与正文解析回归（twkan.cc / alicesw.cc / alicesw.homes） ----
+
+test('twkan.cc 模式：tocUrl 使用 <js>book.bookUrl</js> 替换路径后正确抓出目录', async () => {
+  const original = globalThis.__readerNet.fetchRemote
+  globalThis.__readerNet.fetchRemote = async url => {
+    const u = String(url)
+    if (u === 'https://twkan.cc/book/123.html') {
+      return mockResponse(200, '<html><body><h1>测试书</h1></body></html>')
+    }
+    if (u === 'https://twkan.cc/chapter/123.html') {
+      return mockResponse(200, '<html><body><ul class="all"><li><a href="/txt/123/1">第一章</a></li><li><a href="/txt/123/2">第二章</a></li></ul></body></html>')
+    }
+    throw new Error(`unexpected URL: ${u}`)
+  }
+  const source = {
+    bookSourceUrl: 'https://twkan.cc',
+    bookSourceName: '台湾小说',
+    ruleBookInfo: { tocUrl: "<js>String(book.bookUrl).replace('/book/','/chapter/')</js>" },
+    ruleToc: { chapterList: 'class.all@tag.li@tag.a', chapterName: 'tag.a@text', chapterUrl: 'tag.a@href' },
+  }
+  try {
+    const chapters = await crawler.getBookTocSmart(source, 'https://twkan.cc/book/123.html')
+    assert.equal(chapters.length, 2)
+    assert.equal(chapters[0].name, '第一章')
+    assert.equal(chapters[0].url, 'https://twkan.cc/txt/123/1')
+  } finally {
+    globalThis.__readerNet.fetchRemote = original
+  }
+})
+
+test('alicesw.homes 模式：ruleToc.chapterList @js 读取原始 JSON result 返回章节列表', async () => {
+  const original = globalThis.__readerNet.fetchRemote
+  globalThis.__readerNet.fetchRemote = async url => {
+    const u = String(url)
+    if (u === 'https://alicesw.homes/api/toc/1') {
+      return mockResponse(200, JSON.stringify({
+        data: [
+          { title: '序章', cid: '101' },
+          { title: '第一章', cid: '102' },
+        ],
+      }))
+    }
+    throw new Error(`unexpected URL: ${u}`)
+  }
+  const source = {
+    bookSourceUrl: 'https://alicesw.homes',
+    bookSourceName: '爱丽丝API',
+    ruleToc: {
+      chapterList: '@js:var d = JSON.parse(result).data; var arr = []; for (var i = 0; i < d.length; i++) { arr.push({ name: d[i].title, url: "/ch/" + d[i].cid }); } result = arr;',
+      chapterName: '$.name',
+      chapterUrl: '$.url',
+    },
+  }
+  try {
+    const chapters = await crawler.getBookTocSmart(source, 'https://alicesw.homes/api/toc/1')
+    assert.equal(chapters.length, 2)
+    assert.equal(chapters[0].name, '序章')
+    assert.equal(chapters[0].url, 'https://alicesw.homes/ch/101')
+    assert.equal(chapters[1].name, '第一章')
+  } finally {
+    globalThis.__readerNet.fetchRemote = original
+  }
+})
+
+test('alicesw.cc 模式：text.目录@href 跳转目录页且 @html 正文清洗为纯文本段落', async () => {
+  const original = globalThis.__readerNet.fetchRemote
+  globalThis.__readerNet.fetchRemote = async url => {
+    const u = String(url)
+    if (u === 'https://alicesw.cc/novel/88.html') {
+      return mockResponse(200, '<html><body><div class="box"><a href="/other/chapters/id/88.html">目录</a></div></body></html>')
+    }
+    if (u === 'https://alicesw.cc/other/chapters/id/88.html') {
+      return mockResponse(200, '<html><body><ul class="mulu_list"><li><a href="/book/88/1.html">第1章</a></li></ul></body></html>')
+    }
+    if (u === 'https://alicesw.cc/book/88/1.html') {
+      return mockResponse(200, '<html><body><div class="read-content"><p>第一段正文。</p><p>第二段<br/>换行正文。</p><script>bad()</script></div></body></html>')
+    }
+    throw new Error(`unexpected URL: ${u}`)
+  }
+  const source = {
+    bookSourceUrl: 'https://alicesw.cc',
+    bookSourceName: '爱丽丝书屋',
+    ruleBookInfo: { tocUrl: 'text.目录@href' },
+    ruleToc: { chapterList: 'class.mulu_list@tag.li@tag.a', chapterName: 'tag.a@text', chapterUrl: 'tag.a@href' },
+    ruleContent: { content: 'class.read-content@html' },
+  }
+  try {
+    const chapters = await crawler.getBookTocSmart(source, 'https://alicesw.cc/novel/88.html')
+    assert.equal(chapters.length, 1)
+    assert.equal(chapters[0].url, 'https://alicesw.cc/book/88/1.html')
+
+    const content = await crawler.getContent(source, chapters[0].url)
+    assert.ok(!content.text.includes('<p>'))
+    assert.ok(!content.text.includes('bad()'))
+    assert.ok(content.text.includes('第一段正文。'))
+    assert.ok(content.text.includes('第二段\n换行正文。'))
+  } finally {
+    globalThis.__readerNet.fetchRemote = original
+  }
+})
+
+test('htmlToReadableText 清洗 HTML 标签与实体但不误删小说中的尖括号文本', () => {
+  const cleaned = crawler.htmlToReadableText('<p>&ldquo;欢迎&rdquo;</p><p><系统提示> 1 < 2 且 a > b</p>')
+  assert.deepEqual(cleaned.split(/\n+/), ['“欢迎”', '<系统提示> 1 < 2 且 a > b'])
+})
+
+test('getChapterCached 支持 forceRefresh 绕过旧缓存重新抓取并更新缓存', async () => {
+  const original = globalThis.__readerNet.fetchRemote
+  const key = chapterCacheKey('重抓书', '作者', contentSource.bookSourceUrl)
+  const chapter = { name: '第一章', url: 'https://content.example/refresh' }
+  let version = 1
+  globalThis.__readerNet.fetchRemote = async () => mockResponse(200, contentPage(`正文版本${version}`, ''))
+  try {
+    const first = await reader.getChapterCached(contentSource, '重抓书', '作者', chapter)
+    assert.equal(first.text, '正文版本1')
+    version = 2
+    // 默认命中缓存，仍返回版本1
+    const cached = await reader.getChapterCached(contentSource, '重抓书', '作者', chapter)
+    assert.equal(cached.text, '正文版本1')
+    // 强制重抓：绕过缓存拿到版本2并写回缓存
+    const refreshed = await reader.getChapterCached(contentSource, '重抓书', '作者', chapter, true)
+    assert.equal(refreshed.text, '正文版本2')
+    assert.equal((await getCachedChapter(key, chapter.url))?.text, '正文版本2')
+  } finally {
+    await clearBookCache(key)
+    globalThis.__readerNet.fetchRemote = original
+  }
+})

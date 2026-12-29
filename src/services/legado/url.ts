@@ -31,11 +31,19 @@ export function urlHost(url: string): string {
   }
 }
 
-/** 相对 URL 转绝对 URL */
+/** 相对 URL 转绝对 URL（保留 Legado 末尾的 `,{"method":"POST",...}` 请求选项不被 URL 编码破坏） */
 export function resolveUrl(base: string, url: string): string {
   if (!url) return url
   const trimmed = url.trim()
   if (!trimmed) return ''
+  // 若末尾带 Legado 请求选项 ,{...}，只对 URL 部分做相对解析，选项原样保留
+  const commaIdx = trimmed.indexOf(',{')
+  if (commaIdx > 0 && trimmed.endsWith('}')) {
+    const urlPart = trimmed.slice(0, commaIdx).trim()
+    const optPart = trimmed.slice(commaIdx)
+    const resolved = resolveUrl(base, urlPart)
+    return resolved ? resolved + optPart : ''
+  }
   // 已含协议
   if (/^https?:\/\//i.test(trimmed)) return trimmed
   // 协议相对 //xxx

@@ -210,16 +210,28 @@ function parseLegadoCss(rule: string): CssRulePart[] {
   return parts
 }
 
-function safeQueryAll(root: ParentNode, selector: string): Element[] {
+function safeQueryAll(root: ParentNode, selector: string, extractDirective?: string | null): Element[] {
   const s = selector.trim()
   if (!s) return []
-  // 兼容 Legado 少见的 :contains("...") 伪类
+  // 兼容 Legado 的 text.xxx → :contains("...") 伪类：
+  // 必须排除祖先容器（如 <html>/<body>/<div>），只保留最内层匹配元素；
+  // 若取值指令是 href，优先匹配带 href 属性的元素（如 <a href="...">目录</a>）。
   const containsMatch = /^([^:]*):contains\((['"]?)(.*?)\2\)$/i.exec(s)
   if (containsMatch) {
     const baseSel = containsMatch[1].trim() || '*'
     const needle = containsMatch[3]
     try {
-      return Array.from(root.querySelectorAll(baseSel)).filter(el => (el.textContent ?? '').includes(needle))
+      let matched = Array.from(root.querySelectorAll(baseSel)).filter(el => (el.textContent ?? '').includes(needle))
+      if (extractDirective && extractDirective.toLowerCase() === 'href') {
+        const withHref = matched.filter(el => el.hasAttribute('href'))
+        if (withHref.length > 0) return withHref
+      }
+      if (baseSel === '*') {
+        // 过滤掉包含「已匹配子元素」的祖先容器，只留最内层目标节点
+        const matchedSet = new Set(matched)
+        matched = matched.filter(el => !Array.from(el.querySelectorAll('*')).some(child => matchedSet.has(child)))
+      }
+      return matched
     } catch {
       return []
     }
@@ -321,14 +333,20 @@ export function queryByCssRule(doc: Document, rule: string, scope?: Element | nu
     const isLast = i === parts.length - 1
 
     if (i === 0) {
-      // 第一步：从 scope（若提供）或 doc 全局选择
+      // 第一步：从 scope（若提供）或 doc 全局选择；若子元素未命中且起点元素自身匹配（如 chapterList 选出 <a> 而规则写 tag.a@text），则命中起点元素自身
       const root: ParentNode = scope ?? doc
-      currentElements = safeQueryAll(root, part.selector)
+      currentElements = safeQueryAll(root, part.selector, isLast ? part.extract : null)
+      const rootEl = root as Element
+      if (currentElements.length === 0 && typeof rootEl.matches === 'function') {
+        try {
+          if (rootEl.matches(part.selector)) currentElements = [rootEl]
+        } catch { /* 非标准伪类忽略 */ }
+      }
     } else {
       // 后续步骤：在当前元素集合内部继续选择
       const next: Element[] = []
       for (const el of currentElements) {
-        next.push(...safeQueryAll(el, part.selector))
+        next.push(...safeQueryAll(el, part.selector, isLast ? part.extract : null))
       }
       currentElements = next
     }
@@ -359,8 +377,8 @@ export function queryByCssRule(doc: Document, rule: string, scope?: Element | nu
         // 属性类指令（href/src/alt 等）取第一个匹配元素
         const isTextDirective = /^(text|textNodes|html|all)$/i.test(part.extract)
         if (isTextDirective) {
-          const values = currentElements.map(el => extractValue(el, part.extract!))
-          return values.join('')
+          const values = currentElements.map(el => extractValue(el, part.extract!)).filter(Boolean)
+          return values.join('\n')
         }
         const el = currentElements[0]
         return el ? extractValue(el, part.extract!) : ''
@@ -778,6 +796,7 @@ export function runJsRule(
     baseUrl?: string
     vars?: Record<string, unknown>
     bookSource?: unknown
+    book?: Record<string, unknown>
   } = {},
 ): unknown {
   let code = script.trim()
@@ -846,12 +865,15 @@ export function runJsRule(
     const lastStmt = lastStmtIdx >= 0 ? lines[lastStmtIdx].trim() : ''
 
     const isReturnLike = /^(return|var|let|const|if|for|while|function|switch|try|throw|})\s*/.test(lastStmt)
-    // 若最后一条是「表达式语句」（不是 return/声明/控制流），自动加 return
+    // 若最后一条是「表达式语句」（不是 return/声明/控制流），自动加 return；
+    // 否则在末尾追加 `return result;` 以兼容 `var ...; result = arr;` 或 `if (...) { result = ... }` 这类通过赋值修改 result 的 Legado 脚本
     let body = code
     if (lastStmt && !isReturnLike) {
       const indent = lines[lastStmtIdx].match(/^\s*/)?.[0] ?? ''
       lines[lastStmtIdx] = `${indent}return ${lastStmt}`
       body = lines.join('\n')
+    } else {
+      body = `${code}\nreturn result;`
     }
 
     const fn = new Function(
@@ -859,9 +881,11 @@ export function runJsRule(
       'java',
       'baseUrl',
       'bookSource',
+      'book',
       body,
     )
-    const ret = fn(ctx.result ?? '', java, ctx.baseUrl ?? '', ctx.bookSource)
+    const bookObj = ctx.book ?? { bookUrl: ctx.baseUrl ?? '' }
+    const ret = fn(ctx.result ?? '', java, ctx.baseUrl ?? '', ctx.bookSource, bookObj)
     return ret !== undefined ? ret : ctx.result ?? ''
   } catch (err) {
     // 脚本执行失败：返回原始 result（不中断链路，但记录）
@@ -1013,6 +1037,7 @@ function evaluateSingleRule(
       baseUrl: ctx.baseUrl,
       vars: mergedVars,
       bookSource: ctx.bookSource,
+      book: { bookUrl: ctx.baseUrl ?? '' },
     })
   }
 
@@ -1048,6 +1073,7 @@ function evaluateSingleRule(
       baseUrl: ctx.baseUrl,
       vars: mergedVars,
       bookSource: ctx.bookSource,
+      book: { bookUrl: ctx.baseUrl ?? '' },
     })
     return cleanRule && typeof v === 'string' ? applyReplaceRule(v, cleanRule) : v
   }
@@ -1084,6 +1110,15 @@ function evaluateSingleRule(
       default: v = scopeEl.textContent?.trim() ?? ''
     }
     return cleanRule ? applyReplaceRule(v, cleanRule) : v
+  }
+
+  // JSON 条目上的裸字段名（部分 JSON 书源 chapterName/chapterUrl 直接写 "name" / "url" 而省略 "$."）
+  const isPlainObj = (v: unknown): v is Record<string, unknown> =>
+    v != null && typeof v === 'object' && !Array.isArray(v) && !(typeof (v as any).querySelectorAll === 'function')
+  const plainTarget = isPlainObj(ctx.result) ? ctx.result : isPlainObj(jsonObj) ? jsonObj : null
+  if (plainTarget && /^[A-Za-z_][\w]*$/.test(extractRule) && extractRule in plainTarget) {
+    const v = plainTarget[extractRule]
+    return cleanRule && typeof v === 'string' ? applyReplaceRule(v, cleanRule) : v
   }
 
   let value: unknown = null

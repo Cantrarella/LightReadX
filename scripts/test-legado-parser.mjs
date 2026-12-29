@@ -248,3 +248,37 @@ test('text.123 不被误判成索引，仍按文本匹配处理', () => {
   const result = queryByCssRule(doc, 'text.123')
   assert.ok(typeof result === 'string')
 })
+
+test('text.目录@href 优先命中带 href 的最内层链接而非 html/body 容器（alicesw.cc）', () => {
+  const doc = makeDoc('<html><body><div class="nav"><a href="/other/chapters/id/88.html">目录</a></div></body></html>')
+  assert.equal(queryByCssRule(doc, 'text.目录@href'), '/other/chapters/id/88.html')
+})
+
+test('chapterList 已选中 <a> 时，tag.a@text 可命中自身元素', () => {
+  const doc = makeDoc('<ul><li><a href="/c/1">第一章 初遇</a></li></ul>')
+  const aEl = doc.querySelector('a')
+  assert.equal(queryByCssRule(aEl, 'tag.a@text'), '第一章 初遇')
+  assert.equal(queryByCssRule(aEl, 'tag.a@href'), '/c/1')
+})
+
+test('多段 <p> 的 @text 按换行拼接，不粘连成一段', () => {
+  const doc = makeDoc('<div id="content"><p>第一段</p><p>第二段</p></div>')
+  assert.equal(queryByCssRule(doc, 'id.content@tag.p@text'), '第一段\n第二段')
+})
+
+test('<js> 规则支持 book.bookUrl 上下文变量（twkan.cc）', () => {
+  const res = evaluateRule(
+    "<js>String(book.bookUrl).replace('/book/','/chapter/')</js>",
+    null,
+    null,
+    { baseUrl: 'https://twkan.cc/book/12345.html' },
+  )
+  assert.equal(res, 'https://twkan.cc/chapter/12345.html')
+})
+
+test('纯对象节点支持裸字段名与 $.field 读取', () => {
+  const item = { name: '第1章', url: '/ch/1' }
+  assert.equal(evaluateRule('$.name', null, item, {}), '第1章')
+  assert.equal(evaluateRule('name', null, item, {}), '第1章')
+  assert.equal(evaluateRule('url', null, item, {}), '/ch/1')
+})

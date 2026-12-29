@@ -9,18 +9,21 @@ import type { BookSource, ChapterItem, ChapterContent, BookSourceEntry } from '.
 import { getFullContent, getToc } from './crawler.ts'
 import { cacheChapter, clearBookCache, getCachedChapter, listCachedChapters, chapterCacheKey } from './chapterCache.ts'
 
-/** 抓取章节正文（缓存优先）。命中缓存直接返回，未命中抓取后写缓存。 */
+/** 抓取章节正文（缓存优先）。命中缓存直接返回，未命中或强制刷新时抓取后写缓存。 */
 export async function getChapterCached(
   source: BookSource,
   bookName: string,
   author: string,
   chapter: ChapterItem,
+  forceRefresh = false,
 ): Promise<ChapterContent> {
   const bookKey = chapterCacheKey(bookName, author, source.bookSourceUrl)
-  // 先查缓存
-  const cached = await getCachedChapter(bookKey, chapter.url)
-  if (cached) {
-    return { text: cached.text }
+  // 先查缓存（强制刷新时跳过）
+  if (!forceRefresh) {
+    const cached = await getCachedChapter(bookKey, chapter.url)
+    if (cached) {
+      return { text: cached.text }
+    }
   }
   // 未命中：抓完整章分页后才写缓存；残缺内容只展示、不固化到本地。
   const content = await getFullContent(source, chapter.url)
@@ -35,16 +38,13 @@ export async function getChapterCached(
   return content
 }
 
-/** 预取一本书的目录（不缓存正文，仅返回目录，供在线阅读时逐章抓取） */
+/** 预取一本书的目录（复用详情页请求，避免同 URL 二次抓取触发限流） */
 export async function getTocForEntry(
   entry: BookSourceEntry,
 ): Promise<ChapterItem[]> {
-  // 从详情页拿目录 URL：优先 ruleBookInfo.tocUrl，否则用 bookUrl 直接抓目录
-  const { getBookInfo } = await import('./crawler.ts')
+  const { getBookTocSmart } = await import('./crawler.ts')
   try {
-    const info = await getBookInfo(entry.source, entry.bookUrl)
-    const tocUrl = info.tocUrl || entry.bookUrl
-    return await getToc(entry.source, tocUrl)
+    return await getBookTocSmart(entry.source, entry.bookUrl)
   } catch (err) {
     console.warn('[book-source] 抓目录失败，回退用 bookUrl', err)
     return await getToc(entry.source, entry.bookUrl)

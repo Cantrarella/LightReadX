@@ -47,6 +47,13 @@ test('resolveUrl 空值原样返回', () => {
   assert.equal(resolveUrl('https://a.com', ''), '')
 })
 
+test('resolveUrl 保留尾部 Legado 请求选项不进行 URL 编码', () => {
+  assert.equal(
+    resolveUrl('https://alicesw.homes', '/api/chapter,{"method":"POST","body":"id=1"}'),
+    'https://alicesw.homes/api/chapter,{"method":"POST","body":"id=1"}',
+  )
+})
+
 // ---------------------------------------------------------------------------
 // legadoCssToSelector
 // ---------------------------------------------------------------------------

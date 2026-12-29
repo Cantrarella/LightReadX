@@ -332,18 +332,71 @@ export async function getBookInfo(
 }
 
 /**
- * 获取目录。
+ * 把 @html 规则抓出的 HTML 正文（或旧缓存残留 HTML）清洗成带段落换行的纯文本。
+ * 仅剥离合法 HTML 标签名与注释，避免误删小说正文中的 `<系统提示>` 或 `1 < 2`。
  */
-export async function getToc(
+export function htmlToReadableText(raw: string): string {
+  if (!raw) return ''
+  const hasHtmlTag = /<\/?(?:p|br|div|span|script|style|h[1-6]|li|section|article|blockquote|em|strong|b|i|a|font|center|img)\b/i.test(raw)
+    || /<!--[\s\S]*?-->/.test(raw)
+  const hasEntity = /&(?:nbsp|amp|lt|gt|quot|apos|ldquo|rdquo|lsquo|rsquo|hellip|mdash|ndash|#\d+|#x[0-9a-f]+);/i.test(raw)
+  if (!hasHtmlTag && !hasEntity) return raw.trim()
+
+  let text = raw
+  if (hasHtmlTag) {
+    text = text
+      .replace(/<!--[\s\S]*?-->/g, '')
+      .replace(/<script[\s\S]*?<\/script>/gi, '')
+      .replace(/<style[\s\S]*?<\/style>/gi, '')
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/(?:p|div|h[1-6]|li|blockquote|section|article|tr)>/gi, '\n')
+      .replace(/<(?:p|div|h[1-6]|li|blockquote|section|article)\b[^>]*>/gi, '\n')
+      .replace(/<\/?[a-zA-Z][a-zA-Z0-9:-]*(?:\s[^<>]*)?\/?>/g, '')
+  }
+
+  return text
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&ldquo;/gi, '“')
+    .replace(/&rdquo;/gi, '”')
+    .replace(/&lsquo;/gi, '‘')
+    .replace(/&rsquo;/gi, '’')
+    .replace(/&hellip;/gi, '……')
+    .replace(/&mdash;/gi, '—')
+    .replace(/&ndash;/gi, '–')
+    .replace(/&quot;/gi, '"')
+    .replace(/&apos;|&#39;/gi, "'")
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&amp;/gi, '&')
+    .replace(/&#(\d+);/g, (_, n) => {
+      const code = Number(n)
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : ''
+    })
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
+      const code = parseInt(hex, 16)
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : ''
+    })
+    .replace(/\r\n?/g, '\n')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n[ \t]+/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
+
+/** 从已抓取的页面文档/JSON 直接解析目录（供 getToc 与 getTocForEntry 复用，避免重复请求同一 URL） */
+export function parseTocFromPage(
   source: BookSource,
-  tocUrl: string,
-): Promise<ChapterItem[]> {
+  doc: Document | null,
+  json: unknown,
+  baseUrl: string,
+  rawText = '',
+): ChapterItem[] {
   const host = urlHost(source.bookSourceUrl)
-  const { doc, json, baseUrl } = await fetchSource(source, tocUrl)
   const rule = source.ruleToc
   if (!rule?.chapterList) return []
 
-  const ctx = { vars: { ho: host }, baseUrl, bookSource: source }
+  // 传入 rawText 作为 result，供 `@js: var d = JSON.parse(result).data ...` 类目录脚本直接消费响应原文
+  const ctx = { vars: { ho: host }, baseUrl, bookSource: source, result: rawText || (json != null ? JSON.stringify(json) : '') }
   const listElements = queryList(doc, json, rule.chapterList, ctx)
 
   const chapters: ChapterItem[] = []
@@ -365,6 +418,66 @@ export async function getToc(
 }
 
 /**
+ * 获取目录。
+ */
+export async function getToc(
+  source: BookSource,
+  tocUrl: string,
+): Promise<ChapterItem[]> {
+  const { doc, json, text, baseUrl } = await fetchSource(source, tocUrl)
+  return parseTocFromPage(source, doc, json, baseUrl, text)
+}
+
+/**
+ * 一步获取书籍目录：先抓详情页，若 tocUrl 与详情页相同则直接复用已抓页面解析目录（避免二次请求触发 429 限流）；
+ * 若 tocUrl 不同且抓目录为空，则再尝试直接从详情页解析目录兜底。
+ */
+export async function getBookTocSmart(
+  source: BookSource,
+  bookUrl: string,
+): Promise<ChapterItem[]> {
+  const host = urlHost(source.bookSourceUrl)
+  const { doc, json, text, baseUrl } = await fetchSource(source, bookUrl)
+  const rule = source.ruleBookInfo
+  // result 优先传原文 text，确保 @js: String(result).indexOf('bookId') 等脚本拿到完整 HTML/JSON 文本
+  const ctx: Record<string, unknown> = { vars: { ho: host }, baseUrl, bookSource: source, result: text }
+
+  let infoDoc = doc
+  let infoJson = json
+  if (rule?.init) {
+    const initVal = evaluateRule(rule.init, doc, json, ctx)
+    if (initVal && typeof initVal === 'object') {
+      ctx.result = initVal
+      if (!(typeof (initVal as any).querySelectorAll === 'function')) infoJson = initVal
+    } else if (typeof initVal === 'string' && initVal.trim()) {
+      ctx.result = initVal
+      const t = initVal.trim()
+      if (t.startsWith('{') || t.startsWith('[')) {
+        try { infoJson = JSON.parse(t) } catch { infoDoc = parseHtml(t) }
+      } else {
+        infoDoc = parseHtml(t)
+      }
+    }
+  }
+
+  const tocUrlRaw = rule?.tocUrl ? strVal(evaluateRule(rule.tocUrl, infoDoc, infoJson, ctx)) : ''
+  const tocUrl = tocUrlRaw ? resolveUrl(baseUrl, tocUrlRaw) : ''
+
+  // 若详情页未指定独立 tocUrl 或与当前页相同，直接复用本次抓取结果解析目录
+  if (!tocUrl || tocUrl === baseUrl || tocUrl === bookUrl) {
+    return parseTocFromPage(source, infoDoc, infoJson, baseUrl, text)
+  }
+
+  try {
+    const chapters = await getToc(source, tocUrl)
+    if (chapters.length > 0) return chapters
+  } catch (err) {
+    console.warn('[book-source] 独立目录页抓取失败，回退尝试详情页解析目录', err)
+  }
+  return parseTocFromPage(source, infoDoc, infoJson, baseUrl, text)
+}
+
+/**
  * 获取正文。
  */
 export async function getContent(
@@ -372,12 +485,13 @@ export async function getContent(
   chapterUrl: string,
 ): Promise<ChapterContent> {
   const host = urlHost(source.bookSourceUrl)
-  const { doc, json, baseUrl } = await fetchSource(source, chapterUrl)
+  const { doc, json, text: rawPageText, baseUrl } = await fetchSource(source, chapterUrl)
   const rule = source.ruleContent
   if (!rule?.content) return { text: '' }
 
-  const ctx = { vars: { ho: host }, baseUrl, bookSource: source }
-  const text = strVal(evaluateRule(rule.content, doc, json, ctx))
+  const ctx = { vars: { ho: host }, baseUrl, bookSource: source, result: rawPageText }
+  const rawContent = strVal(evaluateRule(rule.content, doc, json, ctx))
+  const text = htmlToReadableText(rawContent)
 
   // 下一章 URL（多页正文）
   let nextUrl: string | undefined
