@@ -698,7 +698,7 @@ svg {
 .input:focus-visible {
   background: var(--card);
   border-color: var(--brand);
-  box-shadow: var(--ring);
+  box-shadow: none;
   outline: none;
 }
 .input:disabled {
@@ -1188,7 +1188,9 @@ input[type='range'] {
   );
 }
 
-/* ---- 尊重减少动态偏好 ---- */
+/* ---- 尊重减少动态偏好 ----
+ * 全局先压掉位移 / 缩放 / 过渡类动效; 但「状态指示型」动画 (加载转圈、骨架屏、同步中、更新提示点)
+ * 必须保留, 否则用户分不清是在加载还是卡死。白名单里的动画换成更慢更柔和的节奏。 */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -1197,5 +1199,21 @@ input[type='range'] {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+  .spinning,
+  .pl-sync.spinning svg,
+  .lr-dl-spin,
+  .dl-spin,
+  .reader-spinner,
+  .sidebar-update.downloading:not(.determinate) .sidebar-update-ring {
+    animation-duration: 1.2s !important;
+    animation-iteration-count: infinite !important;
+  }
+  .skeleton::after,
+  .thumbnail-skeleton,
+  .lc-dot,
+  .sidebar-update-dot::after {
+    animation-duration: 2.4s !important;
+    animation-iteration-count: infinite !important;
   }
 }

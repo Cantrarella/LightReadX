@@ -1630,13 +1630,11 @@ async function batchClearTags() {
     />
 
     <!-- 新建书单 -->
-    <div v-if="showBooklistCreate" class="modal-mask" @click.self="showBooklistCreate = false">
-      <div class="modal booklist-modal" role="dialog" aria-modal="true" aria-labelledby="booklist-create-title">
-        <h3 id="booklist-create-title">{{ t('library.newBooklist') }}</h3>
-        <p class="modal-description">{{ t('library.booklistCreateHint') }}</p>
+    <AppModal v-if="showBooklistCreate" :title="t('library.newBooklist')" :description="t('library.booklistCreateHint')" @close="showBooklistCreate = false">
+      <div class="modal-pad">
         <input
           v-model="booklistDraft"
-          class="input"
+          class="input full"
           :placeholder="t('library.booklistNamePlaceholder')"
           :aria-label="t('library.booklistNamePlaceholder')"
           maxlength="40"
@@ -1650,15 +1648,11 @@ async function batchClearTags() {
           </button>
         </div>
       </div>
-    </div>
+    </AppModal>
 
     <!-- 选择书单 -->
-    <div v-if="showBooklistPicker" class="modal-mask" @click.self="showBooklistPicker = false">
-      <div class="modal booklist-modal" role="dialog" aria-modal="true" aria-labelledby="booklist-picker-title">
-        <h3 id="booklist-picker-title">{{ t('library.chooseBooklist') }}</h3>
-        <p class="modal-description">
-          {{ t('library.chooseBooklistHint', { count: pickerBookIds.length }) }}
-        </p>
+    <AppModal v-if="showBooklistPicker" wide :title="t('library.chooseBooklist')" :description="t('library.chooseBooklistHint', { count: pickerBookIds.length })" @close="showBooklistPicker = false">
+      <div class="modal-pad">
         <div v-if="library.booklists.length" class="booklist-picker-list">
           <button
             v-for="item in library.booklists"
@@ -1699,18 +1693,16 @@ async function batchClearTags() {
           <button class="btn btn-sm" @click="showBooklistPicker = false">{{ t('common.cancel') }}</button>
         </div>
       </div>
-    </div>
+    </AppModal>
 
     <!-- 管理书单 -->
-    <div v-if="showBooklistManage" class="modal-mask" @click.self="showBooklistManage = false">
-      <div class="modal booklist-modal" role="dialog" aria-modal="true" aria-labelledby="booklist-manage-title">
-        <div class="modal-title-row">
-          <h3 id="booklist-manage-title">{{ t('library.manageBooklists') }}</h3>
+    <AppModal v-if="showBooklistManage" wide :title="t('library.manageBooklists')" :description="t('library.manageBooklistsHint')" @close="showBooklistManage = false">
+      <div class="modal-pad">
+        <div class="manage-toolbar">
           <button class="btn btn-sm" @click="showBooklistManage = false; openCreateBooklist()">
             {{ t('library.newBooklist') }}
           </button>
         </div>
-        <p class="modal-description">{{ t('library.manageBooklistsHint') }}</p>
         <div class="booklist-manage-list">
           <div v-for="item in library.booklists" :key="item.id" class="booklist-manage-row">
             <input
@@ -1741,12 +1733,11 @@ async function batchClearTags() {
           <button class="btn btn-sm" @click="showBooklistManage = false">{{ t('common.close') }}</button>
         </div>
       </div>
-    </div>
+    </AppModal>
 
     <!-- 批量标签弹窗 -->
-    <div v-if="showTagModal" class="modal-mask" @click.self="showTagModal = false">
-      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="tag-modal-title">
-        <h3 id="tag-modal-title">{{ t('library.tagModalTitle', { count: selectedIds.size }) }}</h3>
+    <AppModal v-if="showTagModal" :title="t('library.tagModalTitle', { count: selectedIds.size })" @close="showTagModal = false">
+      <div class="modal-pad">
         <input v-model="tagDraft" class="input full" :placeholder="t('library.tagPlaceholder')" :aria-label="t('library.setTags')" v-autofocus @keyup.enter="batchTag" />
         <div class="form-actions">
           <button class="btn btn-sm" @click="batchClearTags">{{ t('library.clearTags') }}</button>
@@ -1754,12 +1745,11 @@ async function batchClearTags() {
           <button class="btn btn-sm btn-primary" :disabled="!tagDraft.trim()" @click="batchTag">{{ t('common.add') }}</button>
         </div>
       </div>
-    </div>
+    </AppModal>
 
     <!-- URL 导入弹窗 -->
-    <div v-if="showUrlModal" class="modal-mask" @click.self="!urlImporting && (showUrlModal = false)">
-      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="url-modal-title">
-        <h3 id="url-modal-title">{{ t('library.urlImportTitle') }}</h3>
+    <AppModal v-if="showUrlModal" :title="t('library.urlImportTitle')" @close="!urlImporting && (showUrlModal = false)">
+      <div class="modal-pad">
         <input
           v-model="urlDraft"
           class="input full"
@@ -1780,12 +1770,11 @@ async function batchClearTags() {
           </button>
         </div>
       </div>
-    </div>
+    </AppModal>
 
     <!-- 分类管理弹窗 -->
-    <div v-if="showTagManage" class="modal-mask" @click.self="showTagManage = false">
-      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="tag-manage-title">
-        <h3 id="tag-manage-title">{{ t('library.manageTags') }}</h3>
+    <AppModal v-if="showTagManage" wide :title="t('library.manageTags')" @close="showTagManage = false">
+      <div class="modal-pad">
         <div class="tag-manage-list">
           <div v-for="tag in allTags" :key="tag" class="tag-manage-row">
             <input v-model="tagRenames[tag]" class="input" :aria-label="tag" @keyup.enter="renameTag(tag)" />
@@ -1803,7 +1792,7 @@ async function batchClearTags() {
           <button class="btn btn-sm" @click="showTagManage = false">{{ t('common.close') }}</button>
         </div>
       </div>
-    </div>
+    </AppModal>
 
     <AppModal v-if="renameTarget" :title="t('book.renameTitle')" :description="t('book.renameHint')" @close="renameTarget = null">
       <div class="tag-dialog">

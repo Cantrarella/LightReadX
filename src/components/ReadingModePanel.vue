@@ -896,7 +896,7 @@ function onAutoSpeedExact(e: Event) {
 :is(.rm-speed-input, .rm-number-input, .rm-time):focus {
   outline: none;
   border-color: var(--brand);
-  box-shadow: var(--ring);
+  box-shadow: none;
 }
 .rm-value {
   flex-shrink: 0;

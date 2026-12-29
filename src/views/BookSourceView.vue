@@ -61,6 +61,7 @@ import { setImmersiveChrome } from '../services/windowChrome'
 import { toast } from '../services/toast'
 import { askConfirm, deleteConfirmOptions } from '../services/confirm'
 import { t } from '../i18n'
+import { READER_THEMES as READER_THEME_TOKENS, type ReaderThemeName } from '../services/readerTheme'
 
 const store = useBookSourceStore()
 const shelfStore = useBookSourceShelfStore()
@@ -501,7 +502,8 @@ function backToSearch() {
 // ---------------------------------------------------------------------------
 // 阅读器（主题 / 字体 / 字号 / 行距 / 版心 + 真实滚动容器进度 + 目录搜索 + 重抓）
 // ---------------------------------------------------------------------------
-type ReaderTheme = 'paper' | 'warm' | 'sepia' | 'night'
+// 主题 id 与本地阅读器 (services/readerTheme.ts) 完全一致: light / sepia / green / dark
+type ReaderTheme = ReaderThemeName
 type ReaderFont = 'sans' | 'serif' | 'kai'
 type ReaderWidth = 'narrow' | 'medium' | 'wide'
 
@@ -515,7 +517,7 @@ interface ReaderPrefs {
 
 const READER_PREFS_KEY = 'lightread.bookSource.readerPrefs.v1'
 const DEFAULT_READER_PREFS: ReaderPrefs = {
-  theme: 'paper',
+  theme: 'light',
   font: 'sans',
   fontSize: 18,
   lineHeight: 1.9,
@@ -527,8 +529,12 @@ function loadReaderPrefs(): ReaderPrefs {
     const raw = localStorage.getItem(READER_PREFS_KEY)
     if (!raw) return { ...DEFAULT_READER_PREFS }
     const p = JSON.parse(raw) as Partial<ReaderPrefs>
-    const theme: ReaderTheme = p.theme === 'paper' || p.theme === 'warm' || p.theme === 'sepia' || p.theme === 'night'
-      ? p.theme : DEFAULT_READER_PREFS.theme
+    // 兼容旧版本存下的主题 id (paper / warm / night)
+    const legacy: Record<string, ReaderTheme> = { paper: 'light', warm: 'green', night: 'dark' }
+    const rawTheme = String(p.theme ?? '')
+    const theme: ReaderTheme = rawTheme in READER_THEME_TOKENS
+      ? rawTheme as ReaderTheme
+      : (legacy[rawTheme] ?? DEFAULT_READER_PREFS.theme)
     const font: ReaderFont = p.font === 'sans' || p.font === 'serif' || p.font === 'kai'
       ? p.font : DEFAULT_READER_PREFS.font
     const width: ReaderWidth = p.width === 'narrow' || p.width === 'medium' || p.width === 'wide'
@@ -561,11 +567,28 @@ watch(readerPrefs, val => {
 }, { deep: true })
 
 const READER_THEMES: Array<{ id: ReaderTheme; label: string; swatch: string; ink: string }> = [
-  { id: 'paper', label: '纯白', swatch: '#ffffff', ink: '#1d1f23' },
-  { id: 'warm', label: '护眼', swatch: '#f7f3ea', ink: '#2c261f' },
-  { id: 'sepia', label: '羊皮', swatch: '#efe4cd', ink: '#382b1a' },
-  { id: 'night', label: '夜间', swatch: '#181a1f', ink: '#d7dbe2' },
+  { id: 'light', label: '纯白', swatch: READER_THEME_TOKENS.light.bg, ink: READER_THEME_TOKENS.light.fg },
+  { id: 'sepia', label: '羊皮', swatch: READER_THEME_TOKENS.sepia.bg, ink: READER_THEME_TOKENS.sepia.fg },
+  { id: 'green', label: '护眼', swatch: READER_THEME_TOKENS.green.bg, ink: READER_THEME_TOKENS.green.fg },
+  { id: 'dark', label: '夜间', swatch: READER_THEME_TOKENS.dark.bg, ink: READER_THEME_TOKENS.dark.fg },
 ]
+
+/** 由统一色板 (readerTheme.ts) 派生书源阅读页的全部 --r-* 变量, 与本地阅读器配色保持一致 */
+const readerThemeVars = computed<Record<string, string>>(() => {
+  const c = READER_THEME_TOKENS[readerPrefs.value.theme] ?? READER_THEME_TOKENS.light
+  return {
+    '--r-bg': c.bg,
+    '--r-paper': c.bg,
+    '--r-text': c.fg,
+    '--r-muted': `color-mix(in srgb, ${c.fg} 66%, ${c.bg})`,
+    '--r-bar': `color-mix(in srgb, ${c.bg} 86%, transparent)`,
+    '--r-border': `color-mix(in srgb, ${c.fg} 11%, transparent)`,
+    '--r-btn-bg': `color-mix(in srgb, ${c.fg} 6%, transparent)`,
+    '--r-btn-hover': `color-mix(in srgb, ${c.fg} 12%, transparent)`,
+    '--r-accent': c.link,
+    '--r-accent-soft': `color-mix(in srgb, ${c.link} 14%, transparent)`,
+  }
+})
 
 /** 阅读态同步沉浸壳（收起左侧亮白侧栏 + 顶部 Windows 标题栏与当前纸色无缝融合） */
 function syncImmersiveChrome() {
@@ -1203,6 +1226,7 @@ function doImport(text: string): boolean {
     class="bs-page"
     :class="{ 'is-reader': view === 'reader' }"
     :data-reader-theme="view === 'reader' ? readerPrefs.theme : undefined"
+    :style="view === 'reader' ? readerThemeVars : undefined"
   >
     <!-- ================= 顶部吸顶栏（位置、字号、右侧窗口按钮留白与藏书/漫画页完全一致） ================= -->
     <header v-if="view !== 'reader'" class="toolbar">
@@ -1653,6 +1677,7 @@ function doImport(text: string): boolean {
             v-if="showAppearance"
             class="appearance-popover"
             :data-reader-theme="readerPrefs.theme"
+            :style="readerThemeVars"
             role="dialog"
             aria-label="阅读外观设置"
           >
@@ -1739,6 +1764,7 @@ function doImport(text: string): boolean {
             v-if="showToc"
             class="side-drawer reader-toc-drawer"
             :data-reader-theme="readerPrefs.theme"
+            :style="readerThemeVars"
             role="dialog"
             aria-modal="true"
             :aria-label="t('bookSource.chapters')"
@@ -2061,58 +2087,7 @@ function doImport(text: string): boolean {
   transition: background-color 0.2s var(--ease), color 0.2s var(--ease);
 }
 
-/* ---- 阅读器 4 套一体化纸张主题色板（整页通体一色，无卡片外框） ---- */
-[data-reader-theme="paper"] {
-  --r-bg: #ffffff;
-  --r-paper: #ffffff;
-  --r-bar: rgba(255, 255, 255, 0.84);
-  --r-text: #1d1f23;
-  --r-muted: #6e7480;
-  --r-border: rgba(15, 23, 42, 0.08);
-  --r-btn-bg: rgba(15, 23, 42, 0.05);
-  --r-btn-hover: rgba(15, 23, 42, 0.09);
-  --r-accent: #0066cf;
-  --r-accent-soft: rgba(0, 102, 207, 0.12);
-}
-
-[data-reader-theme="warm"] {
-  --r-bg: #f7f3ea;
-  --r-paper: #f7f3ea;
-  --r-bar: rgba(247, 243, 234, 0.86);
-  --r-text: #2c261f;
-  --r-muted: #7b7060;
-  --r-border: rgba(92, 74, 48, 0.11);
-  --r-btn-bg: rgba(92, 74, 48, 0.06);
-  --r-btn-hover: rgba(92, 74, 48, 0.12);
-  --r-accent: #9a5b13;
-  --r-accent-soft: rgba(154, 91, 19, 0.13);
-}
-
-[data-reader-theme="sepia"] {
-  --r-bg: #efe4cd;
-  --r-paper: #efe4cd;
-  --r-bar: rgba(239, 228, 205, 0.88);
-  --r-text: #382b1a;
-  --r-muted: #7c684d;
-  --r-border: rgba(90, 66, 36, 0.14);
-  --r-btn-bg: rgba(90, 66, 36, 0.07);
-  --r-btn-hover: rgba(90, 66, 36, 0.14);
-  --r-accent: #8b4a10;
-  --r-accent-soft: rgba(139, 74, 16, 0.15);
-}
-
-[data-reader-theme="night"] {
-  --r-bg: #181a1f;
-  --r-paper: #181a1f;
-  --r-bar: rgba(24, 26, 31, 0.86);
-  --r-text: #d7dbe2;
-  --r-muted: #8a919e;
-  --r-border: rgba(255, 255, 255, 0.08);
-  --r-btn-bg: rgba(255, 255, 255, 0.07);
-  --r-btn-hover: rgba(255, 255, 255, 0.13);
-  --r-accent: #60a5fa;
-  --r-accent-soft: rgba(96, 165, 250, 0.18);
-}
+/* ---- 阅读器主题色板: 由 readerTheme.ts 统一色板经 readerThemeVars 注入 (--r-*), 与本地阅读器一致 ---- */
 
 /* ---- 顶部吸顶栏（对齐藏书页 / 漫画页） ---- */
 .toolbar {
@@ -2246,7 +2221,7 @@ function doImport(text: string): boolean {
 
 .home-search-box:focus-within {
   border-color: var(--brand);
-  box-shadow: var(--ring);
+  box-shadow: none;
 }
 
 .search-ico {
@@ -2323,7 +2298,7 @@ function doImport(text: string): boolean {
 
 .stream-search-bar:focus-within {
   border-color: var(--brand);
-  box-shadow: var(--ring);
+  box-shadow: none;
 }
 
 .stream-search-input {
@@ -3528,7 +3503,7 @@ function doImport(text: string): boolean {
 
 .import-field:focus {
   border-color: var(--brand);
-  box-shadow: var(--ring);
+  box-shadow: none;
 }
 
 .import-hint {

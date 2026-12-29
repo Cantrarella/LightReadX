@@ -994,7 +994,7 @@
   }
   .search-field .search:focus {
     border-color: var(--brand);
-    box-shadow: var(--ring);
+    box-shadow: none;
   }
 
   /* 列表标题: 范围 · 数量 / 排序 / 选择 */
@@ -1672,4 +1672,24 @@
   .shelf-tools .sort:hover {
     background: var(--surface-2);
   }
+}
+
+/* 管理书单弹窗: 顶部工具条 (新建书单入口) */
+.manage-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 10px;
+}
+
+/* AppModal 的内容区本身不带内边距: 弹窗内容统一包一层 .modal-pad */
+.modal-pad,
+.tag-dialog {
+  padding: 14px 18px 18px;
+}
+.modal-pad > .input,
+.tag-dialog > .input {
+  width: 100%;
+}
+.modal-pad .modal-description {
+  margin: 0 0 12px;
 }

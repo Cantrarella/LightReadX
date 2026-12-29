@@ -1324,7 +1324,7 @@ function openReader(chapter: ComicChapter) {
   border: 1px solid rgba(255, 255, 255, 0.25);
   background: rgba(15, 23, 42, 0.72); color: #fff;
   display: grid; place-items: center; cursor: pointer;
-  opacity: 0; transition: opacity 0.16s ease, transform 0.16s ease;
+  opacity: 0; transition: opacity var(--dur-fast) var(--ease-fluid), transform var(--dur-fast) var(--ease-fluid);
   backdrop-filter: blur(4px);
 }
 .result-card-wrap:hover .quick-dl-btn,
@@ -1332,6 +1332,13 @@ function openReader(chapter: ComicChapter) {
 .quick-dl-btn.busy { opacity: 1; }
 .quick-dl-btn:hover:not(:disabled) { transform: scale(1.06); background: rgba(15, 23, 42, 0.9); }
 .quick-dl-btn:disabled { cursor: wait; }
+/* 触控设备没有 hover: 常显下载按钮, 并在不改变视觉大小的前提下外扩点击热区 (HIG 建议 44px) */
+@media (hover: none) {
+  .quick-dl-btn { opacity: 1; }
+}
+@media (pointer: coarse) {
+  .quick-dl-btn::after { content: ''; position: absolute; inset: -8px; }
+}
 .dl-spin {
   width: 12px; height: 12px; border-radius: 50%;
   border: 2px solid rgba(255, 255, 255, 0.35); border-top-color: #fff;
