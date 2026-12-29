@@ -292,11 +292,12 @@ h2:focus {
   width: 18px;
   height: 18px;
   border-radius: var(--radius-pill);
-  background: var(--on-brand);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
   transition:
     transform 220ms var(--ease-spring),
-    width 140ms var(--ease-fluid);
+    width 140ms var(--ease-fluid),
+    background var(--dur) var(--ease-fluid);
 }
 .switch input:active:not(:disabled) + .switch-track::after {
   width: 23px;
@@ -305,6 +306,7 @@ h2:focus {
   background: var(--brand);
 }
 .switch input:checked + .switch-track::after {
+  background: var(--on-brand);
   transform: translateX(16px);
 }
 .switch input:checked:active:not(:disabled) + .switch-track::after {

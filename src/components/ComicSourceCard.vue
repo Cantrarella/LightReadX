@@ -193,18 +193,19 @@ watch(() => props.coverSrc, src => {
   border: 1px solid color-mix(in srgb, #fff 28%, transparent);
   background: rgba(15, 23, 42, 0.72);
   color: #fff;
-  display: grid;
+  display: none;
   place-items: center;
   cursor: pointer;
   opacity: 0;
   pointer-events: none;
-  transform: scale(0.9);
-  transition: opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+  transform: scale(0.92);
+  transition: opacity var(--dur-fast) var(--ease-fluid), transform var(--dur-fast) var(--ease-spring), background var(--dur-fast) var(--ease-fluid), border-color var(--dur-fast) var(--ease-fluid);
   box-shadow: var(--shadow-sm);
 }
 .lr-quick-btn.always-show,
 .lr-comic-card-wrap:hover .lr-quick-btn,
 .lr-comic-card-wrap:focus-within .lr-quick-btn {
+  display: grid;
   opacity: 1;
   pointer-events: auto;
   transform: none;
@@ -225,7 +226,7 @@ watch(() => props.coverSrc, src => {
 .lr-quick-fav-btn.is-favorited {
   background: color-mix(in srgb, var(--warning) 92%, transparent);
   border-color: color-mix(in srgb, #fff 40%, transparent);
-  color: var(--on-brand);
+  color: #ffffff;
 }
 .lr-quick-fav-btn.is-favorited:hover:not(:disabled) {
   background: var(--warning);

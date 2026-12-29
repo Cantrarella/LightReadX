@@ -556,12 +556,13 @@ let systemFontsLoading = false
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: var(--on-brand);
+  background: #ffffff;
 }
 .tp-switch[aria-checked='true'] > span {
   background: var(--brand);
 }
 .tp-switch[aria-checked='true'] > span::after {
+  background: var(--on-brand);
   transform: translateX(16px);
 }
 .tp-flows button:focus-visible, .tp-switch:focus-visible {

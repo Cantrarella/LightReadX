@@ -8,7 +8,8 @@ import { isTauri } from '../storage/types'
 import { fetchRemote, remoteProxy } from './net'
 
 const REPO = 'Cantrarella/LightReadX'
-const OTA_RELEASE_API = `https://api.github.com/repos/${REPO}/releases/tags/web-ota-latest`
+/** 直接走 GitHub Releases 静态下载直链，不消耗 api.github.com 每小时 60 次匿名配额，彻底避免 403 限流 */
+const OTA_DOWNLOAD_BASE = `https://github.com/${REPO}/releases/download/web-ota-latest`
 
 export interface WebOtaStatus {
   active: boolean
@@ -39,28 +40,14 @@ export async function getWebOtaStatus(): Promise<WebOtaStatus | null> {
 export async function checkWebOtaUpdate(): Promise<WebOtaRemoteInfo> {
   const status = await getWebOtaStatus()
   if (!status) throw new Error('仅桌面安装版支持前端热更新')
-  const res = await fetchRemote(OTA_RELEASE_API, undefined, {
-    headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'LightReadX' },
+  const bust = `?t=${Date.now()}`
+  const mRes = await fetchRemote(`${OTA_DOWNLOAD_BASE}/ota-manifest.json${bust}`, undefined, {
+    headers: { 'User-Agent': 'LightReadX' },
     signal: AbortSignal.timeout(12_000),
   })
-  if (res.status === 404) {
+  if (mRes.status === 404) {
     throw new Error('暂未发布前端热更补丁包')
   }
-  if (!res.ok) throw new Error(`检查热更新失败 (HTTP ${res.status})`)
-  const rel = await res.json() as {
-    assets?: Array<{ name: string; browser_download_url: string }>
-    body?: string
-  }
-  const assets = rel.assets ?? []
-  const manifestAsset = assets.find(a => a.name === 'ota-manifest.json')
-  const zipAsset = assets.find(a => a.name === 'web-ota.zip')
-  const sumAsset = assets.find(a => a.name === 'SHA256SUMS')
-  if (!manifestAsset || !zipAsset) {
-    throw new Error('热更发布缺少必要文件')
-  }
-  const mRes = await fetchRemote(manifestAsset.browser_download_url, undefined, {
-    signal: AbortSignal.timeout(12_000),
-  })
   if (!mRes.ok) throw new Error(`读取热更清单失败 (HTTP ${mRes.status})`)
   const manifest = await mRes.json() as {
     otaVersion: string
@@ -68,27 +55,29 @@ export async function checkWebOtaUpdate(): Promise<WebOtaRemoteInfo> {
     baseNativeVersion?: string
     notes?: string
   }
-  let sha256 = ''
-  if (sumAsset) {
-    try {
-      const sRes = await fetchRemote(sumAsset.browser_download_url, undefined, {
-        signal: AbortSignal.timeout(10_000),
-      })
-      if (sRes.ok) {
-        const text = await sRes.text()
-        const line = text.split(/\r?\n/).find((l: string) => l.includes('web-ota.zip'))
-        sha256 = line?.trim().split(/\s+/)[0] ?? ''
-      }
-    } catch { /* 无校验和时仍可由清单校验兜底 */ }
+  if (!manifest?.otaVersion) {
+    throw new Error('热更清单格式无效')
   }
+  let sha256 = ''
+  try {
+    const sRes = await fetchRemote(`${OTA_DOWNLOAD_BASE}/SHA256SUMS${bust}`, undefined, {
+      headers: { 'User-Agent': 'LightReadX' },
+      signal: AbortSignal.timeout(10_000),
+    })
+    if (sRes.ok) {
+      const text = await sRes.text()
+      const line = text.split(/\r?\n/).find((l: string) => l.includes('web-ota.zip'))
+      sha256 = line?.trim().split(/\s+/)[0] ?? ''
+    }
+  } catch { /* 无校验和时仍可由清单校验兜底 */ }
   const currentOta = status.otaVersion ?? ''
   const hasUpdate = !!manifest.otaVersion && manifest.otaVersion !== currentOta
   return {
     otaVersion: manifest.otaVersion,
     minNativeVersion: manifest.minNativeVersion ?? '',
     baseNativeVersion: manifest.baseNativeVersion ?? '',
-    notes: manifest.notes || rel.body || '',
-    zipUrl: zipAsset.browser_download_url,
+    notes: manifest.notes || '',
+    zipUrl: `${OTA_DOWNLOAD_BASE}/web-ota.zip`,
     sha256,
     hasUpdate,
   }

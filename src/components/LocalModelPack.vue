@@ -232,7 +232,7 @@ async function retry() {
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: var(--on-brand);
+  background: #ffffff;
   box-shadow: var(--shadow-sm);
   transition: transform var(--dur) var(--ease);
 }
@@ -240,6 +240,7 @@ async function retry() {
   background: var(--brand);
 }
 .mp-switch input:checked + .mp-switch-track::after {
+  background: var(--on-brand);
   transform: translateX(16px);
 }
 .mp-switch input:focus-visible + .mp-switch-track {

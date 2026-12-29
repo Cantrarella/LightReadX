@@ -258,9 +258,6 @@ function onKeydown(e: KeyboardEvent) {
             <span v-else-if="book.pinnedAt" class="shelf-pin-pill" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="11" height="11"><path fill="currentColor" d="M12 2.5l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.3 6.2 20.4l1.1-6.5-4.7-4.6 6.5-.9L12 2.5z"/></svg>
             </span>
-            <span v-if="!selectable" class="shelf-play-pill" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M8 5.5v13l10-6.5-10-6.5z"/></svg>
-            </span>
           </template>
           <template v-else>
             <span class="format" aria-hidden="true">{{ formatLabelOf(book) }}<svg v-if="book.noSync" class="private-mark" viewBox="0 0 24 24" width="11" height="11"><path fill="currentColor" d="M12 2a5 5 0 0 1 5 5v3h1a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h1V7a5 5 0 0 1 5-5zm0 2a3 3 0 0 0-3 3v3h6V7a3 3 0 0 0-3-3z"/></svg></span>
@@ -963,7 +960,8 @@ function onKeydown(e: KeyboardEvent) {
   background: color-mix(in srgb, var(--success) 88%, transparent);
 }
 .shelf-status-pill.is-unread {
-  background: rgba(15, 23, 42, 0.58);
+  background: rgba(15, 23, 42, 0.66);
+  color: #ffffff;
 }
 .shelf-series-pill {
   position: absolute;
@@ -1006,35 +1004,13 @@ function onKeydown(e: KeyboardEvent) {
   display: grid;
   place-items: center;
 }
-.shelf-play-pill {
-  position: absolute;
-  right: 8px;
-  bottom: 10px;
-  z-index: 4;
-  width: 30px;
-  height: 30px;
-  border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--brand) 92%, transparent);
-  color: var(--on-brand);
-  border: 1px solid rgba(255, 255, 255, 0.3);
-  display: grid;
-  place-items: center;
-  opacity: 0;
-  transform: translateY(6px) scale(0.92);
-  transition: opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
-  box-shadow: var(--shadow-md);
-}
-.book-card.glass-shelf:hover .shelf-play-pill {
-  opacity: 1;
-  transform: none;
-}
-/* 方案 2 · 建筑光影隐藏灯槽展架（3D 纵深哑光台面 + 8px 利落薄立面 + 嵌入式冰蓝柔光灯带） */
+/* 方案 2 · 建筑光影冰蓝灯槽展架（与 .shelf-empty-ledge 共用同一套尺寸令牌，零接缝、零高低断层） */
 .glass-shelf-ledge {
   position: absolute;
-  left: -12px;
-  right: -12px;
+  left: -13px;
+  right: -13px;
   bottom: 0;
-  height: 22px;
+  height: var(--shelf-ledge-h);
   pointer-events: none;
   z-index: 0;
 }
@@ -1044,11 +1020,8 @@ function onKeydown(e: KeyboardEvent) {
   left: 0;
   right: 0;
   top: 0;
-  height: 15px;
+  height: var(--shelf-top-h);
   background: var(--glass-shelf-top);
-  border-top: 1px solid var(--glass-shelf-border-top);
-  transform: perspective(560px) rotateX(44deg);
-  transform-origin: bottom center;
 }
 .glass-shelf-ledge::after {
   content: '';
@@ -1056,7 +1029,7 @@ function onKeydown(e: KeyboardEvent) {
   left: 0;
   right: 0;
   bottom: 0;
-  height: 8px;
+  height: var(--shelf-front-h);
   background: var(--glass-shelf-bg);
   border-top: 1px solid var(--glass-shelf-border-top);
   border-bottom: 1.5px solid var(--glass-shelf-border-bottom);
@@ -1066,25 +1039,21 @@ function onKeydown(e: KeyboardEvent) {
   left: -11px;
 }
 .glass-shelf-ledge.is-row-start::before {
-  left: 4px;
-  border-radius: var(--radius-sm) 0 0 0;
-  border-left: 1px solid var(--glass-shelf-border-top);
+  left: 0;
+  border-radius: 4px 0 0 0;
 }
 .glass-shelf-ledge.is-row-start::after {
-  border-radius: var(--radius-sm) 0 0 var(--radius-sm);
-  border-left: 1px solid var(--glass-shelf-border-top);
+  border-radius: 2px 0 0 4px;
 }
 .glass-shelf-ledge.is-row-end {
   right: -11px;
 }
 .glass-shelf-ledge.is-row-end::before {
-  right: 4px;
-  border-radius: 0 var(--radius-sm) 0 0;
-  border-right: 1px solid var(--glass-shelf-border-top);
+  right: 0;
+  border-radius: 0 4px 0 0;
 }
 .glass-shelf-ledge.is-row-end::after {
-  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
-  border-right: 1px solid var(--glass-shelf-border-top);
+  border-radius: 0 2px 4px 0;
 }
 .book-card.glass-shelf .title {
   margin-top: 12px;

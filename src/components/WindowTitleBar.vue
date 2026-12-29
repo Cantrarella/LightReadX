@@ -105,7 +105,7 @@ defineProps<{ overlay?: boolean }>()
 }
 .tb-close:hover {
   background: var(--danger);
-  color: var(--on-brand);
+  color: #ffffff;
 }
 .tb-btn:focus-visible {
   outline: 2px solid var(--brand);

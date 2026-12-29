@@ -335,7 +335,7 @@ function openOutline() {
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: var(--on-brand);
+  background: #ffffff;
   box-shadow: var(--shadow-sm);
   transition: transform var(--dur) var(--ease);
 }
@@ -343,6 +343,7 @@ function openOutline() {
   background: var(--brand);
 }
 .dj-switch input:checked + .dj-switch-track::after {
+  background: var(--on-brand);
   transform: translateX(16px);
 }
 .dj-switch input:focus-visible + .dj-switch-track {

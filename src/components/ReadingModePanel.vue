@@ -976,7 +976,7 @@ function onAutoSpeedExact(e: Event) {
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: var(--on-brand);
+  background: #ffffff;
   box-shadow: var(--shadow-sm);
   transition: transform var(--dur) var(--ease);
 }
@@ -984,6 +984,7 @@ function onAutoSpeedExact(e: Event) {
   background: var(--brand);
 }
 .rm-switch input:checked + .rm-switch-track::after {
+  background: var(--on-brand);
   transform: translateX(16px);
 }
 .rm-switch input:focus-visible + .rm-switch-track {

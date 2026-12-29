@@ -48,15 +48,19 @@
   --cover-edge: rgba(29, 33, 41, 0.08);
   --cover-shadow: 0 1px 2px rgba(29, 33, 41, 0.1), 0 6px 14px -4px rgba(29, 33, 41, 0.18);
   --hero-ambient-opacity: 0.14;
-  /* 方案 2 · 建筑光影展架（浅色：冷雾灰蓝建筑台面 + 嵌入式浅蓝灯槽柔光） */
-  --glass-shelf-top: linear-gradient(180deg, #dce4f0 0%, #edf2f8 62%, #f9fbff 100%);
-  --glass-shelf-bg: linear-gradient(180deg, #ffffff 0%, #dae3f0 58%, #c2d0e4 100%);
+  /* 方案 2 · 建筑光影冰蓝灯槽展架（统一尺寸令牌 + 柔和向下晕开的冰蓝隐藏灯带） */
+  --shelf-ledge-h: 22px;
+  --shelf-top-h: 13px;
+  --shelf-front-h: 9px;
+  --glass-shelf-top: linear-gradient(180deg, #d7e1ef 0%, #eaf0f8 58%, #f8fbff 100%);
+  --glass-shelf-bg: linear-gradient(180deg, #ffffff 0%, #dce5f2 58%, #c6d4e8 100%);
   --glass-shelf-border-top: rgba(255, 255, 255, 0.96);
-  --glass-shelf-border-bottom: rgba(56, 152, 255, 0.42);
+  --glass-shelf-border-bottom: rgba(56, 152, 255, 0.56);
   --glass-shelf-shadow:
-    0 4px 12px -1px rgba(56, 152, 255, 0.28),
-    0 12px 24px -4px rgba(56, 152, 255, 0.14),
-    0 3px 6px -2px rgba(15, 23, 42, 0.15);
+    0 4px 10px 0 rgba(56, 152, 255, 0.28),
+    0 12px 24px 0 rgba(56, 152, 255, 0.18),
+    0 20px 36px -4px rgba(56, 152, 255, 0.1),
+    0 2px 5px -1px rgba(15, 23, 42, 0.12);
 
   /* 状态 */
   --danger: #e5383b;
@@ -222,15 +226,16 @@
   --cover-edge: rgba(255, 255, 255, 0.06);
   --cover-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 6px 14px -4px rgba(0, 0, 0, 0.6);
   --hero-ambient-opacity: 0.22;
-  /* 方案 2 · 建筑光影展架（深色：阳极氧化暗灰台面 + 嵌入式冰蓝灯槽氛围光） */
-  --glass-shelf-top: linear-gradient(180deg, #1b2029 0%, #262c38 66%, #333b4a 100%);
-  --glass-shelf-bg: linear-gradient(180deg, #3c4557 0%, #29303d 60%, #1d222c 100%);
-  --glass-shelf-border-top: rgba(255, 255, 255, 0.2);
-  --glass-shelf-border-bottom: rgba(96, 178, 255, 0.58);
+  /* 方案 2 · 建筑光影展架（深色：阳极氧化暗灰台面 + 向下柔和晕开的冰蓝灯槽氛围光） */
+  --glass-shelf-top: linear-gradient(180deg, #191e27 0%, #242b37 62%, #313a4a 100%);
+  --glass-shelf-bg: linear-gradient(180deg, #3c4659 0%, #293140 58%, #1d232e 100%);
+  --glass-shelf-border-top: rgba(255, 255, 255, 0.18);
+  --glass-shelf-border-bottom: rgba(110, 195, 255, 0.78);
   --glass-shelf-shadow:
-    0 5px 14px -1px rgba(96, 178, 255, 0.44),
-    0 14px 28px -2px rgba(56, 148, 255, 0.22),
-    0 8px 20px -2px rgba(0, 0, 0, 0.72);
+    0 3px 10px 0 rgba(110, 195, 255, 0.55),
+    0 11px 24px 1px rgba(64, 162, 255, 0.34),
+    0 22px 40px -2px rgba(40, 130, 255, 0.18),
+    0 6px 14px -2px rgba(0, 0, 0, 0.6);
 
   --danger: #ff6b6b;
   --success: #4ade80;
@@ -588,7 +593,7 @@ svg {
   border-color: color-mix(in srgb, var(--text) 18%, transparent);
   text-decoration: none;
 }
-:root[data-theme='dark'] .btn:hover {
+:root[data-theme='dark'] .btn:not(.btn-primary):not(.btn-danger):not(.btn-ghost):hover {
   background: var(--surface-2);
   border-color: rgba(255, 255, 255, 0.2);
 }
@@ -626,7 +631,7 @@ svg {
     inset 0 0.5px 0 rgba(255, 255, 255, 0.35);
 }
 .btn-primary:hover {
-  background: var(--brand);
+  background: var(--brand-hover);
   border-color: rgba(255, 255, 255, 0.26);
   color: var(--on-brand);
   box-shadow:
@@ -1137,10 +1142,10 @@ input[type='range'] {
 }
 .shelf-empty-ledge {
   position: absolute;
-  left: -12px;
-  right: -12px;
+  left: -13px;
+  right: -13px;
   bottom: 0;
-  height: 22px;
+  height: var(--shelf-ledge-h);
   pointer-events: none;
   z-index: 0;
 }
@@ -1150,11 +1155,8 @@ input[type='range'] {
   left: 0;
   right: 0;
   top: 0;
-  height: 10px;
+  height: var(--shelf-top-h);
   background: var(--glass-shelf-top);
-  border-top: 1px solid var(--glass-shelf-border-top);
-  transform: perspective(500px) rotateX(24deg);
-  transform-origin: bottom center;
 }
 .shelf-empty-ledge::after {
   content: '';
@@ -1162,23 +1164,21 @@ input[type='range'] {
   left: 0;
   right: 0;
   bottom: 0;
-  height: 13px;
+  height: var(--shelf-front-h);
   background: var(--glass-shelf-bg);
   border-top: 1px solid var(--glass-shelf-border-top);
-  border-bottom: 1px solid var(--glass-shelf-border-bottom);
+  border-bottom: 1.5px solid var(--glass-shelf-border-bottom);
   box-shadow: var(--glass-shelf-shadow);
 }
 .shelf-empty-slot.is-row-end .shelf-empty-ledge {
   right: -11px;
 }
 .shelf-empty-slot.is-row-end .shelf-empty-ledge::before {
-  right: 4px;
-  border-radius: 0 var(--radius-sm) 0 0;
-  border-right: 1px solid var(--glass-shelf-border-top);
+  right: 0;
+  border-radius: 0 4px 0 0;
 }
 .shelf-empty-slot.is-row-end .shelf-empty-ledge::after {
-  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
-  border-right: 1px solid var(--glass-shelf-border-top);
+  border-radius: 0 2px 4px 0;
 }
 
 /* ---- 尊重减少动态偏好 ---- */
