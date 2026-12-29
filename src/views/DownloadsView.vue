@@ -510,7 +510,7 @@ async function openFolder(task: DownloadTask) {
   .toolbar { background: var(--bg); }
 }
 .heading { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
-.toolbar h1 { font-size: var(--page-title); font-weight: 700; letter-spacing: -0.01em; white-space: nowrap; }
+.toolbar h1 { font-size: var(--page-title); font-weight: var(--fw-bold); letter-spacing: -0.01em; white-space: nowrap; }
 .count { color: var(--text-3); font-size: var(--fs-small); white-space: nowrap; }
 .spacer { flex: 1; }
 .toolbar-actions { display: flex; align-items: center; gap: 8px; }

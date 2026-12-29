@@ -2205,7 +2205,7 @@ function doImport(text: string): boolean {
   align-items: center;
   gap: 10px;
   padding: 6px 6px 6px 16px;
-  border-radius: 16px;
+  border-radius: var(--radius-lg);
   border: 1px solid var(--border);
   box-shadow: var(--shadow-sm);
   transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
@@ -2235,7 +2235,7 @@ function doImport(text: string): boolean {
 .home-search-btn {
   height: 38px;
   padding: 0 22px;
-  border-radius: 12px;
+  border-radius: var(--radius);
   flex-shrink: 0;
 }
 
@@ -2870,7 +2870,7 @@ function doImport(text: string): boolean {
   gap: 3px;
   min-width: 0;
   padding: 10px 12px;
-  border-radius: 10px;
+  border-radius: var(--radius);
   border: 0;
   background: transparent;
   color: var(--r-text);
@@ -2937,13 +2937,13 @@ function doImport(text: string): boolean {
   overflow-y: auto;
   z-index: 1102;
   padding: 16px;
-  border-radius: 16px;
+  border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--r-paper) 92%, transparent);
   -webkit-backdrop-filter: blur(28px) saturate(1.5);
   backdrop-filter: blur(28px) saturate(1.5);
   color: var(--r-text);
   border: 1px solid var(--r-border);
-  box-shadow: 0 16px 44px rgba(0, 0, 0, 0.16), 0 2px 6px rgba(0, 0, 0, 0.06);
+  box-shadow: var(--shadow-lg);
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -2996,7 +2996,7 @@ function doImport(text: string): boolean {
 
 .ap-theme-btn {
   height: 34px;
-  border-radius: 9px;
+  border-radius: var(--radius);
   border: 1.5px solid var(--r-border);
   font-size: var(--fs-xs);
   font-weight: var(--fw-medium);
@@ -3006,7 +3006,7 @@ function doImport(text: string): boolean {
 
 .ap-theme-btn.active {
   border-color: var(--r-accent);
-  box-shadow: 0 0 0 2px var(--r-accent-soft);
+  outline: 2px solid var(--r-accent-soft);
 }
 
 .ap-seg {
@@ -3014,14 +3014,14 @@ function doImport(text: string): boolean {
   grid-template-columns: repeat(3, 1fr);
   gap: 4px;
   padding: 3px;
-  border-radius: 9px;
+  border-radius: var(--radius);
   background: var(--r-btn-bg);
 }
 
 .ap-seg > button {
   height: 30px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--r-muted);
   font-size: var(--fs-xs);
@@ -3032,7 +3032,7 @@ function doImport(text: string): boolean {
   background: var(--r-paper);
   color: var(--r-text);
   font-weight: var(--fw-semibold);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+  box-shadow: var(--shadow-sm);
 }
 
 .ap-stepper {
@@ -3044,7 +3044,7 @@ function doImport(text: string): boolean {
 .ap-stepper > button {
   width: 34px;
   height: 28px;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--r-border);
   background: var(--r-btn-bg);
   color: var(--r-text);

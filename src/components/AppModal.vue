@@ -94,8 +94,8 @@ onBeforeUnmount(() => {
   -webkit-backdrop-filter: blur(32px) saturate(1.6);
   backdrop-filter: blur(32px) saturate(1.6);
   border: 1px solid color-mix(in srgb, var(--text) 9%, transparent);
-  border-radius: 16px;
-  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.15), 0 2px 8px rgba(0, 0, 0, 0.06);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
   overflow: hidden;
   animation: modal-in var(--dur) var(--ease);
 }
