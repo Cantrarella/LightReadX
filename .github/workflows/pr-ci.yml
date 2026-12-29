@@ -22,11 +22,48 @@ jobs:
       - run: npm run build
         env:
           TAURI_ENV_PLATFORM: windows
+      - name: Run style token guard & core unit tests
+        run: |
+          npm run check:style-tokens
+          npm run test:legado
+          npm run test:sync-merge
+          npm run test:txt-paragraphs
+          npm run test:smart-toc
+          npm run test:reader-pages
+          npm run test:zh-segment
       - name: Run comic regressions
         run: |
           node --test scripts/test-comic-plugin.mjs scripts/test-comic-store.mjs scripts/test-comic-store-net.mjs scripts/test-comic-detail.mjs scripts/test-comic-account.mjs
           npm run test:comic-downloads
           npm run test:comic-reader
+
+  windows-unit-tests:
+    name: Windows Node unit tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Run core unit tests on Windows
+        shell: pwsh
+        run: |
+          npm run check:style-tokens
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run test:legado
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run test:sync-merge
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run test:txt-paragraphs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run test:smart-toc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run test:reader-pages
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run test:zh-segment
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   migration:
     name: Windows data migration

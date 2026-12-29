@@ -690,6 +690,37 @@ function incLineHeight() {
 }
 function resetReaderPrefs() { readerPrefs.value = { ...DEFAULT_READER_PREFS } }
 
+/** 后台静默预缓存下 2 章正文，消除翻章等待（串行节流、去重、切章/退出自动中止） */
+const PREFETCH_AHEAD = 2
+const PREFETCH_DELAY_MS = 350
+const prefetchingUrls = new Set<string>()
+
+async function prefetchUpcomingChapters(
+  token: number,
+  source: BookSourceEntry['source'],
+  bookName: string,
+  bookAuthor: string,
+  currentIndex: number,
+) {
+  for (let offset = 1; offset <= PREFETCH_AHEAD; offset++) {
+    const nextIdx = currentIndex + offset
+    if (nextIdx >= chapters.value.length) break
+    await new Promise<void>(resolve => setTimeout(resolve, PREFETCH_DELAY_MS))
+    if (token !== requestSeq || view.value !== 'reader') return
+
+    const chapter = chapters.value[nextIdx]
+    if (!chapter?.url || prefetchingUrls.has(chapter.url)) continue
+    prefetchingUrls.add(chapter.url)
+    try {
+      await getChapterCached(source, bookName, bookAuthor, chapter, false)
+    } catch {
+      // 预缓存失败静默忽略，不打扰当前阅读体验
+    } finally {
+      prefetchingUrls.delete(chapter.url)
+    }
+  }
+}
+
 async function openChapter(index: number, forceRefresh = false, preserveScroll = false) {
   const entry = selectedEntry.value
   const book = currentBook.value
@@ -716,6 +747,8 @@ async function openChapter(index: number, forceRefresh = false, preserveScroll =
       updateReadProgress()
     })
     if (forceRefresh) toast('已重新抓取本章', 'success')
+    // 当前章就绪后，在后台静默预缓存后 2 章
+    void prefetchUpcomingChapters(token, entry.source, book.name, book.author, index)
   } catch {
     if (token !== requestSeq) return
     toast(t('bookSource.chapterEmpty'), 'error')
