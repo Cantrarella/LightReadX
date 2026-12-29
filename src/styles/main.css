@@ -1112,13 +1112,15 @@ input[type='range'] {
 .shelf-rows {
   display: flex;
   flex-direction: column;
-  gap: 28px;
+  gap: 16px;
 }
 .shelf-row {
   position: relative;
+  /* 预留悬停上浮空间，避免 content-visibility:auto 在 hover 上移 -9px 时裁掉书封顶部 */
+  padding-top: 12px;
   /* 跳过屏外书架排的布局与绘制，显著降低长书架滚动开销 */
   content-visibility: auto;
-  contain-intrinsic-size: auto 320px;
+  contain-intrinsic-size: auto 332px;
 }
 .shelf-row-grid {
   position: relative;

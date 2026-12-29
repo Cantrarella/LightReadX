@@ -965,9 +965,9 @@ function onKeydown(e: KeyboardEvent) {
 }
 .cover-uniform-title {
   font-family: 'YouYuan', '幼圆', 'Yuanti SC', 'STYuanti', 'PingFang SC', 'Microsoft YaHei', sans-serif;
-  font-size: var(--fs-subtitle);
-  font-weight: 700;
-  line-height: 1.38;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.35;
   letter-spacing: 0.01em;
   color: #1f2329;
   display: -webkit-box;

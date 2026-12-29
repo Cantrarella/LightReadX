@@ -833,6 +833,12 @@ const resumeBook = computed(() => {
   return last
 })
 const resumePercent = computed(() => Math.min(100, Math.max(0, Math.round((resumeBook.value?.progress ?? 0) * 100))))
+const resumePalette = computed(() => {
+  const title = resumeBook.value?.title ?? ''
+  let hash = 0
+  for (const ch of title) hash = (hash * 31 + ch.charCodeAt(0)) | 0
+  return Math.abs(hash) % 5
+})
 function agoText(at: number) {
   const minutes = Math.floor((Date.now() - at) / 60000)
   if (minutes < 1) return t('library.agoJustNow')
@@ -1076,7 +1082,25 @@ async function batchClearTags() {
       <div class="hero-cover-wrap" aria-hidden="true">
         <div class="resume-cover">
           <img v-if="library.coverUrls[resumeBook.id]" :src="library.coverUrls[resumeBook.id]" alt="" decoding="async" />
-          <span v-else class="resume-cover-title">{{ shortTitle(resumeBook.title) }}</span>
+          <div v-else class="resume-cover-uniform" :class="`palette-${resumePalette}`">
+            <div class="resume-cover-art">
+              <svg viewBox="0 0 200 220" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <g fill="rgba(255,255,255,0.2)">
+                  <path d="M12 10 L36 14 L36 28 Q36 33 42 33 L62 33 Q68 33 74 20 L80 12 L80 34 Q80 46 66 46 L26 46 Q12 46 12 34 Z"/>
+                  <path d="M108 8 L134 12 L130 74 L108 76 Z"/>
+                  <path d="M168 8 L194 12 L190 80 Q190 94 166 96 L162 82 L144 74 L168 74 Z"/>
+                  <path d="M52 68 Q34 94 18 96 Q10 86 16 74 Q28 66 52 68 Z"/>
+                  <path d="M68 80 L122 108 L104 126 Z"/>
+                  <path d="M12 122 L34 125 L34 186 Q34 192 40 192 L52 192 L62 170 L68 192 Q70 206 52 206 L28 206 Q12 206 12 190 Z"/>
+                  <path d="M156 108 L114 172 Q122 196 112 208 Q96 216 84 208 Q76 196 90 174 L92 152 L76 140 L98 144 Z"/>
+                  <path d="M168 122 L194 125 L190 174 Q188 204 166 218 L150 218 Q168 198 168 172 Z"/>
+                </g>
+              </svg>
+            </div>
+            <div class="resume-cover-footer">
+              <span class="resume-cover-title">{{ shortTitle(resumeBook.title) }}</span>
+            </div>
+          </div>
         </div>
       </div>
       <div class="resume-info">

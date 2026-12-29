@@ -737,8 +737,8 @@
   aspect-ratio: 2 / 3;
   border-radius: 3px 5px 5px 3px;
   overflow: hidden;
-  background: var(--cover-paper-0);
-  color: var(--cover-ink-0);
+  background: #ffffff;
+  color: #1f2329;
   box-shadow: var(--cover-shadow);
 }
 .resume-cover::after {
@@ -746,8 +746,8 @@
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  box-shadow: inset 0 0 0 1px var(--cover-edge);
-  background: linear-gradient(90deg, rgba(0, 0, 0, 0.12) 0, rgba(255, 255, 255, 0.14) 2.5%, transparent 6%);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0.09) 0, rgba(255, 255, 255, 0.16) 2.5%, transparent 6%);
 }
 .resume-cover img {
   width: 100%;
@@ -755,16 +755,49 @@
   object-fit: cover;
   display: block;
 }
+.resume-cover-uniform {
+  width: 100%;
+  height: 100%;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+}
+.resume-cover-art {
+  margin-left: 12.5%;
+  height: 68.5%;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.resume-cover-art svg {
+  width: 82%;
+  height: 86%;
+  display: block;
+}
+.resume-cover-uniform.palette-0 .resume-cover-art { background: linear-gradient(135deg, #7e8fff 0%, #b591ff 100%); }
+.resume-cover-uniform.palette-1 .resume-cover-art { background: linear-gradient(135deg, #ff9600 0%, #ffc416 100%); }
+.resume-cover-uniform.palette-2 .resume-cover-art { background: linear-gradient(135deg, #2ca4ff 0%, #2be0dc 100%); }
+.resume-cover-uniform.palette-3 .resume-cover-art { background: linear-gradient(135deg, #ff2b6f 0%, #ff8b6c 100%); }
+.resume-cover-uniform.palette-4 .resume-cover-art { background: linear-gradient(135deg, #ff6049 0%, #ff9950 100%); }
+.resume-cover-footer {
+  flex: 1;
+  padding: 5% 8% 7% 12.5%;
+  display: flex;
+  align-items: center;
+  text-align: left;
+}
 .resume-cover-title {
   display: -webkit-box;
-  -webkit-line-clamp: 5;
+  -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  padding: 10px 8px;
-  font-family: 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'STSong', serif;
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 1.4;
+  overflow-wrap: anywhere;
+  font-family: 'YouYuan', '幼圆', 'Yuanti SC', 'STYuanti', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  font-size: 9px;
+  font-weight: 400;
+  line-height: 1.3;
+  color: #1f2329;
 }
 .resume-info {
   flex: 1;
