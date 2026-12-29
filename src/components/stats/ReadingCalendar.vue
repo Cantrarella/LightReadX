@@ -310,8 +310,8 @@ h2 {
   background: var(--brand);
   opacity: 0;
 }
-.l1::before { opacity: 0.25; }
-.l2::before { opacity: 0.48; }
+.l1::before { opacity: 0.22; }
+.l2::before { opacity: 0.38; }
 .l3::before { opacity: 0.72; }
 .l4::before { opacity: 1; }
 
@@ -398,6 +398,10 @@ h2 {
   display: grid;
   place-items: center;
 }
+.mc-cell.l2 {
+  color: var(--text);
+}
+.mc-cell.l3,
 .mc-cell.l4 {
   color: var(--on-brand);
   font-weight: 600;

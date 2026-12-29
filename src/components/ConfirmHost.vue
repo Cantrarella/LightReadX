@@ -112,7 +112,7 @@ function duplicateReasonText(reason: 'content' | 'fileName' | 'title') {
   gap: 6px;
   padding: 10px 12px;
   border-radius: var(--radius);
-  background: var(--surface-1);
+  background: var(--surface-2);
   border: 1px solid var(--border);
 }
 .dup-row {

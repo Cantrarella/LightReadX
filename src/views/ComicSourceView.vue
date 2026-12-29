@@ -1390,7 +1390,7 @@ function openReader(chapter: ComicChapter) {
 }
 .result-cover, .detail-cover {
   position: relative; aspect-ratio: 3 / 4; border-radius: 10px; overflow: hidden;
-  background: var(--surface-2); border: 1px solid var(--line);
+  background: var(--surface-2); border: 1px solid var(--border);
 }
 .comic-state-pill {
   position: absolute; top: 6px; left: 6px;
@@ -1398,19 +1398,19 @@ function openReader(chapter: ComicChapter) {
   font-size: var(--fs-caption); font-weight: var(--fw-semibold); line-height: 1.2;
   color: var(--on-brand); backdrop-filter: blur(4px);
 }
-.comic-state-pill.is-done { background: color-mix(in srgb, var(--success) 88%, transparent); }
+.comic-state-pill.is-done { background: color-mix(in srgb, var(--success) 88%, transparent); color: var(--on-success); }
 .comic-state-pill.is-active { background: color-mix(in srgb, var(--brand) 90%, transparent); }
 .result-cover img, .detail-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .cover-placeholder { width: 100%; height: 100%; display: grid; place-items: center; color: var(--text-3); }
 .cover-placeholder svg { width: 38%; height: 38%; }
 .result-title { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .result-subtitle { font-size: 11px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.result-card:hover .result-title { color: var(--accent, currentColor); }
+.result-card:hover .result-title { color: var(--brand); }
 
 .empty {
   display: flex; flex-direction: column; align-items: center; text-align: center;
-  padding: 40px 16px; border: 1px dashed var(--line);
-  border-radius: var(--radius-lg, 14px); background: var(--surface-1);
+  padding: 40px 16px; border: 1px dashed var(--border);
+  border-radius: var(--radius-lg, 14px); background: var(--card);
 }
 .empty-icon { color: var(--text-3); width: 38px; height: 38px; margin-bottom: 12px; }
 .empty-icon svg { width: 100%; height: 100%; }
@@ -1441,11 +1441,11 @@ function openReader(chapter: ComicChapter) {
 .detail-desc { font-size: 13px; line-height: 1.7; color: var(--text-2); margin: 0 0 10px; max-height: 8.5em; overflow: hidden; }
 .title-meta { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
 .meta-pill {
-  border: 1px solid var(--line); background: var(--surface-2); color: var(--text-2);
+  border: 1px solid var(--border); background: var(--surface-2); color: var(--text-2);
   border-radius: 6px; padding: 3px 9px; font-size: 12px; cursor: default;
 }
 .meta-pill.clickable { cursor: pointer; }
-.meta-pill.clickable:hover { color: var(--text); border-color: var(--accent, currentColor); }
+.meta-pill.clickable:hover { color: var(--text); border-color: var(--brand); }
 .detail-stats { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--text-3); margin: 0 0 10px; }
 .detail-start { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
 .btn-fav { gap: 5px; }
@@ -1479,22 +1479,22 @@ function openReader(chapter: ComicChapter) {
 .fav-create-row .input { flex: 1; height: var(--control-h); padding: 0 10px; }
 .fav-modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 .meta-groups {
-  border: 1px solid var(--line); border-radius: var(--radius-lg, 14px);
-  padding: 12px 16px; margin: 0 0 20px; background: var(--surface-1);
+  border: 1px solid var(--border); border-radius: var(--radius-lg, 14px);
+  padding: 12px 16px; margin: 0 0 20px; background: var(--card);
 }
 .meta-group { display: flex; gap: 12px; align-items: flex-start; padding: 6px 0; }
 .meta-group-name { flex: none; width: 48px; font-size: 12px; color: var(--text-3); padding-top: 6px; }
 .chip-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip {
-  border: 1px solid var(--line); background: var(--surface-2); color: var(--text-2);
+  border: 1px solid var(--border); background: var(--surface-2); color: var(--text-2);
   border-radius: 999px; padding: 5px 12px; font-size: 12px; cursor: default;
 }
 .chip.clickable { cursor: pointer; }
-.chip.clickable:hover { color: var(--text); border-color: var(--accent, currentColor); }
-.chapter-list { border: 1px solid var(--line); border-radius: var(--radius-lg, 14px); overflow: hidden; }
+.chip.clickable:hover { color: var(--text); border-color: var(--brand); }
+.chapter-list { border: 1px solid var(--border); border-radius: var(--radius-lg, 14px); overflow: hidden; }
 .chapter-row {
   display: flex; align-items: center; gap: 10px; padding: 10px 14px;
-  border-bottom: 1px solid var(--line); background: var(--surface-1);
+  border-bottom: 1px solid var(--border); background: var(--card);
 }
 .chapter-row:last-child { border-bottom: 0; }
 .chapter-row.selectable { cursor: pointer; }

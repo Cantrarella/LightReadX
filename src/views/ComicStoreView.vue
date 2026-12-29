@@ -343,17 +343,17 @@ function openHome(entry: StoreEntry) {
 
 .filter-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 4px; }
 .chip {
-  border: 1px solid var(--line); background: var(--surface-1); color: var(--text-3);
+  border: 1px solid var(--border); background: var(--card); color: var(--text-3);
   border-radius: 999px; padding: 5px 13px; font-size: 12px; cursor: pointer;
 }
 .chip:hover { color: var(--text); }
-.chip.active { color: var(--text); border-color: var(--accent, currentColor); font-weight: 600; background: var(--surface-2); }
+.chip.active { color: var(--text); border-color: var(--brand); font-weight: 600; background: var(--surface-2); }
 
 .store-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 14px; margin-top: 16px; }
 .store-card {
   display: flex; flex-direction: column; gap: 14px; min-width: 0; overflow: hidden;
-  padding: 16px; border: 1px solid var(--line); border-radius: var(--radius-lg, 14px);
-  background: var(--surface-1);
+  padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-lg, 14px);
+  background: var(--card);
 }
 .store-top { display: flex; gap: 12px; align-items: flex-start; min-width: 0; }
 .store-icon { width: 40px; height: 40px; border-radius: 10px; object-fit: contain; background: var(--surface-2); flex: none; }
@@ -362,8 +362,8 @@ function openHome(entry: StoreEntry) {
 .store-meta { min-width: 0; flex: 1; }
 .store-name { font-size: 14px; font-weight: 650; display: flex; align-items: baseline; gap: 7px; flex-wrap: wrap; }
 .store-version { font-size: 11px; font-weight: 400; color: var(--text-3); }
-.store-badge { font-size: 11px; font-weight: 500; color: var(--text-3); border: 1px solid var(--line); border-radius: 999px; padding: 1px 7px; }
-.store-badge.update { color: var(--accent, currentColor); border-color: var(--accent, currentColor); }
+.store-badge { font-size: 11px; font-weight: 500; color: var(--text-3); border: 1px solid var(--border); border-radius: 999px; padding: 1px 7px; }
+.store-badge.update { color: var(--brand); border-color: var(--brand); }
 .store-desc { margin: 6px 0 0; font-size: 12px; line-height: 1.5; color: var(--text-3); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .store-sub { margin: 6px 0 0; font-size: 11px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .store-actions { display: flex; gap: 8px; align-items: center; }
@@ -371,14 +371,14 @@ function openHome(entry: StoreEntry) {
 .installed-label {
   display: inline-flex; align-items: center; justify-content: center; gap: 5px;
   flex: 1; color: var(--text-3); font-size: 12px;
-  padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius-pill, 999px);
+  padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-pill, 999px);
   background: var(--surface-2);
 }
 
 .empty {
   display: flex; flex-direction: column; align-items: center; text-align: center;
   padding: 40px 16px; margin-top: 16px;
-  border: 1px dashed var(--line); border-radius: var(--radius-lg, 14px); background: var(--surface-1);
+  border: 1px dashed var(--border); border-radius: var(--radius-lg, 14px); background: var(--card);
 }
 .empty-icon { color: var(--text-3); width: 38px; height: 38px; margin-bottom: 12px; }
 .empty-icon svg { width: 100%; height: 100%; }
@@ -387,7 +387,7 @@ function openHome(entry: StoreEntry) {
 
 /* ---- 订阅弹窗 ---- */
 .sub-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 18px; }
-.sub-row { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; }
+.sub-row { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; }
 .sub-row.is-disabled { opacity: 0.55; }
 .sub-meta { flex: 1; min-width: 0; }
 .sub-name { font-size: 13px; font-weight: 600; display: flex; align-items: baseline; gap: 7px; }

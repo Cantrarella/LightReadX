@@ -838,7 +838,7 @@
   top: 0;
   z-index: 2;
   padding: 7px 16px;
-  color: var(--text-3);
+  color: color-mix(in srgb, var(--reflow-fg) 65%, transparent);
   background: color-mix(in srgb, var(--reflow-bg) 92%, transparent);
   border-bottom: 1px solid color-mix(in srgb, var(--reflow-fg) 10%, transparent);
   font-size: 12px;
@@ -1048,7 +1048,7 @@
   border-bottom-width: 2px;
   border-radius: 6px;
   background: var(--bg);
-  color: var(--text-1);
+  color: var(--text);
   font: 600 11px/1.35 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   text-align: center;
   white-space: nowrap;
@@ -1946,7 +1946,7 @@
 }
 .pm-switch button.active {
   background: var(--brand);
-  color: #fff;
+  color: var(--on-brand);
 }
 .pt-busy {
   font-size: 12px;

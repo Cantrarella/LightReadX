@@ -338,7 +338,7 @@ onBeforeUnmount(() => {
   color: var(--text-3);
 }
 .nav:hover {
-  background: rgba(29, 33, 41, 0.1);
+  background: color-mix(in srgb, var(--text) 8%, transparent);
   color: var(--text) !important;
 }
 .nav.prev {

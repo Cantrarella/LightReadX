@@ -226,7 +226,7 @@ watch(() => props.coverSrc, src => {
 .lr-quick-fav-btn.is-favorited {
   background: color-mix(in srgb, var(--warning) 92%, transparent);
   border-color: color-mix(in srgb, #fff 40%, transparent);
-  color: #ffffff;
+  color: var(--on-warning);
 }
 .lr-quick-fav-btn.is-favorited:hover:not(:disabled) {
   background: var(--warning);

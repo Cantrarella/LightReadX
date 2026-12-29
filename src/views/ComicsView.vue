@@ -1352,7 +1352,7 @@ async function updateAllPlugins() {
   border-bottom: 2px solid transparent; margin-bottom: -1px;
 }
 .comic-tab:hover { color: var(--text); }
-.comic-tab.active { color: var(--text); border-bottom-color: var(--accent, currentColor); font-weight: 600; }
+.comic-tab.active { color: var(--text); border-bottom-color: var(--brand); font-weight: 600; }
 .tab-count { font-size: var(--fs-xs); color: var(--text-3); background: var(--surface-2); border-radius: 999px; padding: 1px 7px; }
 .section-title { font-size: var(--fs-md); font-weight: 600; margin: 18px 0 14px; color: var(--text-2); }
 .section-head { display: flex; align-items: center; gap: 10px; }
@@ -1390,8 +1390,8 @@ async function updateAllPlugins() {
 .source-name { font-size: var(--fs-base); font-weight: 600; display: flex; align-items: baseline; gap: 7px; flex-wrap: wrap; }
 .source-version { font-size: var(--fs-xs); font-weight: 400; color: var(--text-3); }
 .source-badge { font-size: var(--fs-xs); font-weight: 500; color: var(--text-3); border: 1px solid var(--border); border-radius: 999px; padding: 1px 7px; }
-.source-update-badge { color: var(--accent, currentColor); border-color: var(--accent, currentColor); }
-.btn-update { color: var(--accent, currentColor); }
+.source-update-badge { color: var(--brand); border-color: var(--brand); }
+.btn-update { color: var(--brand); }
 .source-desc { margin: 5px 0 0; font-size: var(--fs-xs); line-height: 1.5; color: var(--text-3); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .source-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .source-actions .btn { flex: 1; white-space: nowrap; }
@@ -1400,7 +1400,7 @@ async function updateAllPlugins() {
 .install-dialog { padding: 16px 20px 20px; }
 .install-tabs { display: flex; gap: 6px; margin-bottom: 18px; border-bottom: 1px solid var(--border); }
 .install-tabs button { border: 0; background: none; color: var(--text-3); padding: 8px 14px; font-size: 13px; cursor: pointer; border-bottom: 2px solid transparent; }
-.install-tabs button.active { color: var(--text); border-bottom-color: var(--accent, currentColor); font-weight: 600; }
+.install-tabs button.active { color: var(--text); border-bottom-color: var(--brand); font-weight: 600; }
 .install-body { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
 .install-body .btn { width: 100%; }
 .install-input { padding-left: 12px; }
@@ -1724,7 +1724,7 @@ async function updateAllPlugins() {
   max-width: 56px;
   height: 4px;
   border-radius: var(--radius-pill);
-  background: var(--surface-2);
+  background: var(--surface-3);
   overflow: hidden;
 }
 .series-ch-bar > i {

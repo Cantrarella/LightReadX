@@ -286,8 +286,8 @@ function updateField(target: Record<string, unknown>, key: string, event: Event)
   border-radius: 8px; background: var(--surface-2);
 }
 .panel {
-  border: 1px solid var(--border, var(--surface-2)); border-radius: 12px;
-  padding: 18px 20px; margin-bottom: 16px; background: var(--surface);
+  border: 1px solid var(--border); border-radius: 12px;
+  padding: 18px 20px; margin-bottom: 16px; background: var(--card);
 }
 .panel-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
 .panel-title { font-size: 15px; font-weight: 600; margin: 0; flex: 1; }
@@ -302,8 +302,8 @@ function updateField(target: Record<string, unknown>, key: string, event: Event)
 .field-desc { display: block; margin-top: 4px; font-size: 12px; }
 .input {
   width: 100%; max-width: 420px; height: var(--control-h); padding: 0 10px; font-size: var(--fs-small);
-  border: 1px solid var(--border, var(--surface-2)); border-radius: var(--radius-sm);
-  background: var(--bg); color: var(--text);
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background-color: var(--bg); color: var(--text);
 }
 select.input {
   padding-right: 30px;

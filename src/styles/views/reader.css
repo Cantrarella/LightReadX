@@ -168,7 +168,7 @@
   color: var(--text-3);
 }
 .nav:hover {
-  background: rgba(29, 33, 41, 0.08);
+  background: color-mix(in srgb, var(--text) 8%, transparent);
   color: var(--text) !important;
 }
 .nav.prev {
@@ -518,6 +518,8 @@
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 8px 10px;
+  background: var(--bg);
+  color: var(--text);
   font-size: 13px;
   resize: vertical;
   outline: none;
@@ -879,6 +881,8 @@
 }
 .search-item mark {
   background: #ffe58f;
+  color: #1d2129;
+  padding: 0 2px;
   border-radius: 2px;
 }
 .seg {

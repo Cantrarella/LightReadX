@@ -655,7 +655,7 @@ const statusText = computed(() => {
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: var(--card);
+  background: #ffffff;
   box-shadow: var(--shadow-sm);
   transition: transform var(--dur) var(--ease);
 }
@@ -664,6 +664,7 @@ const statusText = computed(() => {
 }
 .am-switch input:checked + .am-switch-track::after {
   transform: translateX(16px);
+  background: var(--on-brand);
 }
 .am-switch input:focus-visible + .am-switch-track {
   box-shadow: var(--ring);

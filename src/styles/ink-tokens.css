@@ -45,7 +45,12 @@
   --bg: var(--ink-frame); --card: var(--ink-frame); --surface-2: #1c1c1f; --surface-3: #323236;
   --text: #ffffff; --text-2: #a4a4a9; --text-3: #929297;
   --border: #232326; --border-strong: #434348;
-  --success: #ffffff; --success-soft: rgba(255, 255, 255, 0.13);
+  --success: #ffffff; --on-success: #0a0a0b; --success-soft: rgba(255, 255, 255, 0.13);
+  --btn-bg: rgba(255, 255, 255, 0.1);
+  --btn-bg-hover: rgba(255, 255, 255, 0.18);
+  --btn-border: rgba(255, 255, 255, 0.16);
+  --btn-border-hover: rgba(255, 255, 255, 0.28);
+  --btn-shadow: none;
   --seg-active: #323236;
   color: var(--text);
 }
@@ -59,7 +64,12 @@
     --bg: var(--ink-frame); --card: var(--ink-frame); --surface-2: #1c1c1f; --surface-3: #323236;
     --text: #ffffff; --text-2: #a4a4a9; --text-3: #929297;
     --border: #232326; --border-strong: #434348;
-    --success: #ffffff; --success-soft: rgba(255, 255, 255, 0.13);
+    --success: #ffffff; --on-success: #0a0a0b; --success-soft: rgba(255, 255, 255, 0.13);
+    --btn-bg: rgba(255, 255, 255, 0.1);
+    --btn-bg-hover: rgba(255, 255, 255, 0.18);
+    --btn-border: rgba(255, 255, 255, 0.16);
+    --btn-border-hover: rgba(255, 255, 255, 0.28);
+    --btn-shadow: none;
     --seg-active: #323236;
     color: var(--text);
   }

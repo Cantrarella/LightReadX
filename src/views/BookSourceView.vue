@@ -1578,8 +1578,8 @@ function doImport(text: string): boolean {
   --r-border: rgba(15, 23, 42, 0.08);
   --r-btn-bg: rgba(15, 23, 42, 0.05);
   --r-btn-hover: rgba(15, 23, 42, 0.09);
-  --r-accent: var(--brand, #0066cf);
-  --r-accent-soft: color-mix(in srgb, var(--brand, #0066cf) 12%, transparent);
+  --r-accent: #0066cf;
+  --r-accent-soft: rgba(0, 102, 207, 0.12);
 }
 
 [data-reader-theme="warm"] {
@@ -2604,37 +2604,73 @@ function doImport(text: string): boolean {
   font-variant-numeric: tabular-nums;
 }
 
-.reader-toc-drawer {
+.side-drawer.reader-toc-drawer {
   background: var(--r-paper);
   color: var(--r-text);
   border-left-color: var(--r-border);
 }
 
-.reader-toc-drawer .drawer-head,
-.reader-toc-drawer .drawer-toolbar {
+.side-drawer.reader-toc-drawer .drawer-head,
+.side-drawer.reader-toc-drawer .drawer-toolbar {
   border-bottom-color: var(--r-border);
 }
 
-.reader-toc-drawer .drawer-head-sub,
-.reader-toc-drawer .ch-idx {
+.side-drawer.reader-toc-drawer .drawer-head h3 {
+  color: var(--r-text);
+}
+
+.side-drawer.reader-toc-drawer .drawer-head-sub,
+.side-drawer.reader-toc-drawer .ch-idx {
   color: var(--r-muted);
 }
 
-.reader-toc-drawer .drawer-filter-input {
+.side-drawer.reader-toc-drawer .btn {
+  background: var(--r-btn-bg);
+  border-color: var(--r-border);
+  color: var(--r-text);
+  box-shadow: none;
+}
+
+.side-drawer.reader-toc-drawer .btn:hover:not(:disabled) {
+  background: var(--r-btn-hover);
+  border-color: var(--r-border);
+  color: var(--r-text);
+}
+
+.side-drawer.reader-toc-drawer .btn-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--r-muted);
+}
+
+.side-drawer.reader-toc-drawer .btn-ghost:hover:not(:disabled) {
+  background: var(--r-btn-bg);
+  color: var(--r-text);
+}
+
+.side-drawer.reader-toc-drawer .drawer-filter-input {
   background: var(--r-bg);
   color: var(--r-text);
   border-color: var(--r-border);
 }
 
-.reader-toc-drawer .drawer-ch-item {
+.side-drawer.reader-toc-drawer .drawer-filter-input::placeholder {
+  color: var(--r-muted);
+}
+
+.side-drawer.reader-toc-drawer .empty-inline {
+  color: var(--r-muted);
+}
+
+.side-drawer.reader-toc-drawer .drawer-ch-item {
   color: var(--r-text);
 }
 
-.reader-toc-drawer .drawer-ch-item:hover {
+.side-drawer.reader-toc-drawer .drawer-ch-item:hover {
   background: var(--r-btn-bg);
 }
 
-.reader-toc-drawer .drawer-ch-item.active {
+.side-drawer.reader-toc-drawer .drawer-ch-item.active {
   background: var(--r-accent-soft);
   color: var(--r-accent);
 }

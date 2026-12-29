@@ -1385,7 +1385,7 @@ onBeforeUnmount(() => {
 .rm-segmented button {
   flex: 1; padding: 8px 10px; font-size: var(--fs-sm); cursor: pointer;
   border: 1px solid var(--border); border-radius: var(--radius);
-  background: var(--surface-1); color: var(--text-2);
+  background: var(--card); color: var(--text-2);
 }
 .rm-segmented button.active {
   border-color: var(--brand); background: var(--brand-soft); color: var(--brand); font-weight: 600;
@@ -1404,10 +1404,10 @@ onBeforeUnmount(() => {
 }
 .rm-switch-track::after {
   content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px;
-  border-radius: 50%; background: var(--card); box-shadow: var(--shadow-sm);
+  border-radius: 50%; background: #ffffff; box-shadow: var(--shadow-sm);
   transition: transform var(--dur) var(--ease);
 }
 .rm-switch input:checked + .rm-switch-track { background: var(--brand); }
-.rm-switch input:checked + .rm-switch-track::after { transform: translateX(16px); }
+.rm-switch input:checked + .rm-switch-track::after { transform: translateX(16px); background: var(--on-brand); }
 .rm-hint { margin: 0; font-size: var(--fs-xs); color: var(--text-3); line-height: 1.5; border-top: 1px solid var(--border); padding-top: 10px; }
 </style>
