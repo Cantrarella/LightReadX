@@ -88,9 +88,9 @@ const MODEL_MIRROR_URLS: &[&str] = &[
     "https://gitcode.com/langgpt/LightRead/releases/download/tts-models/kokoro-multi-lang-v1_1.tar.bz2",
 ];
 
-/// GitHub release 资产公布的摘要与大小 (2026-10-05 经 GitHub API 核对)
-const MODEL_SHA256: &str = "a3f4c73d043860e3fd2e5b06f36795eb81de0fc8e8de6df703245edddd87dbad";
-const MODEL_SIZE: u64 = 364_816_464;
+/// GitHub release 资产公布的摘要与大小 (2026-12-30 实测核对新版 kokoro-multi-lang-v1_1.tar.bz2)
+const MODEL_SHA256: &str = "6875844c082121da6e448dcb1e7f22f579042589e48611907a7d4913e88bed62";
+const MODEL_SIZE: u64 = 364_828_737;
 
 pub(crate) use crate::model_download::{download_routes, Route};
 use crate::model_download::{download_file, normalize_proxy};
@@ -138,21 +138,19 @@ fn model_root(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(dir.join(MODEL_DIR))
 }
 
-/// 关键文件及其大小 (2026-10-05 从模型包实测)。只看「文件存在」不够: 解压被打断 (关闭应用、
-/// 杀毒软件锁文件、磁盘满) 会留下截断的 model.onnx, 原生库加载它时会直接结束进程 (闪退),
-/// 而且每次启动预加载都会再闪退一次。大小不对就当作没装好, 重新下载 / 解压。
+/// 关键文件及其最小完整体积下限: 既能拦截解压中断/截断留下的坏文件，又不会因上游微调词典导致精确字节校验误判。
 const REQUIRED_FILES: &[(&str, u64)] = &[
-    ("model.onnx", 325_631_784),
-    ("voices.bin", 53_790_720),
-    ("tokens.txt", 1_111),
-    ("lexicon-zh.txt", 2_119_465),
-    ("lexicon-us-en.txt", 5_956_885),
+    ("model.onnx", 300_000_000),
+    ("voices.bin", 50_000_000),
+    ("tokens.txt", 1_000),
+    ("lexicon-zh.txt", 2_000_000),
+    ("lexicon-us-en.txt", 5_000_000),
 ];
 
 fn model_ready(root: &Path) -> bool {
     REQUIRED_FILES
         .iter()
-        .all(|(name, size)| std::fs::metadata(root.join(name)).map(|m| m.len() == *size).unwrap_or(false))
+        .all(|(name, min_size)| std::fs::metadata(root.join(name)).map(|m| m.len() >= *min_size).unwrap_or(false))
         && root.join("espeak-ng-data").is_dir()
 }
 
