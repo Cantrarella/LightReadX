@@ -289,7 +289,7 @@ function onKeydown(e: KeyboardEvent) {
           </div>
           <template v-if="glassShelf">
             <span
-              v-if="!uniformCover || (progress != null && progress > 0)"
+              v-if="!selectable && (!uniformCover || (progress != null && progress > 0))"
               class="shelf-status-pill"
               :class="progress != null && progress >= 99 ? 'is-done' : progress != null && progress > 0 ? 'is-reading' : 'is-unread'"
               aria-hidden="true"
