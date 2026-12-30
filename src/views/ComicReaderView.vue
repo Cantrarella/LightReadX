@@ -18,6 +18,8 @@ import { useReadingTimer } from '../composables/useReadingTimer'
 import { useAmbient } from '../services/ambient'
 import AmbientPanel from '../components/AmbientPanel.vue'
 import { setWindowFullscreen } from '../services/windowChrome'
+import { resolvedTheme, setPageTheme } from '../services/appearance'
+import { setPageBarsDark } from '../services/systemBars'
 import { openLocalComicArchive, type LocalComicArchive } from '../services/comicLocal'
 import { findLocalComicSeries } from '../services/comicSeries'
 import { comicLocationOf, comicProgressOf, comicResumeIndex } from '../services/comicProgress'
@@ -34,6 +36,23 @@ const route = useRoute()
 const router = useRouter()
 const settings = useSettings()
 const library = useLibrary()
+
+/** 漫画阅读器独立深浅主题: 支持在浅色全局主题下单独以深色背景看漫画 */
+const comicDark = computed(() =>
+  settings.comicReader.theme === 'dark'
+    || (settings.comicReader.theme === 'auto' && resolvedTheme.value === 'dark'),
+)
+function toggleComicTheme() {
+  settings.comicReader.theme = comicDark.value ? 'light' : 'dark'
+}
+watch(
+  comicDark,
+  dark => {
+    setPageBarsDark(dark)
+    setPageTheme(dark ? 'dark' : 'light')
+  },
+  { immediate: true },
+)
 
 /** 本地漫画模式: /read/comic-local/:id 无 uuid/comicId/chapterId 三段 */
 const isLocal = computed(() => route.path.startsWith('/read/comic-local'))
@@ -829,6 +848,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   unmounted = true
+  setPageTheme(null)
   window.clearTimeout(barsTimer)
   stopTurnAnim()
   // 离开阅读器: 防抖中的进度立刻落库, 不然最后几页会漏记
@@ -885,6 +905,10 @@ onBeforeUnmount(() => {
       </button>
       <button class="icon-btn" :class="{ 'auto-on': readerModeOpen }" :title="t('comics.readerMode')" @click="toggleReaderMode">
         <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20zm0 2a8 8 0 1 0 0 16 8 8 0 0 0 0-16zm-1.8 4.4 5.4 3.1a.6.6 0 0 1 0 1l-5.4 3.1a.6.6 0 0 1-.9-.5V8.9a.6.6 0 0 1 .9-.5z"/></svg>
+      </button>
+      <button class="icon-btn" :title="comicDark ? '切换浅色背景' : '切换深色背景'" :aria-label="comicDark ? '切换浅色背景' : '切换深色背景'" @click="toggleComicTheme">
+        <svg v-if="comicDark" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 4V2m0 20v-2m8-8h2M2 12h2m13.66-5.66 1.41-1.41M4.93 19.07l1.41-1.41m11.32 1.41 1.41 1.41M4.93 4.93l1.41 1.41M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0z"/></svg>
+        <svg v-else viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
       </button>
       <button class="icon-btn" :class="{ 'auto-on': isFullscreen }" :title="isFullscreen ? t('reader.exitFullscreen') : t('reader.fullscreen')" @click="toggleFullscreen">
         <svg v-if="!isFullscreen" viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M4 9a1 1 0 0 1-1-1V5a2 2 0 0 1 2-2h3a1 1 0 0 1 0 2H5v3a1 1 0 0 1-1 1zm16 0a1 1 0 0 1-1-1V5h-3a1 1 0 1 1 0-2h3a2 2 0 0 1 2 2v3a1 1 0 0 1-1 1zM4 15a1 1 0 0 1 1 1v3h3a1 1 0 1 1 0 2H5a2 2 0 0 1-2-2v-3a1 1 0 0 1 1-1zm16 0a1 1 0 0 1 1 1v3a2 2 0 0 1-2 2h-3a1 1 0 1 1 0-2h3v-3a1 1 0 0 1 1-1z"/></svg>
@@ -977,15 +1001,31 @@ onBeforeUnmount(() => {
         <button class="icon-btn" :disabled="(currentSpread[0] ?? pageIndex) <= 0" @click="goPage(-1)">
           <svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M15 6l-6 6 6 6z"/></svg>
         </button>
-        <input
-          class="progress-slider"
-          type="range"
-          min="0"
-          :max="Math.max(total - 1, 0)"
-          :value="pageIndex"
-          :disabled="total <= 1"
-          @input="setPage(Number(($event.target as HTMLInputElement).value))"
-        />
+        <div class="progress-slider-wrap" :class="{ disabled: total <= 1 }">
+          <div class="progress-slider-track" aria-hidden="true">
+            <div class="progress-slider-fill" :style="{ width: `${total > 1 ? (pageIndex / (total - 1)) * 100 : 0}%` }" />
+          </div>
+          <div
+            class="progress-slider-thumb"
+            :style="{ left: `${total > 1 ? (pageIndex / (total - 1)) * 100 : 0}%` }"
+            aria-hidden="true"
+          />
+          <div
+            v-if="total > 1"
+            class="progress-slider-tip"
+            :style="{ left: `clamp(36px, ${(pageIndex / (total - 1)) * 100}%, calc(100% - 36px))` }"
+            aria-hidden="true"
+          >{{ pageIndex + 1 }} / {{ total }}</div>
+          <input
+            class="progress-slider"
+            type="range"
+            min="0"
+            :max="Math.max(total - 1, 0)"
+            :value="pageIndex"
+            :disabled="total <= 1"
+            @input="setPage(Number(($event.target as HTMLInputElement).value))"
+          />
+        </div>
         <button class="icon-btn" :disabled="(currentSpread[currentSpread.length - 1] ?? pageIndex) >= total - 1" @click="goPage(1)">
           <svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M9 6l6 6-6 6z"/></svg>
         </button>
@@ -1318,10 +1358,85 @@ onBeforeUnmount(() => {
 .long-page { width: min(100%, 900px); }
 .long-page img { display: block; width: 100%; height: auto; }
 
-/* ---- 底栏进度 ---- */
+/* ---- 底栏进度（方案 A: 极简细线 + 悬停微浮圆点 + 页码气泡） ---- */
 .progress-row { flex: 1; display: flex; align-items: center; gap: 6px; min-width: 0; }
-.progress-slider { flex: 1; accent-color: var(--brand); height: 4px; cursor: pointer; }
-.progress-slider:disabled { opacity: 0.4; }
+.progress-slider-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  display: flex;
+  align-items: center;
+}
+.progress-slider-wrap.disabled { opacity: 0.4; }
+.progress-slider-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 3px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--text) 16%, transparent);
+  overflow: hidden;
+  pointer-events: none;
+  transition: height var(--dur-fast) var(--ease);
+}
+.progress-slider-wrap:not(.disabled):hover .progress-slider-track,
+.progress-slider-wrap:not(.disabled):focus-within .progress-slider-track {
+  height: 5px;
+}
+.progress-slider-fill {
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--brand);
+}
+.progress-slider-thumb {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  border-radius: var(--radius-pill);
+  background: var(--card);
+  border: 2px solid var(--brand);
+  box-shadow: var(--shadow-sm);
+  transform: translateX(-50%) scale(0.92);
+  pointer-events: none;
+  transition: transform var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+}
+.progress-slider-wrap:not(.disabled):hover .progress-slider-thumb,
+.progress-slider-wrap:not(.disabled):focus-within .progress-slider-thumb {
+  transform: translateX(-50%) scale(1.15);
+  box-shadow: var(--ring);
+}
+.progress-slider-tip {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  transform: translateX(-50%) translateY(4px);
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--text);
+  color: var(--bg);
+  font-size: var(--fs-caption);
+  font-weight: var(--fw-semibold);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+}
+.progress-slider-wrap:not(.disabled):hover .progress-slider-tip,
+.progress-slider-wrap:not(.disabled):focus-within .progress-slider-tip {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+.progress-slider {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 28px;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.progress-slider:disabled { cursor: default; }
 
 /* ---- 目录抽屉 ---- */
 .toc {

@@ -1095,6 +1095,19 @@ input[type='range'] {
   margin-top: calc(var(--page-top) + 64px);
   margin-bottom: 8px;
 }
+/* 书源在线阅读等全沉浸模式: 滚动容器与滚动条轨道跟随当前阅读纸色，避免全局浅色主题下右侧出现白条 */
+.shell.immersive > .main {
+  background: var(--reader-chrome-bg, var(--bg));
+}
+.shell.immersive > .main::-webkit-scrollbar-track {
+  background: var(--reader-chrome-bg, transparent);
+}
+.shell.immersive > .main::-webkit-scrollbar-thumb {
+  background-color: color-mix(in srgb, var(--reader-chrome-fg, var(--text)) 26%, transparent);
+}
+.shell.immersive > .main::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--reader-chrome-fg, var(--text)) 42%, transparent);
+}
 ::-webkit-scrollbar-thumb {
   border-radius: 999px;
   border: 2px solid transparent;

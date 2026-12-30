@@ -3259,6 +3259,14 @@ onBeforeUnmount(() => {
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M18.7 5.3a1 1 0 0 1 0 1.4L13.42 12l5.3 5.3a1 1 0 0 1-1.42 1.4l-6-6a1 1 0 0 1 0-1.4l6-6a1 1 0 0 1 1.42 0zM7 5a1 1 0 0 1 1 1v12a1 1 0 1 1-2 0V6a1 1 0 0 1 1-1z"/></svg>
         </button>
         <div class="slider-wrap">
+          <div class="slider-track" aria-hidden="true">
+            <div class="slider-fill" :style="{ width: `${(slidePreview ? slidePreview.fraction : fraction) * 100}%` }" />
+          </div>
+          <div
+            class="slider-thumb"
+            :style="{ left: `${(slidePreview ? slidePreview.fraction : fraction) * 100}%` }"
+            aria-hidden="true"
+          />
           <input
             class="slider"
             type="range"

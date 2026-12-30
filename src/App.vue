@@ -742,6 +742,7 @@ const settingsNav = { path: '/settings', labelKey: 'nav.settings', icon: 'M9 3h6
 
 .immersive .main {
   overflow: hidden;
+  scrollbar-gutter: auto;
 }
 
 /* 书源等纵向滚动式沉浸阅读页：允许 .main 纵向滚动，同时保持无侧栏沉浸壳 */

@@ -169,6 +169,8 @@ export interface ComicReaderPrefs {
   trimMargins: boolean
   /** 竖屏自动拆分双页 */
   splitDoublePage: boolean
+  /** 漫画阅读器独立深浅主题: 'auto' 跟随全局, 'dark' 深色, 'light' 浅色 */
+  theme: 'auto' | 'dark' | 'light'
 }
 
 /** 结构版本: 修正历史默认值时递增 */
@@ -509,6 +511,7 @@ const defaults: SettingsState = {
     spreadMode: 'auto',
     trimMargins: false,
     splitDoublePage: true,
+    theme: 'auto',
   },
 }
 
@@ -594,6 +597,9 @@ function load(): SettingsState {
     merged.cloudTtsKeys = normalizeCloudKeys(merged.cloudTtsKeys)
     if (!['slide', 'cover', 'flip', 'instant'].includes(merged.comicReader.turnEffect)) {
       merged.comicReader.turnEffect = 'slide'
+    }
+    if (!['auto', 'dark', 'light'].includes(merged.comicReader.theme)) {
+      merged.comicReader.theme = 'auto'
     }
     // v2: PDF 阅读默认翻页+适高 (纠正早期版本持久化下来的滚动模式)
     if ((saved.version ?? 1) < 2) {
