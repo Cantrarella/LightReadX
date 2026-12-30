@@ -365,9 +365,6 @@ html.lr-chrome .shell:not(.immersive) .main {
   html.lr-chrome .sidebar .nav-item {
     height: var(--control-h);
   }
-  html.lr-chrome .sidebar .nav-item:hover {
-    background: color-mix(in srgb, var(--text) 6%, transparent);
-  }
   html.lr-chrome .sidebar .nav-item.router-link-active svg {
     color: var(--brand);
   }

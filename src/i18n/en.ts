@@ -178,6 +178,7 @@ export default {
   'downloads.comicChaptersCount': '{count} chapters',
   'downloads.clearFailed': 'Clear failed',
   'downloads.clearDone': 'Clear completed',
+  'downloads.clearDoneConfirm': 'Clear {count} completed download records? (Only removes list history; downloaded files stay in your library.)',
   'downloads.clearWithFiles': 'Clear & delete files',
   'downloads.clearWithFilesTitle': 'Delete downloaded files',
   'downloads.clearWithFilesConfirm': 'This will delete {count} downloaded comic files (removed from library, cannot be undone). Continue?',

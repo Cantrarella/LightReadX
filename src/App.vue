@@ -152,7 +152,16 @@ async function handleSidebarUpdate() {
   }
 }
 
+function onGlobalContextMenu(e: MouseEvent) {
+  if (e.defaultPrevented) return
+  const target = e.target as HTMLElement | null
+  if (target?.closest('input, textarea, [contenteditable="true"], [contenteditable=""]')) return
+  if (window.getSelection?.()?.toString().trim()) return
+  e.preventDefault()
+}
+
 onMounted(async () => {
+  window.addEventListener('contextmenu', onGlobalContextMenu)
   void initWindowChrome()
   // 恢复上次没跑完的下载任务 (会被标成「已中断」, 可在下载页重试)
   initDownloads()
@@ -189,6 +198,7 @@ async function recoverFromLocalTtsCrash() {
   toast(t('tts.localCrashedRecovered'), 'error', 12000)
 }
 onBeforeUnmount(() => {
+  window.removeEventListener('contextmenu', onGlobalContextMenu)
   stopNativeDrop?.()
   stopExternalOpen?.()
   stopSyncWatch?.()
@@ -267,7 +277,7 @@ const settingsNav = { path: '/settings', labelKey: 'nav.settings', icon: 'M9 3h6
               :key="n.path"
               :to="n.path === '/comic-sources' ? lastComicSourcesPath : n.path"
               class="nav-item"
-              :title="t(n.labelKey)"
+              :title="sidebarCollapsed ? t(n.labelKey) : undefined"
             >
               <svg class="nav-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
                 <path :d="n.icon" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
@@ -287,7 +297,7 @@ const settingsNav = { path: '/settings', labelKey: 'nav.settings', icon: 'M9 3h6
           </template>
         </nav>
         <div class="sidebar-bottom">
-          <router-link :to="settingsNav.path" class="nav-item sidebar-settings" :class="{ 'has-update': showSidebarUpdate }" :title="t(settingsNav.labelKey)">
+          <router-link :to="settingsNav.path" class="nav-item sidebar-settings" :class="{ 'has-update': showSidebarUpdate }" :title="sidebarCollapsed ? t(settingsNav.labelKey) : undefined">
             <span class="sidebar-settings-icon">
               <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
                 <path :d="settingsNav.icon" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
@@ -412,13 +422,16 @@ const settingsNav = { path: '/settings', labelKey: 'nav.settings', icon: 'M9 3h6
   justify-content: center;
   padding: 0;
 }
+.sidebar.collapsed .nav-item:hover {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
 .sidebar.collapsed .nav-item.router-link-active {
   background: rgba(168, 212, 255, 0.35);
 }
 :where(:root[data-theme='dark']) .sidebar.collapsed .nav-item.router-link-active {
   background: rgba(96, 178, 255, 0.24);
 }
-.sidebar.collapsed .nav-item.router-link-active::before {
+.sidebar.collapsed .nav-item::before {
   display: none;
 }
 .sidebar.collapsed .nav-icon,
@@ -497,13 +510,48 @@ const settingsNav = { path: '/settings', labelKey: 'nav.settings', icon: 'M9 3h6
     background var(--dur-fast) var(--ease),
     color var(--dur-fast) var(--ease);
 }
+.nav-item::before {
+  content: '';
+  position: absolute;
+  inset: -3px -10px -3px 0;
+  max-width: 210px;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(
+    90deg,
+    rgba(148, 163, 184, 0.26) 0%,
+    rgba(148, 163, 184, 0.14) 55%,
+    rgba(148, 163, 184, 0.03) 92%,
+    transparent 100%
+  );
+  -webkit-mask-image: url('./assets/sidebar-brush-mask.png');
+  mask-image: url('./assets/sidebar-brush-mask.png');
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+:where(:root[data-theme='dark']) .nav-item::before {
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.12) 0%,
+    rgba(255, 255, 255, 0.06) 55%,
+    rgba(255, 255, 255, 0.01) 92%,
+    transparent 100%
+  );
+}
 .nav-item:hover {
-  background: var(--surface-2);
+  background: transparent;
   color: var(--text);
   text-decoration: none;
 }
+.nav-item:hover::before {
+  opacity: 1;
+}
 .nav-item:active {
-  background: var(--surface-3);
+  background: transparent;
 }
 .nav-item:focus-visible {
   outline: none;
@@ -518,12 +566,7 @@ const settingsNav = { path: '/settings', labelKey: 'nav.settings', icon: 'M9 3h6
   color: var(--brand);
 }
 .nav-item.router-link-active::before {
-  content: '';
-  position: absolute;
-  inset: -3px -10px -3px 0;
-  max-width: 210px;
-  z-index: -1;
-  pointer-events: none;
+  opacity: 1;
   background: linear-gradient(
     90deg,
     rgba(168, 212, 255, 0.72) 0%,
@@ -531,12 +574,6 @@ const settingsNav = { path: '/settings', labelKey: 'nav.settings', icon: 'M9 3h6
     rgba(215, 237, 255, 0.08) 92%,
     transparent 100%
   );
-  -webkit-mask-image: url('./assets/sidebar-brush-mask.png');
-  mask-image: url('./assets/sidebar-brush-mask.png');
-  -webkit-mask-size: 100% 100%;
-  mask-size: 100% 100%;
-  -webkit-mask-repeat: no-repeat;
-  mask-repeat: no-repeat;
 }
 :where(:root[data-theme='dark']) .nav-item.router-link-active::before {
   background: linear-gradient(
@@ -577,7 +614,6 @@ const settingsNav = { path: '/settings', labelKey: 'nav.settings', icon: 'M9 3h6
   box-sizing: border-box;
   width: 100%;
   height: 40px;
-  overflow: hidden;
 }
 .sidebar-settings.has-update {
   padding-right: 40px;

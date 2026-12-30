@@ -118,6 +118,9 @@ async function clearOnly(only: 'failed' | 'done' | 'all') {
   if (only === 'all') {
     const ok = await askConfirm(t('downloads.clearAllConfirm'), { confirmLabel: t('downloads.clearAll') })
     if (!ok) return
+  } else if (only === 'done') {
+    const ok = await askConfirm(t('downloads.clearDoneConfirm', { count: doneList.value.length }), { confirmLabel: t('downloads.clearDone') })
+    if (!ok) return
   }
   await clearFinished(only)
   toast(t('downloads.cleared'), 'success')
@@ -402,7 +405,7 @@ async function openFolder(task: DownloadTask) {
               ? t('downloads.exportSelectedCountAs', { format: exportFormat.toUpperCase(), count: selectedBookIds().length })
               : t('downloads.exportSelectedAs', { format: exportFormat.toUpperCase() }) }}
           </button>
-          <button class="btn btn-sm btn-ghost" @click="clearOnly('done')">{{ t('downloads.clearDone') }}</button>
+          <button class="btn btn-sm" @click="clearOnly('done')">{{ t('downloads.clearDone') }}</button>
           <button class="btn btn-sm btn-danger" @click="clearDoneWithFiles">{{ t('downloads.clearWithFiles') }}</button>
         </div>
       </div>
