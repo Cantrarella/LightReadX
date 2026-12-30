@@ -808,21 +808,6 @@ async function updateAllPlugins() {
         {{ t('comics.store') }}
       </button>
       <template v-if="activeTab === 'local'">
-        <AppSelect v-if="localComics.length" v-model="sortBy" class="sort-select" :aria-label="t('common.sortBy')">
-          <option value="recent">{{ t('library.sortRecent') }}</option>
-          <option value="added">{{ t('library.sortAdded') }}</option>
-          <option value="title">{{ t('library.sortTitle') }}</option>
-          <option value="author">{{ t('library.sortAuthor') }}</option>
-        </AppSelect>
-        <button
-          v-if="localComics.length"
-          class="btn"
-          :class="manageMode ? 'btn-primary' : 'btn-ghost'"
-          :aria-pressed="manageMode"
-          @click="toggleManage"
-        >
-          {{ manageMode ? t('common.done') : t('library.manage') }}
-        </button>
         <button class="btn btn-primary" :disabled="importing" @click="fileInput?.click()">
           <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M12 5v14M5 12h14"/></svg>
           {{ t('comics.import') }}
@@ -891,10 +876,26 @@ async function updateAllPlugins() {
             >{{ tag }}</button>
           </template>
         </div>
-        <div class="status-pills density-pills" role="group" :aria-label="t('comics.coverDensity')">
-          <button type="button" class="status-pill" :class="{ active: shelfDensity === 'compact' }" @click="shelfDensity = 'compact'">{{ t('comics.densityCompact') }}</button>
-          <button type="button" class="status-pill" :class="{ active: shelfDensity === 'normal' }" @click="shelfDensity = 'normal'">{{ t('comics.densityNormal') }}</button>
-          <button type="button" class="status-pill" :class="{ active: shelfDensity === 'large' }" @click="shelfDensity = 'large'">{{ t('comics.densityLarge') }}</button>
+        <div class="shelf-filter-right">
+          <div class="status-pills density-pills" role="group" :aria-label="t('comics.coverDensity')">
+            <button type="button" class="status-pill" :class="{ active: shelfDensity === 'compact' }" @click="shelfDensity = 'compact'">{{ t('comics.densityCompact') }}</button>
+            <button type="button" class="status-pill" :class="{ active: shelfDensity === 'normal' }" @click="shelfDensity = 'normal'">{{ t('comics.densityNormal') }}</button>
+            <button type="button" class="status-pill" :class="{ active: shelfDensity === 'large' }" @click="shelfDensity = 'large'">{{ t('comics.densityLarge') }}</button>
+          </div>
+          <AppSelect v-model="sortBy" class="input sort-select" :aria-label="t('common.sortBy')">
+            <option value="recent">{{ t('library.sortRecent') }}</option>
+            <option value="added">{{ t('library.sortAdded') }}</option>
+            <option value="title">{{ t('library.sortTitle') }}</option>
+            <option value="author">{{ t('library.sortAuthor') }}</option>
+          </AppSelect>
+          <button
+            class="btn"
+            :class="manageMode ? 'btn-primary' : 'btn-ghost'"
+            :aria-pressed="manageMode"
+            @click="toggleManage"
+          >
+            {{ manageMode ? t('common.done') : t('library.manage') }}
+          </button>
         </div>
       </div>
 
@@ -1342,6 +1343,7 @@ async function updateAllPlugins() {
   margin-bottom: 20px;
 }
 .shelf-filter-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.shelf-filter-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .status-pills {
   display: inline-flex; padding: 3px; border-radius: var(--radius-pill);
   background: var(--surface-2); gap: 2px;
@@ -1420,7 +1422,8 @@ async function updateAllPlugins() {
 .install-input { padding-left: 12px; }
 
 /* ---- 批量管理 / 标签 / 排序 (复刻藏书页) ---- */
-.sort-select { width: auto; height: var(--control-h); min-height: 0; padding: 0 10px; font-size: 13px; border-radius: var(--radius-sm); }
+.sort-select { width: auto; height: 32px; min-height: 32px; padding: 0 10px; border-color: transparent; background: none; font-size: var(--fs-small); border-radius: var(--radius-sm); }
+.sort-select:hover { background: var(--surface-2); }
 .tag-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
 .tag-chip {
   height: 28px; padding: 0 12px; border: 1px solid var(--border); border-radius: 14px;
