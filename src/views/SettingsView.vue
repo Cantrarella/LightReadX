@@ -475,6 +475,12 @@ function jumpTo(id: string) {
 
 const route = useRoute()
 
+async function resetTypographyConfirmed() {
+  if (!(await askConfirm(t('settings.resetTypographyConfirm')))) return
+  settings.resetReader()
+  toast(t('settings.resetDone'), 'success')
+}
+
 onMounted(() => {
   scroller = rootEl.value?.closest<HTMLElement>('.main') ?? null
   scroller?.addEventListener('scroll', onSettingsScroll, { passive: true })
