@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "LightRead",
-  "version": "2.14.1",
+  "version": "2.15.0",
   "identifier": "com.cantrarella.lightreadx",
   "build": {
     "frontendDist": "../dist",
@@ -15,8 +15,8 @@
         "title": "LightRead 轻阅",
         "width": 1180,
         "height": 780,
-        "minWidth": 960,
-        "minHeight": 640,
+        "minWidth": 1026,
+        "minHeight": 720,
         "center": true,
         "resizable": true,
         "fullscreen": false,
@@ -25,8 +25,7 @@
     ],
     "security": {
       "csp": null
-    },
-    "macOSPrivateApi": true
+    }
   },
   "bundle": {
     "active": true,
@@ -143,21 +142,14 @@
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
-      "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "macOS": {
-      "minimumSystemVersion": "10.15"
-    },
     "windows": {
       "nsis": {
         "languages": ["English", "SimpChinese", "TradChinese"],
         "displayLanguageSelector": false,
         "installMode": "currentUser"
       }
-    },
-    "android": {
-      "debugApplicationIdSuffix": ".debug"
     }
   }
 }

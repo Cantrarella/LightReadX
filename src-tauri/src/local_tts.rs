@@ -1,74 +1,6 @@
 //! 本地离线神经语音: sherpa-onnx + Kokoro multi-lang v1.1 (中英, 103 音色).
 //! 模型 (~310MB) 由应用内下载到数据目录, 合成完全离线.
-//! 移动端暂不支持 (sherpa-onnx 交叉编译限制), 命令返回明确错误.
 
-#[cfg(any(target_os = "android", target_os = "ios"))]
-mod stub {
-    use serde::Serialize;
-    use tauri::AppHandle;
-
-    #[derive(Serialize)]
-    pub struct LocalTtsStatus {
-        pub installed: bool,
-        pub path: String,
-        pub crashed: bool,
-    }
-
-    #[tauri::command]
-    pub fn local_tts_status(_app: AppHandle) -> Result<LocalTtsStatus, String> {
-        Ok(LocalTtsStatus { installed: false, path: String::new(), crashed: false })
-    }
-
-    #[tauri::command]
-    pub fn local_tts_clear_crash(_app: AppHandle) -> Result<(), String> {
-        Ok(())
-    }
-
-    pub fn clear_crash_marker_on_exit(_app: &AppHandle) {}
-
-    #[tauri::command]
-    pub async fn local_tts_download(_app: AppHandle, _proxy: Option<String>) -> Result<(), String> {
-        Err("移动端暂不支持离线语音包".into())
-    }
-
-    #[derive(Serialize)]
-    pub struct LocalTtsDownloadState {
-        pub running: bool,
-        pub downloaded: u64,
-        pub total: u64,
-        pub phase: String,
-    }
-
-    #[tauri::command]
-    pub fn local_tts_download_state(_app: AppHandle) -> Result<LocalTtsDownloadState, String> {
-        Ok(LocalTtsDownloadState { running: false, downloaded: 0, total: 0, phase: "idle".into() })
-    }
-
-    #[tauri::command]
-    pub fn local_tts_remove(_app: AppHandle) -> Result<(), String> {
-        Ok(())
-    }
-
-    #[tauri::command]
-    pub fn local_tts_warmup(_app: AppHandle, _sid: Option<i32>) -> Result<(), String> {
-        Err("移动端暂不支持离线语音".into())
-    }
-
-    #[tauri::command]
-    pub fn local_tts_synthesize(
-        _app: AppHandle,
-        _text: String,
-        _sid: i32,
-        _speed: f32,
-    ) -> Result<tauri::ipc::Response, String> {
-        Err("移动端暂不支持离线语音".into())
-    }
-}
-
-#[cfg(any(target_os = "android", target_os = "ios"))]
-pub use stub::*;
-
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod desktop {
 use serde::Serialize;
 use sherpa_onnx::{
@@ -734,12 +666,11 @@ mod tests {
 }
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub use desktop::*;
 
 /// 真实网络: 先走一个连不上的代理, 应自动回退直连, 下完整包并通过 SHA256 校验。
 /// 约 365MB, 默认跳过: cargo test local_tts::download_live -- --ignored
-#[cfg(all(test, not(any(target_os = "android", target_os = "ios"))))]
+#[cfg(test)]
 mod download_live {
     use super::desktop::{download_archive_for_test, download_routes};
 

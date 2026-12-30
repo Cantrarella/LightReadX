@@ -30,9 +30,6 @@
     clip-path: inset(0 round var(--radius-lg));
     background: var(--bg);
   }
-  :root[data-ui='ink'] .sidebar .nav-item.router-link-active::before {
-    display: none;
-  }
   :root[data-ui='ink'] .logo-ink {
     width: 30px;
     flex-shrink: 0;

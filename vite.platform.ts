@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-/** The native speech client (src-tauri/src/mobile/edge_gec.rs, LGPL-3.0 port of edge-tts) ships in the
+/** The native speech client (src-tauri/src/edge_gec.rs, LGPL-3.0 port of edge-tts) ships in the
  *  Windows desktop build, so its license texts and desktop font/UnRAR licenses go into the bundle. */
 export function nativeLicenses(root = fileURLToPath(new URL('.', import.meta.url))): Plugin {
   return {
@@ -11,7 +11,7 @@ export function nativeLicenses(root = fileURLToPath(new URL('.', import.meta.url
     apply: 'build',
     generateBundle() {
       for (const name of ['edge-tts-LICENSE.txt', 'edge-tts-COPYING.txt']) {
-        this.emitFile({ type: 'asset', fileName: `licenses/${name}`, source: readFileSync(resolve(root, 'src-tauri/src/mobile', name)) })
+        this.emitFile({ type: 'asset', fileName: `licenses/${name}`, source: readFileSync(resolve(root, 'src-tauri/src', name)) })
       }
       // 桌面原生 CBR 解包链接了 RARLAB UnRAR (src-tauri/src/comic.rs)
       this.emitFile({ type: 'asset', fileName: 'licenses/unrar-LICENSE.txt', source: readFileSync(resolve(root, 'src-tauri/src/unrar-LICENSE.txt')) })

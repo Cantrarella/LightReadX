@@ -1,6 +1,6 @@
 [package]
 name = "lightread"
-version = "2.14.1"
+version = "2.15.0"
 description = "LightRead 轻阅 — 开源本地阅读器"
 authors = ["云中江树"]
 license = "AGPL-3.0-or-later"
@@ -27,8 +27,7 @@ tauri-build = { version = "2.6.3", features = [] }
 serde_json = "1.0"
 serde = { version = "1.0", features = ["derive"] }
 log = "0.4"
-# macos-private-api: 摸鱼模式的透明窗口 (tauri.conf.json app.macOSPrivateApi)
-tauri = { version = "2.11.3", features = ["macos-private-api"] }
+tauri = { version = "2.11.3", features = [] }
 tauri-plugin-log = "2"
 tauri-plugin-sql = { version = "2", features = ["sqlite"] }
 tauri-plugin-fs = "2"
@@ -56,15 +55,7 @@ libc = "0.2"
 tokio = { version = "1.52.3", features = ["macros", "rt", "sync", "time", "fs"] }
 rusqlite = { version = "0.31", features = ["bundled"] }
 fontdb = "0.23"
-
-# cargo_metadata 0.19.2 only raised its manifest MSRV to 1.78; its code still
-# compiles on Tauri's declared 1.77.2 floor. Keep the tiny local patch until
-# upstream Tauri no longer enables this transitive build dependency.
-[patch.crates-io]
-cargo_metadata = { path = "vendor/cargo_metadata" }
-
-# 本地离线语音仅桌面平台 (sherpa-onnx 无移动端预编译库)
-[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+# 桌面端原生依赖
 sherpa-onnx = "1.13.3"
 # CBR → CBZ 桌面原生解包 (comic.rs); UnRAR 与前端 node-unrar-js 同源, 许可随包分发
 unrar = "0.5"
@@ -74,18 +65,17 @@ tauri-plugin-single-instance = "2"
 # 摸鱼模式老板键 (stealth.rs)
 tauri-plugin-global-shortcut = "2"
 
-# 本机模型引擎 llama.cpp (src/local_llm), 只进 macOS / Windows / Android (与 build.rs 的 llm_engine 一致;
-# Linux 桌面与 sherpa-onnx 的静态库冲突, iOS 未验证, 原因见 src/local_llm/mod.rs)。
-# 版本固定: 绑定的 C 接口随 llama.cpp 变, 升级要重跑真实模型测试。mtmd 含实验性的语音生成接口 (Qwen3-TTS)。
-# 不用 openmp (少一个运行库依赖, 用 llama.cpp 自己的线程池)。macOS (Apple 芯片) 自动带 Metal。
-[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
+# cargo_metadata 0.19.2 only raised its manifest MSRV to 1.78; its code still
+# compiles on Tauri's declared 1.77.2 floor. Keep the tiny local patch until
+# upstream Tauri no longer enables this transitive build dependency.
+[patch.crates-io]
+cargo_metadata = { path = "vendor/cargo_metadata" }
+
+# 本机模型引擎 llama.cpp (src/local_llm), 仅 Windows 桌面端启用
+[target.'cfg(windows)'.dependencies]
 llama-cpp-2 = { version = "=0.1.161", default-features = false, features = ["mtmd"], optional = true }
 # 语音生成 (local_llm/tts.rs) 直接用底层接口: 安全封装不暴露它需要的指针
 llama-cpp-sys-2 = { version = "=0.1.161", default-features = false, features = ["mtmd"], optional = true }
-
-# Windows 桌面端原生依赖
-
-[target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Wdk_System_SystemServices"] }
 # SAPI 5 语音 (sapi_tts.rs): windows-sys 不含 COM 接口
 windows = { version = "0.61", features = ["Win32_Foundation", "Win32_Media_Audio", "Win32_Media_Speech", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_SystemInformation", "Win32_UI_Shell"] }

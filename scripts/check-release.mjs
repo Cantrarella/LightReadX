@@ -31,8 +31,10 @@ function repositoryVersion(tag, platform = 'desktop') {
     .find(section => /^name = "lightread"$/m.test(section))
   const tomlVersion = text => text?.match(/^version\s*=\s*"([^"]+)"/m)?.[1]
   assert.equal(config.identifier, 'com.cantrarella.lightreadx', 'application identifier must remain stable')
-  assert.equal(config.bundle?.android?.debugApplicationIdSuffix, '.debug', 'Android package suffix must remain stable')
-  assert.ok(!config.bundle?.android?.autoIncrementVersionCode, 'release versionCode must be reproducible')
+  if (platform === 'android') {
+    assert.equal(config.bundle?.android?.debugApplicationIdSuffix, '.debug', 'Android package suffix must remain stable')
+    assert.ok(!config.bundle?.android?.autoIncrementVersionCode, 'release versionCode must be reproducible')
+  }
   const desktopVersion = validateVersions({
     'package.json': pkg.version,
     'package-lock.json': lock.version,

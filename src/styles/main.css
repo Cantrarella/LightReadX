@@ -171,30 +171,6 @@
  * 触屏 (pointer: coarse) 与宽度无关, 单独抬高控件高度下限。
  * 2024–2026 主流机型矩阵与自动审计: scripts/e2e-mobile.mjs (npm run e2e:mobile)
  */
-@media (max-width: 720px) {
-  :root {
-    /* 344 → 14px, 390 → 16px, 440 → 18px */
-    --page-x: clamp(12px, 4.1vw, 20px);
-    --page-top: 16px;
-    --page-bottom: 24px;
-    --page-title: 26px;
-  }
-}
-@media (max-width: 380px) {
-  :root {
-    --page-title: 24px;
-  }
-}
-@media (pointer: coarse) {
-  :root {
-    /* 触屏: 主要控件 40px、次要 36px (再小手指就容易点偏) */
-    --control-h: 40px;
-    --control-h-sm: 36px;
-    --seg-h: 34px;
-    --icon-btn: 40px;
-  }
-}
-
 :root[data-theme='dark'] {
   color-scheme: dark;
   --brand: #5b8dff;
@@ -392,15 +368,8 @@ html.lr-chrome .shell:not(.immersive) .main {
   html.lr-chrome .sidebar .nav-item:hover {
     background: color-mix(in srgb, var(--text) 6%, transparent);
   }
-  html.lr-chrome .sidebar .nav-item.router-link-active {
-    background: color-mix(in srgb, var(--text) 9%, transparent);
-    color: var(--text);
-  }
   html.lr-chrome .sidebar .nav-item.router-link-active svg {
     color: var(--brand);
-  }
-  html.lr-chrome .sidebar .nav-item.router-link-active::before {
-    display: none;
   }
 }
 
@@ -926,30 +895,6 @@ input[type='range'] {
   to {
     opacity: 1;
     transform: none;
-  }
-}
-@media (max-width: 600px) {
-  .modal-mask {
-    align-items: flex-end;
-    padding: 0;
-  }
-  .modal {
-    width: 100%;
-    max-height: 88dvh;
-    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
-    --modal-pad-b: calc(var(--space-5) + var(--lr-safe-bottom));
-    padding: var(--space-5) var(--space-4) var(--modal-pad-b);
-    animation-name: sheet-in;
-  }
-  @keyframes sheet-in {
-    from {
-      transform: translateY(24px);
-      opacity: 0;
-    }
-    to {
-      transform: none;
-      opacity: 1;
-    }
   }
 }
 

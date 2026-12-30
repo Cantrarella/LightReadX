@@ -3,8 +3,7 @@ import { askConfirm } from '../services/confirm'
 import AppSelect from '../components/AppSelect.vue'
 import AppModal from '../components/AppModal.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import { MQ, useMediaQuery } from '../composables/useMediaQuery'
+import { useRoute } from 'vue-router'
 import { getStorage, isTauri } from '../storage'
 import { useSettings } from '../stores/settings'
 import { useLibrary } from '../stores/library'
@@ -34,7 +33,7 @@ import { errorText } from '../services/errorText'
 import {
   CURRENT_VERSION,
   checkUpdate, pickDownloads, openDownload, canInAppInstall,
-  downloadInstaller, installWithPrompt, downloadErrorMessage, openInstallPermission, installPermissionGranted, copyLink,
+  downloadInstaller, installWithPrompt, downloadErrorMessage, copyLink,
   type UpdateInfo, type DownloadOption,
 } from '../services/updater'
 import { t } from '../i18n'
@@ -76,7 +75,7 @@ function stopRecording() {
   window.removeEventListener('keydown', onRecordKey, true)
 }
 onBeforeUnmount(stopRecording)
-const isAndroid = /Android/i.test(navigator.userAgent)
+// 仅桌面端 Windows
 const library = useLibrary()
 
 const storageKind = ref('')
@@ -475,55 +474,14 @@ function jumpTo(id: string) {
 }
 
 const route = useRoute()
-const router = useRouter()
-
-// ---- 手机 (≤720px): 分组列表 + 二级页; 二级页就是下面的各分区, 由 ?page= 驱动, 系统返回键退回列表 ----
-const phone = useMediaQuery(MQ.phone)
-const phonePage = computed(() => {
-  const page = route.query.page
-  return phone.value && typeof page === 'string' && navSections.value.some(s => s.id === page) ? page : ''
-})
-const phonePageTitle = computed(() => navSections.value.find(s => s.id === phonePage.value)?.label ?? '')
-const showSection = (id: string) => !phone.value || phonePage.value === id
-function openPhonePage(id: string) {
-  void router.push({ query: { ...route.query, page: id } })
-}
-function closePhonePage() {
-  if (window.history.state?.back) router.back()
-  else void router.replace({ query: {} })
-}
-watch(phonePage, () => nextTick(() => scroller?.scrollTo({ top: 0 })))
-
-const phoneSheet = ref<'' | 'appearance' | 'language' | 'goal' | 'pdf' | 'backup'>('')
-const appearanceLabel = computed(() => t(APPEARANCE_OPTIONS.find(o => o.value === settings.appearance)?.labelKey ?? 'settings.appearanceSystem'))
-const GOAL_PRESETS = [0, 10, 15, 20, 30, 45, 60, 90, 120]
-const goalOptions = computed(() => [...new Set([...GOAL_PRESETS, settings.dailyGoalMinutes])].sort((a, b) => a - b))
-const accountEmail = computed(() => accountState.account?.email ?? '')
-const proxyValue = computed(() => (isTauri() ? settings.httpProxy : settings.corsProxy) ? t('settings.proxyOn') : t('settings.proxyOff'))
-function pickSheet(run: () => void) {
-  run()
-  phoneSheet.value = ''
-}
-async function sheetThen(run: () => unknown) {
-  phoneSheet.value = ''
-  await nextTick()
-  await run()
-}
-async function resetTypographyConfirmed() {
-  if (!(await askConfirm(t('settings.resetTypographyConfirm')))) return
-  settings.resetReader()
-  toast(t('settings.resetDone'), 'success')
-}
 
 onMounted(() => {
   scroller = rootEl.value?.closest<HTMLElement>('.main') ?? null
   scroller?.addEventListener('scroll', onSettingsScroll, { passive: true })
-  // 深链: /settings?section=sync 等直接定位对应分区; 手机上直接进对应二级页
+  // 深链: /settings?section=sync 等直接定位对应分区
   const section = typeof route.query.section === 'string' ? route.query.section : ''
   if (!section || !navSections.value.some(s => s.id === section)) return
-  if (phone.value) {
-    void router.replace({ query: { page: section } })
-  } else nextTick(() => jumpTo(section))
+  nextTick(() => jumpTo(section))
 })
 onBeforeUnmount(() => {
   scroller?.removeEventListener('scroll', onSettingsScroll)
@@ -804,20 +762,9 @@ async function download(url: string) {
   }
 }
 
-// ---- 应用内下载安装 (桌面端与安卓应用, 走已配置的网络代理) ----
+// ---- 应用内下载安装 (桌面端, 走已配置的网络代理) ----
 const installing = ref('')
 const installedPath = ref('')
-/** 安卓应用: 安装包存在应用缓存里, 不展示路径, 只给「安装」按钮 */
-const isAndroidApp = isTauri() && isAndroid
-/** 安卓: 等用户允许轻阅安装应用 (从设置页回来时重新判断) */
-const needsInstallPermission = ref(false)
-const refreshInstallPermission = () => {
-  if (needsInstallPermission.value && document.visibilityState !== 'hidden') {
-    needsInstallPermission.value = !installPermissionGranted()
-  }
-}
-document.addEventListener('visibilitychange', refreshInstallPermission)
-onBeforeUnmount(() => document.removeEventListener('visibilitychange', refreshInstallPermission))
 
 async function downloadOption(d: DownloadOption) {
   if (!canInAppInstall()) {
@@ -832,7 +779,6 @@ async function downloadOption(d: DownloadOption) {
   }
   installing.value = t('common.connecting')
   installedPath.value = ''
-  needsInstallPermission.value = false
   try {
     const fileName = decodeURIComponent(d.url.split('/').pop() ?? 'LightRead-installer')
     installedPath.value = await downloadInstaller(d.url, fileName, p => {
@@ -853,11 +799,8 @@ async function installDownloaded() {
   if (!installedPath.value) return
   try {
     await installWithPrompt(installedPath.value)
-    // 已打开安装 (或回到前台后由 App 自动接着装); 没开权限时卡片上留一个「去开启」
-    needsInstallPermission.value = !installPermissionGranted()
   } catch (e: any) {
     installedPath.value = ''
-    needsInstallPermission.value = false
     toast(errorText(e, t('update.openFailed')), 'error', 6000)
   }
 }
@@ -922,7 +865,7 @@ async function doExport() {
   busy.value = t('settings.preparingExport')
   try {
     const fileName = `lightread-library-${new Date().toISOString().slice(0, 10)}${LIBRARY_ARCHIVE_EXTENSION}`
-    if (isTauri() && !isAndroid) {
+    if (isTauri()) {
       // 桌面: 先选保存位置, 再由原生层流式写包 (书不经 WebView, 大书库不爆内存)
       const { save } = await import('@tauri-apps/plugin-dialog')
       const dest = await save({ defaultPath: fileName, filters: [{ name: 'LightRead', extensions: ['zip'] }] })
@@ -946,7 +889,7 @@ async function doExport() {
 
 /** 桌面: 用系统对话框拿到路径, 由原生层读包 (书不经 WebView); 网页 / App: 文件选择框 */
 async function pickBackup() {
-  if (!isTauri() || isAndroid) {
+  if (!isTauri()) {
     backupInput.value?.click()
     return
   }
@@ -985,132 +928,24 @@ const APPEARANCE_OPTIONS = [
 </script>
 
 <template>
-  <div ref="rootEl" class="settings" :class="{ 'phone-sub': !!phonePage }">
-    <template v-if="!phone">
-      <h1>{{ t('settings.title') }}</h1>
+  <div ref="rootEl" class="settings">
+    <h1>{{ t('settings.title') }}</h1>
 
-      <nav ref="navEl" class="settings-nav" :aria-label="t('settings.navLabel')">
-        <button
-          v-for="s in navSections"
-          :key="s.id"
-          type="button"
-          class="nav-chip"
-          :class="{ active: activeSection === s.id }"
-          :aria-current="activeSection === s.id ? 'true' : undefined"
-          :data-section="s.id"
-          @click="jumpTo(s.id)"
-        >{{ s.label }}</button>
-      </nav>
-    </template>
-
-    <!-- 手机二级页: 顶部返回栏 -->
-    <nav v-else-if="phonePage" class="pl-navbar" :aria-label="phonePageTitle">
-      <button type="button" class="pl-back" @click="closePhonePage">
-        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m15 6-6 6 6 6"/></svg>
-        {{ t('settings.title') }}
-      </button>
-      <span class="pl-navtitle">{{ phonePageTitle }}</span>
+    <nav ref="navEl" class="settings-nav" :aria-label="t('settings.navLabel')">
+      <button
+        v-for="s in navSections"
+        :key="s.id"
+        type="button"
+        class="nav-chip"
+        :class="{ active: activeSection === s.id }"
+        :aria-current="activeSection === s.id ? 'true' : undefined"
+        :data-section="s.id"
+        @click="jumpTo(s.id)"
+      >{{ s.label }}</button>
     </nav>
 
-    <!-- 手机设置首页: 账号卡 + 分组列表 -->
-    <div v-else class="phone-settings">
-      <h1>{{ t('settings.title') }}</h1>
-
-      <button type="button" class="pl-account" @click="openPhonePage('sync')">
-        <span class="pl-avatar" aria-hidden="true">
-          <template v-if="loggedIn && accountEmail">{{ accountEmail.charAt(0).toUpperCase() }}</template>
-          <svg v-else viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4.5 20a7.5 7.5 0 0 1 15 0"/></svg>
-        </span>
-        <span class="pl-text">
-          <span class="pl-account-title">{{ loggedIn ? accountEmail : syncReady ? syncTargetNames : t('settings.phoneLogin') }}</span>
-          <span class="pl-account-sub" :class="{ error: syncStatus.error }">
-            <span v-if="syncReady && !syncStatus.error" class="pl-dot" aria-hidden="true" />
-            {{ syncReady ? syncStatus.text : t('settings.phoneLoginDesc') }}
-          </span>
-        </span>
-        <span
-          v-if="syncReady"
-          class="pl-sync"
-          role="button"
-          tabindex="0"
-          :class="{ spinning: syncState.running }"
-          :aria-label="t('sync.now')"
-          :title="t('sync.now')"
-          @click.stop="doSyncNow"
-          @keydown.enter.stop.prevent="doSyncNow"
-        ><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3M18 3v4h-4M6 21v-4h4"/></svg></span>
-        <template v-else><svg class="pl-chev" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m9 6 6 6-6 6"/></svg></template>
-      </button>
-
-      <div class="pl-label">{{ t('settings.general') }}</div>
-      <div class="pl-group">
-        <button type="button" class="pl-row" @click="phoneSheet = 'appearance'">
-          <span class="pl-ico tone-ink" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></span>
-          <span class="pl-text"><span class="pl-title">{{ t('settings.appearance') }}</span></span>
-          <span class="pl-value">{{ appearanceLabel }}</span><svg class="pl-chev" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m9 6 6 6-6 6"/></svg>
-        </button>
-        <button type="button" class="pl-row" @click="phoneSheet = 'language'">
-          <span class="pl-ico tone-brand" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h9M8.5 3v2M6 5c1 4 4 7 7 8M11 5c-1 4-4 7-7 8M13 21l4-9 4 9M14.5 18h5"/></svg></span>
-          <span class="pl-text"><span class="pl-title">{{ t('settings.language') }}</span></span>
-          <span class="pl-value">{{ settings.language === 'en' ? 'English' : '中文' }}</span><svg class="pl-chev" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m9 6 6 6-6 6"/></svg>
-        </button>
-      </div>
-
-      <div class="pl-label">{{ t('settings.navReading') }}</div>
-      <div class="pl-group">
-        <button type="button" class="pl-row" @click="phoneSheet = 'goal'">
-          <span class="pl-ico tone-success" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM12 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2z"/></svg></span>
-          <span class="pl-text"><span class="pl-title">{{ t('settings.dailyGoal') }}</span></span>
-          <span class="pl-value">{{ settings.dailyGoalMinutes ? t('settings.goalMinutes', { m: settings.dailyGoalMinutes }) : t('stats.goalOff') }}</span><svg class="pl-chev" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m9 6 6 6-6 6"/></svg>
-        </button>
-        <button type="button" class="pl-row" @click="phoneSheet = 'pdf'">
-          <span class="pl-ico tone-danger" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h6"/></svg></span>
-          <span class="pl-text"><span class="pl-title">{{ t('settings.pdfRenderer') }}</span><span class="pl-desc">{{ t('settings.pdfRendererDesc') }}</span></span>
-          <span class="pl-value">{{ settings.pdf.renderer === 'pdfium' ? 'PDFium' : 'MuPDF' }}</span><svg class="pl-chev" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m9 6 6 6-6 6"/></svg>
-        </button>
-        <button type="button" class="pl-row" @click="resetTypographyConfirmed">
-          <span class="pl-ico tone-gray" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 1 0 2.3-5.6M4 4v4h4"/></svg></span>
-          <span class="pl-text"><span class="pl-title">{{ t('settings.resetTypography') }}</span><span class="pl-desc">{{ t('settings.resetTypographyDesc') }}</span></span>
-        </button>
-      </div>
-      <p class="pl-foot">{{ t('settings.phoneTypographyHint') }}</p>
-
-      <div class="pl-label">{{ t('settings.data') }}</div>
-      <div class="pl-group">
-        <button type="button" class="pl-row" @click="phoneSheet = 'backup'">
-          <span class="pl-ico tone-brand" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5zM3 7.5l9 4.5 9-4.5M12 12v9"/></svg></span>
-          <span class="pl-text"><span class="pl-title">{{ t('settings.backupRestore') }}</span><span class="pl-desc">{{ t('settings.backupDesc') }}</span></span><svg class="pl-chev" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m9 6 6 6-6 6"/></svg>
-        </button>
-        <button type="button" class="pl-row" @click="openPhonePage('data')">
-          <span class="pl-ico tone-gray" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg></span>
-          <span class="pl-text"><span class="pl-title">{{ t('settings.storageBackend') }}</span><span class="pl-desc">{{ storageKind === 'filesystem' ? t('settings.storageDesktop') : t('settings.storageWeb') }}</span></span><svg class="pl-chev" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m9 6 6 6-6 6"/></svg>
-        </button>
-        <button type="button" class="pl-row" @click="openPhonePage('network')">
-          <span class="pl-ico tone-gray" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg></span>
-          <span class="pl-text"><span class="pl-title">{{ t('settings.network') }}</span><span class="pl-desc">{{ t('settings.phoneNetworkDesc') }}</span></span>
-          <span class="pl-value">{{ proxyValue }}</span><svg class="pl-chev" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m9 6 6 6-6 6"/></svg>
-        </button>
-      </div>
-      <div v-if="busy && busyScope === 'local'" class="busy pl-busy" role="status">{{ busy }}</div>
-
-      <div class="pl-label">{{ t('settings.about') }}</div>
-      <div class="pl-group">
-        <button type="button" class="pl-row" @click="openPhonePage('about')">
-          <img class="pl-app-icon" src="/icon-192.png" alt="" />
-          <span class="pl-text"><span class="pl-title">LightRead 轻阅</span><span class="pl-desc">{{ !isTauri() ? t('settings.webVersion') : isAndroid ? t('settings.androidVersion') : t('settings.desktopVersion') }} · v{{ CURRENT_VERSION }}</span></span>
-          <span v-if="updateInfo?.hasUpdate" class="pl-badge">{{ t('update.newVersion') }}</span>
-          <span v-else class="pl-value">{{ t('update.check') }}</span><svg class="pl-chev" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m9 6 6 6-6 6"/></svg>
-        </button>
-        <button type="button" class="pl-row" @click="$router.push('/manual')">
-          <span class="pl-ico tone-success" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6.5C10.5 5 8 4.5 4 4.5v13c4 0 6.5.5 8 2 1.5-1.5 4-2 8-2v-13c-4 0-6.5.5-8 2zM12 6.5v13"/></svg></span>
-          <span class="pl-text"><span class="pl-title">{{ t('manual.title') }}</span></span><svg class="pl-chev" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m9 6 6 6-6 6"/></svg>
-        </button>
-      </div>
-      <div class="pl-end" />
-    </div>
-
     <!-- 账号与同步 -->
-    <section v-show="showSection('sync')" id="settings-sync" class="card section sync-section" :class="{ 'account-first': loggedIn }" aria-labelledby="settings-sync-heading">
+    <section id="settings-sync" class="card section sync-section" :class="{ 'account-first': loggedIn }" aria-labelledby="settings-sync-heading">
       <h2 id="settings-sync-heading" tabindex="-1">{{ t('settings.syncSection') }}</h2>
 
       <!-- 同步状态: 账号与 WebDAV 共用, 有同步目标时显示 -->
@@ -1319,7 +1154,7 @@ const APPEARANCE_OPTIONS = [
     </section>
 
     <!-- 通用 -->
-    <section v-show="showSection('general')" id="settings-general" class="card section" aria-labelledby="settings-general-heading">
+    <section id="settings-general" class="card section" aria-labelledby="settings-general-heading">
       <h2 id="settings-general-heading" tabindex="-1">{{ t('settings.general') }}</h2>
       <div class="row">
         <div class="row-text">
@@ -1367,7 +1202,7 @@ const APPEARANCE_OPTIONS = [
 
 
     <!-- 阅读 -->
-    <section v-show="showSection('reading')" id="settings-reading" class="card section" aria-labelledby="settings-reading-heading">
+    <section id="settings-reading" class="card section" aria-labelledby="settings-reading-heading">
       <h2 id="settings-reading-heading" tabindex="-1">{{ t('settings.reading') }}</h2>
       <div class="row">
         <div class="row-text">
@@ -1494,7 +1329,7 @@ const APPEARANCE_OPTIONS = [
     </section>
 
     <!-- 数据 -->
-    <section v-show="showSection('data')" id="settings-data" class="card section" aria-labelledby="settings-data-heading">
+    <section id="settings-data" class="card section" aria-labelledby="settings-data-heading">
       <h2 id="settings-data-heading" tabindex="-1">{{ t('settings.data') }}</h2>
       <div class="row">
         <div class="row-text">
@@ -1532,7 +1367,7 @@ const APPEARANCE_OPTIONS = [
     </section>
 
     <!-- 存储: 一键清理缓存 / 在线漫画阅读缓存 / 下载断点 / 封面内存 / PDF 重排 / 下载记录 / 商店索引 -->
-    <section v-show="showSection('storage')" id="settings-storage" class="card section" aria-labelledby="settings-storage-heading">
+    <section id="settings-storage" class="card section" aria-labelledby="settings-storage-heading">
       <h2 id="settings-storage-heading" tabindex="-1">{{ t('settings.storage') }}</h2>
       <p class="section-desc">{{ t('settings.storageDesc') }}</p>
       <div class="row">
@@ -1630,7 +1465,7 @@ const APPEARANCE_OPTIONS = [
     </section>
 
     <!-- 网络 -->
-    <section v-show="showSection('network')" id="settings-network" class="card section" aria-labelledby="settings-network-heading">
+    <section id="settings-network" class="card section" aria-labelledby="settings-network-heading">
       <h2 id="settings-network-heading" tabindex="-1">{{ t('settings.network') }}</h2>
       <template v-if="isTauri()">
         <div class="row">
@@ -1681,7 +1516,7 @@ const APPEARANCE_OPTIONS = [
     </section>
 
     <!-- 关于 -->
-    <section v-show="showSection('about')" id="settings-about" class="card section" aria-labelledby="settings-about-heading">
+    <section id="settings-about" class="card section" aria-labelledby="settings-about-heading">
       <h2 id="settings-about-heading" tabindex="-1">{{ t('settings.about') }}</h2>
       <p class="muted about-credit">
         {{ t('settings.author') }}: 云中江树 ({{ t('settings.wechat') }}: 云中江树) · {{ t('settings.license') }}: GNU AGPL v3.0+
@@ -1694,7 +1529,7 @@ const APPEARANCE_OPTIONS = [
             LightRead 轻阅
             <span class="version-chip">v{{ CURRENT_VERSION }}</span>
             <span v-if="otaStatus?.active && otaStatus.otaVersion" class="env-chip">热更 {{ otaStatus.otaVersion }}</span>
-            <span class="env-chip">{{ !isTauri() ? t('settings.webVersion') : isAndroid ? t('settings.androidVersion') : t('settings.desktopVersion') }}</span>
+            <span class="env-chip">{{ !isTauri() ? t('settings.webVersion') : t('settings.desktopVersion') }}</span>
           </div>
           <div class="app-tagline">{{ t('settings.tagline') }}</div>
         </div>
@@ -1761,100 +1596,17 @@ const APPEARANCE_OPTIONS = [
           {{ installing }}
           <span v-if="settings.httpProxy" class="install-hint">{{ t('update.viaProxy', { proxy: settings.httpProxy }) }}</span>
         </div>
-        <div v-else-if="installedPath && isAndroidApp" class="install-done" role="status">
-          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20zm0 2a8 8 0 1 0 0 16 8 8 0 0 0 0-16zm4.2 5.3a1 1 0 0 1 0 1.4l-4.9 4.9a1 1 0 0 1-1.4 0l-2.1-2.1a1 1 0 1 1 1.4-1.4l1.4 1.4 4.2-4.2a1 1 0 0 1 1.4 0z"/></svg>
-          <template v-if="needsInstallPermission">
-            {{ t('update.needInstallPermission') }}
-            <button class="btn btn-sm btn-primary" @click="openInstallPermission()">{{ t('update.allowInstall') }}</button>
-          </template>
-          <template v-else>
-            {{ t('update.readyToInstall') }}
-            <button class="btn btn-sm" @click="installDownloaded()">{{ t('update.install') }}</button>
-          </template>
-        </div>
         <div v-else-if="installedPath" class="install-done">
           <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20zm0 2a8 8 0 1 0 0 16 8 8 0 0 0 0-16zm4.2 5.3a1 1 0 0 1 0 1.4l-4.9 4.9a1 1 0 0 1-1.4 0l-2.1-2.1a1 1 0 1 1 1.4-1.4l1.4 1.4 4.2-4.2a1 1 0 0 1 1.4 0z"/></svg>
           {{ t('update.downloadedTo') }} <code>{{ installedPath }}</code>
           <button class="btn btn-sm" @click="installDownloaded()">{{ t('update.openInstaller') }}</button>
         </div>
-        <p v-else-if="canInAppInstall() && isAndroidApp" class="install-tip">{{ t('update.installTipAndroid') }}</p>
         <p v-else-if="canInAppInstall()" class="install-tip">
           {{ t('update.installTipMain') }}{{ settings.httpProxy ? t('update.installTipProxied') : t('update.installTipNoProxy') }}{{ t('update.installTipEnd') }}
         </p>
       </div>
     </section>
 
-    <!-- 手机设置: 选择面板 -->
-    <AppModal v-if="phoneSheet === 'appearance'" :title="t('settings.appearance')" :description="t('settings.appearanceDesc')" @close="phoneSheet = ''">
-      <div class="ps-list" role="radiogroup" :aria-label="t('settings.appearance')">
-        <button
-          v-for="opt in APPEARANCE_OPTIONS"
-          :key="opt.value"
-          type="button"
-          role="radio"
-          class="ps-row"
-          :class="{ on: settings.appearance === opt.value }"
-          :aria-checked="settings.appearance === opt.value"
-          @click="pickSheet(() => (settings.appearance = opt.value))"
-        >
-          <span class="ps-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path :d="opt.icon" /></svg></span>
-          <span class="ps-label">{{ t(opt.labelKey) }}</span><svg class="ps-tick" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="m5 12.5 4.5 4.5L19 7.5"/></svg>
-        </button>
-      </div>
-    </AppModal>
-    <AppModal v-if="phoneSheet === 'language'" :title="t('settings.language')" @close="phoneSheet = ''">
-      <div class="ps-list" role="radiogroup" :aria-label="t('settings.language')">
-        <button
-          v-for="opt in [{ value: 'zh', label: '中文' }, { value: 'en', label: 'English' }] as const"
-          :key="opt.value"
-          type="button"
-          role="radio"
-          class="ps-row"
-          :class="{ on: settings.language === opt.value }"
-          :aria-checked="settings.language === opt.value"
-          @click="pickSheet(() => (settings.language = opt.value))"
-        ><span class="ps-label">{{ opt.label }}</span><svg class="ps-tick" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="m5 12.5 4.5 4.5L19 7.5"/></svg></button>
-      </div>
-    </AppModal>
-    <AppModal v-if="phoneSheet === 'pdf'" :title="t('settings.pdfRenderer')" :description="t('settings.pdfRendererDesc')" @close="phoneSheet = ''">
-      <div class="ps-list" role="radiogroup" :aria-label="t('settings.pdfRenderer')">
-        <button
-          v-for="opt in (['mupdf', 'pdfium'] as const)"
-          :key="opt"
-          type="button"
-          role="radio"
-          class="ps-row"
-          :class="{ on: settings.pdf.renderer === opt }"
-          :aria-checked="settings.pdf.renderer === opt"
-          @click="pickSheet(() => (settings.pdf.renderer = opt))"
-        ><span class="ps-label">{{ opt === 'mupdf' ? 'MuPDF' : 'PDFium' }}</span><svg class="ps-tick" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="m5 12.5 4.5 4.5L19 7.5"/></svg></button>
-      </div>
-    </AppModal>
-    <AppModal v-if="phoneSheet === 'goal'" :title="t('settings.dailyGoal')" :description="t('stats.goalHint')" @close="phoneSheet = ''">
-      <div class="ps-goals" role="radiogroup" :aria-label="t('stats.goalPickerAria')">
-        <button
-          v-for="m in goalOptions"
-          :key="m"
-          type="button"
-          role="radio"
-          :class="{ on: settings.dailyGoalMinutes === m }"
-          :aria-checked="settings.dailyGoalMinutes === m"
-          @click="pickSheet(() => (settings.dailyGoalMinutes = m))"
-        >{{ m === 0 ? t('stats.goalOff') : m }}</button>
-      </div>
-    </AppModal>
-    <AppModal v-if="phoneSheet === 'backup'" :title="t('settings.backupRestore')" :description="t('settings.backupDesc')" @close="phoneSheet = ''">
-      <div class="ps-list">
-        <button type="button" class="ps-row" :disabled="!!busy" @click="sheetThen(doExport)">
-          <span class="ps-ico brand" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg></span>
-          <span class="ps-label">{{ t('settings.exportBackup') }}</span>
-        </button>
-        <button type="button" class="ps-row" :disabled="!!busy" @click="sheetThen(pickBackup)">
-          <span class="ps-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5zM3 7.5l9 4.5 9-4.5M12 12v9"/></svg></span>
-          <span class="ps-label">{{ t('settings.importBackup') }}</span>
-        </button>
-      </div>
-    </AppModal>
     <AppModal v-if="showSecretsConfirm" :title="t('sync.secretsConfirmTitle')" initial-focus=".settings-confirm-cancel" @close="showSecretsConfirm = false">
       <div class="settings-confirm-body"><p>{{ t('sync.secretsConfirmBody') }}</p><p>{{ t('sync.secretsConfirmAdvice') }}</p></div>
       <template #footer><div class="modal-actions">

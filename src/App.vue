@@ -232,7 +232,6 @@ const navGroups = computed(() => [
     labelKey: 'nav.groupTools',
     items: [
       { path: '/downloads', labelKey: 'nav.downloads', icon: 'M12 3v12m0 0 4-4m-4 4-4-4M4 17v3h16v-3' },
-      { path: '/stats', labelKey: 'nav.stats', icon: 'M4 21V11M10 21V4M16 21V8M22 21H2' },
       ...(settings.features.transfer
         ? [{ path: '/transfer', labelKey: 'nav.transfer', icon: 'M4 7h16m-5-4 5 4-5 4M20 17H4m5-4-5 4 5 4' }]
         : []),
@@ -413,6 +412,15 @@ const settingsNav = { path: '/settings', labelKey: 'nav.settings', icon: 'M9 3h6
   justify-content: center;
   padding: 0;
 }
+.sidebar.collapsed .nav-item.router-link-active {
+  background: rgba(168, 212, 255, 0.35);
+}
+:where(:root[data-theme='dark']) .sidebar.collapsed .nav-item.router-link-active {
+  background: rgba(96, 178, 255, 0.24);
+}
+.sidebar.collapsed .nav-item.router-link-active::before {
+  display: none;
+}
 .sidebar.collapsed .nav-icon,
 .sidebar.collapsed .nav-item svg {
   width: 20px;
@@ -474,15 +482,16 @@ const settingsNav = { path: '/settings', labelKey: 'nav.settings', icon: 'M9 3h6
 }
 .nav-item {
   position: relative;
+  isolation: isolate;
   display: flex;
   align-items: center;
   gap: 10px;
   height: 40px;
-  padding: 0 10px;
+  padding: 0 10px 0 22px;
   border-radius: var(--radius);
   color: var(--text-2);
-  font-size: 14px;
-  font-weight: 500;
+  font-size: var(--fs-base);
+  font-weight: var(--fw-medium);
   white-space: nowrap;
   transition:
     background var(--dur-fast) var(--ease),
@@ -501,19 +510,42 @@ const settingsNav = { path: '/settings', labelKey: 'nav.settings', icon: 'M9 3h6
   box-shadow: var(--ring);
 }
 .nav-item.router-link-active {
-  background: var(--brand-light);
+  background: transparent;
+  color: var(--text);
+  font-weight: var(--fw-semibold);
+}
+.nav-item.router-link-active svg {
   color: var(--brand);
-  font-weight: 600;
 }
 .nav-item.router-link-active::before {
   content: '';
   position: absolute;
-  left: -12px;
-  top: 10px;
-  bottom: 10px;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: var(--brand);
+  inset: -3px -10px -3px 0;
+  max-width: 210px;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    rgba(168, 212, 255, 0.72) 0%,
+    rgba(190, 224, 255, 0.42) 55%,
+    rgba(215, 237, 255, 0.08) 92%,
+    transparent 100%
+  );
+  -webkit-mask-image: url('./assets/sidebar-brush-mask.png');
+  mask-image: url('./assets/sidebar-brush-mask.png');
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+}
+:where(:root[data-theme='dark']) .nav-item.router-link-active::before {
+  background: linear-gradient(
+    90deg,
+    rgba(96, 178, 255, 0.42) 0%,
+    rgba(118, 192, 255, 0.22) 55%,
+    rgba(138, 206, 255, 0.04) 92%,
+    transparent 100%
+  );
 }
 .nav-item svg {
   flex-shrink: 0;
@@ -766,141 +798,6 @@ const settingsNav = { path: '/settings', labelKey: 'nav.settings', icon: 'M9 3h6
 @media (prefers-reduced-motion: reduce) {
   .page-enter-enter-active {
     transition: none;
-  }
-}
-
-/* 平板 / 窄窗口: 收成图标栏, 悬停显示 title */
-@media (min-width: 721px) and (max-width: 1023px) {
-  .sidebar {
-    width: 68px;
-    padding-inline: 10px;
-    align-items: stretch;
-  }
-  .logo {
-    justify-content: center;
-    padding: 0;
-  }
-  .logo-text,
-  .nav-label {
-    display: none;
-  }
-  .nav-badge {
-    position: absolute;
-    top: 4px;
-    right: 6px;
-    min-width: 16px;
-    height: 16px;
-    padding: 0 4px;
-    font-size: 10px;
-    line-height: 16px;
-  }
-  .nav-item {
-    justify-content: center;
-    padding: 0;
-    height: 44px;
-  }
-  .nav-item.router-link-active::before {
-    left: -10px;
-  }
-  .sidebar-settings {
-    padding-right: 0;
-  }
-  .sidebar-bottom {
-    height: auto;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-  /* 图标栏: 更新按钮放在设置图标下方, 居中的方圆钮, 不展开 */
-  .sidebar-update {
-    position: relative;
-    top: 0;
-    right: 0;
-    align-self: center;
-    max-width: 32px;
-    width: 32px;
-    justify-content: center;
-    border-radius: var(--radius-lg);
-  }
-  .sidebar-update:hover,
-  .sidebar-update:focus-visible,
-  .sidebar-update.downloading {
-    max-width: 32px;
-  }
-  .sidebar-update-label {
-    display: none;
-  }
-}
-
-/* 手机: 底部标签栏, 图标在上文字在下, 预留手势区安全边距 */
-@media (max-width: 720px) {
-  .shell:not(.immersive) {
-    flex-direction: column-reverse;
-  }
-  .sidebar {
-    width: 100%;
-    flex-direction: row;
-    align-items: stretch;
-    padding: 4px 6px calc(4px + var(--lr-safe-bottom));
-    border-right: none;
-    border-top: 1px solid var(--border);
-    box-shadow: 0 -1px 0 color-mix(in srgb, var(--border) 50%, transparent);
-  }
-  .logo {
-    display: none;
-  }
-  .nav-desktop-only {
-    display: none;
-  }
-  .nav {
-    flex-direction: row;
-    flex: 4;
-    gap: 2px;
-  }
-  .nav-item {
-    flex: 1;
-    flex-direction: column;
-    justify-content: center;
-    gap: 3px;
-    height: 52px;
-    min-width: 0;
-    padding: 0 4px;
-    font-size: 11px;
-    font-weight: 500;
-    border-radius: var(--radius);
-  }
-  .nav-item svg {
-    width: 22px;
-    height: 22px;
-  }
-  .nav-item.router-link-active {
-    background: transparent;
-  }
-  .nav-item.router-link-active::before {
-    left: 50%;
-    top: -4px;
-    bottom: auto;
-    width: 24px;
-    height: 3px;
-    transform: translateX(-50%);
-    border-radius: 0 0 3px 3px;
-  }
-  .sidebar-bottom {
-    flex: 1;
-    height: auto;
-    display: flex;
-  }
-  .sidebar-settings {
-    width: 100%;
-    height: 52px;
-    padding-right: 4px;
-    overflow: visible;
-  }
-  .sidebar-update {
-    display: none;
-  }
-  .sidebar-settings-badge {
-    display: block;
   }
 }
 

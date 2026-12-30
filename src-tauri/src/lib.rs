@@ -125,22 +125,7 @@ fn read_open_file(
     return Err("无效或不支持的文件".into());
   }
   let bytes = std::fs::read(file).map_err(|error| format!("读取文件失败: {error}"))?;
-  // iOS「用轻阅打开」交来的是系统拷进 Documents/Inbox 的副本, 读完即删, 否则每打开一次多占一份空间
-  if is_ios_inbox_copy(file) {
-    state.0.lock().unwrap().allowed.remove(&path);
-    let _ = std::fs::remove_file(file);
-  }
   Ok(tauri::ipc::Response::new(bytes))
-}
-
-fn is_ios_inbox_copy(path: &Path) -> bool {
-  cfg!(target_os = "ios") && is_inbox_path(path)
-}
-
-fn is_inbox_path(path: &Path) -> bool {
-  let mut parents = path.parent().into_iter().flat_map(Path::ancestors);
-  parents.next().and_then(Path::file_name) == Some("Inbox".as_ref())
-    && parents.next().and_then(Path::file_name) == Some("Documents".as_ref())
 }
 
 #[cfg(test)]
@@ -174,21 +159,10 @@ mod tests {
     }
     assert!(!is_supported_path(Path::new("archive.zip")));
   }
-
-  #[test]
-  fn only_direct_children_of_documents_inbox_count_as_inbox_copies() {
-    use super::is_inbox_path;
-    assert!(is_inbox_path(Path::new("/var/mobile/Containers/Data/Application/X/Documents/Inbox/book.epub")));
-    assert!(!is_inbox_path(Path::new("/var/mobile/Containers/Data/Application/X/Documents/book.epub")));
-    assert!(!is_inbox_path(Path::new("/Users/me/Inbox/book.epub")));
-    assert!(!is_inbox_path(Path::new("/x/Documents/Inbox/sub/book.epub")));
-  }
 }
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-  // Windows/Linux 会把关联文件作为新进程参数传入；把它转交给已经运行的主实例。
-  #[cfg(desktop)]
+  // Windows 会把关联文件作为新进程参数传入；把它转交给已经运行的主实例。
   let builder = tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
     // 再次启动轻阅: 把窗口找回来 (包括被摸鱼模式老板键藏起的窗口), 再处理要打开的文件
     stealth::reveal(app);
@@ -196,8 +170,6 @@ pub fn run() {
   }))
   // 摸鱼模式的老板键 (stealth.rs)
   .plugin(tauri_plugin_global_shortcut::Builder::new().build());
-  #[cfg(not(desktop))]
-  let builder = tauri::Builder::default();
 
   let app = builder
     .register_uri_scheme_protocol("lrota", |ctx, req| {
@@ -280,9 +252,6 @@ pub fn run() {
     .plugin(tauri_plugin_http::init())
     .plugin(tauri_plugin_dialog::init())
     .plugin(tauri_plugin_opener::init());
-  // iOS 原生壳 (plugins/ios-shell): 状态栏 / 沉浸 / 分享 / 存相册
-  #[cfg(target_os = "ios")]
-  let app = app.plugin(tauri_plugin_lightread_shell::init());
   let app = app
     .setup(|app| {
       // 老版本 (≤0.2.2) 的 PWA Service Worker 把旧界面缓存在 WebView2 数据目录;
@@ -328,15 +297,6 @@ pub fn run() {
       // Windows 退出时窗口与前端数据均已落盘，直接以 0 退出以规避原生 C++ FFI / WebView2 静态析构空指针竞态弹窗
       #[cfg(target_os = "windows")]
       std::process::exit(0);
-    }
-    // macOS/移动端通过系统 Opened 事件交付关联文件；冷启动事件同样先进入队列。
-    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "android"))]
-    if let tauri::RunEvent::Opened { urls } = event {
-      let paths = urls
-        .into_iter()
-        .filter_map(|url| url.to_file_path().ok())
-        .map(|path| path.to_string_lossy().into_owned());
-      queue_open_files(app_handle, supported_paths(paths));
     }
   });
 }

@@ -5,24 +5,18 @@
 //! CBZ 缓存在书库 `books/<id>.cbr.cbz`, 之后直接读缓存。移动端 / 网页版仍走 src/services/comic.ts。
 //! 收取图片与可选的 ComicInfo.xml; 若 ComicInfo.xml 损坏则自动回退到仅图片路径; 加密、图片损坏或没有可读图片时报错。
 
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use std::path::{Path, PathBuf};
 
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use crate::backup_zip::{write_zip, Source};
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use crate::http_upload::{resolve_library_file, FileRef};
 
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 const IMAGE_EXTS: [&str; 7] = ["jpg", "jpeg", "png", "gif", "webp", "bmp", "avif"];
 
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 /// 与前端 comicMeta.ts 的 isComicImagePath 一致（不含 svg / jxl）
 pub fn is_image(name: &str) -> bool {
   name.rsplit_once('.').is_some_and(|(_, ext)| IMAGE_EXTS.iter().any(|e| e.eq_ignore_ascii_case(ext)))
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 /// 判断是否为 ComicInfo.xml（忽略大小写，支持包内子目录）
 pub fn is_comic_info(name: &str) -> bool {
   name
@@ -32,14 +26,12 @@ pub fn is_comic_info(name: &str) -> bool {
     .eq_ignore_ascii_case("comicinfo.xml")
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 /// 包内路径改成 ZIP 可用的相对路径: `\` → `/`, 去掉空段 / `.` / `..`
 fn zip_name(name: &str) -> Option<String> {
   let parts: Vec<&str> = name.split(['/', '\\']).filter(|s| !s.is_empty() && *s != "." && *s != "..").collect();
   (!parts.is_empty()).then(|| parts.join("/"))
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 /// 解出 `src` 里满足 `keep` 的文件 (按包内顺序), 写成 store 模式 ZIP 到 `dest`; 返回收进去的文件数.
 /// 先写 `<dest>.part` 再改名, 失败删除半截文件. 与 Tauri 无关, 便于单测.
 pub fn rar_to_zip(src: &Path, dest: &Path, keep: impl Fn(&str) -> bool) -> Result<usize, String> {
@@ -77,7 +69,6 @@ pub fn rar_to_zip(src: &Path, dest: &Path, keep: impl Fn(&str) -> bool) -> Resul
   Ok(count)
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 /// 解出 RAR 中的图片与可选的 ComicInfo.xml 写成 store 模式 CBZ。
 /// 若读取 ComicInfo.xml 遇到 CRC 或解压错误，通过仅图片路径 `rar_to_zip(src, dest, is_image)` 重新打开原始 RAR 并转换；
 /// 图片本身损坏、没有可读图片或整个包无法解密时继续报错且不留半截文件。
@@ -134,33 +125,25 @@ pub async fn comic_cbr_cache<R: tauri::Runtime>(
   rel: String,
   cache_rel: String,
 ) -> Result<u64, String> {
-  #[cfg(any(target_os = "android", target_os = "ios"))]
-  {
-    let _ = (app, root, rel, cache_rel);
-    Err("unsupported: 移动端用前端 unrar wasm".to_string())
-  }
-  #[cfg(not(any(target_os = "android", target_os = "ios")))]
-  {
-    use tauri::Manager;
-    let app_data = app.path().app_data_dir().ok();
-    let src = resolve_library_file(app_data.clone(), &FileRef { root: root.clone(), rel })?;
-    let dest = resolve_library_file(app_data, &FileRef { root, rel: cache_rel })?;
-    tauri::async_runtime::spawn_blocking(move || {
-      let modified = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
-      if let (Some(cached), Some(original)) = (modified(&dest), modified(&src)) {
-        if cached >= original {
-          return std::fs::metadata(&dest).map(|m| m.len()).map_err(|e| format!("file: {e}"));
-        }
+  use tauri::Manager;
+  let app_data = app.path().app_data_dir().ok();
+  let src = resolve_library_file(app_data.clone(), &FileRef { root: root.clone(), rel })?;
+  let dest = resolve_library_file(app_data, &FileRef { root, rel: cache_rel })?;
+  tauri::async_runtime::spawn_blocking(move || {
+    let modified = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    if let (Some(cached), Some(original)) = (modified(&dest), modified(&src)) {
+      if cached >= original {
+        return std::fs::metadata(&dest).map(|m| m.len()).map_err(|e| format!("file: {e}"));
       }
-      rar_to_cbz(&src, &dest)?;
-      std::fs::metadata(&dest).map(|m| m.len()).map_err(|e| format!("file: {e}"))
-    })
-    .await
-    .map_err(|e| format!("file: {e}"))?
-  }
+    }
+    rar_to_cbz(&src, &dest)?;
+    std::fs::metadata(&dest).map(|m| m.len()).map_err(|e| format!("file: {e}"))
+  })
+  .await
+  .map_err(|e| format!("file: {e}"))?
 }
 
-#[cfg(all(test, not(any(target_os = "android", target_os = "ios"))))]
+#[cfg(test)]
 mod tests {
   use super::*;
 

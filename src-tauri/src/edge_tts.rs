@@ -2,8 +2,8 @@
 //! 端点要求特定的 Origin / User-Agent 握手头, 浏览器 JS 无法设置, 故在 Rust 侧实现.
 
 use futures_util::{SinkExt, StreamExt};
-// 桌面与 App 共用 Sec-MS-GEC v2: 旧的 v1 (时间窗 + token 直接 SHA-256) 现在会被端点以 403 拒绝
-#[path = "mobile/edge_gec.rs"]
+// Sec-MS-GEC v2: 旧的 v1 (时间窗 + token 直接 SHA-256) 现在会被端点以 403 拒绝
+#[path = "edge_gec.rs"]
 mod gec;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio_tungstenite::{
@@ -154,15 +154,7 @@ pub async fn edge_tts_synthesize(
     voice: String,
     rate_percent: i32,
 ) -> Result<tauri::ipc::Response, String> {
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let audio = synthesize_inner(&text, &voice, rate_percent).await?;
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    let audio = tokio::time::timeout(
-        std::time::Duration::from_secs(30),
-        synthesize_inner(&text, &voice, rate_percent),
-    )
-    .await
-    .map_err(|_| "连接语音服务超时，请检查网络后重试".to_string())??;
     Ok(tauri::ipc::Response::new(audio))
 }
 

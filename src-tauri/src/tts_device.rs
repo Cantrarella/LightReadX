@@ -3,8 +3,6 @@
 //! sherpa-onnx 遇到内部错误会直接结束进程 (`_Exit`), 内存不足时的 C++ 异常也会让 Rust 侧 abort,
 //! 这些都无法在 Rust 里捕获。所以下载前先评估设备, 明显带不动的不提供下载;
 //! 运行时的闪退由 local_tts 的闪退标记兜底。
-#![cfg_attr(any(target_os = "android", target_os = "ios"), allow(dead_code))]
-
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use tauri::AppHandle;
@@ -74,30 +72,19 @@ pub(crate) fn assess(ram: Option<u64>, cores: Option<usize>, avx2: Option<bool>,
 #[tauri::command]
 pub fn local_tts_device_check(app: AppHandle, lang: Option<String>) -> DeviceCheck {
     let en = lang.as_deref() == Some("en");
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    {
-        let _ = app;
-        return DeviceCheck {
-            ok: false,
-            reasons: vec![if en { "not supported on mobile".into() } else { "移动端暂不支持".into() }],
-        };
-    }
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    {
-        use tauri::Manager;
-        let data = app.path().app_data_dir().ok();
-        let cores = std::thread::available_parallelism().ok().map(|n| n.get());
-        #[cfg(target_arch = "x86_64")]
-        let avx2 = Some(std::arch::is_x86_feature_detected!("avx2"));
-        #[cfg(not(target_arch = "x86_64"))]
-        let avx2: Option<bool> = None;
-        let disk = data.as_deref().and_then(free_disk);
-        let path_ok = data.as_deref().map_or(true, |d| engine_path(d).is_ok());
-        let concerns = assess(total_memory(), cores, avx2, disk, path_ok);
-        DeviceCheck {
-            ok: concerns.is_empty(),
-            reasons: concerns.iter().map(|c| c.describe(en)).collect(),
-        }
+    use tauri::Manager;
+    let data = app.path().app_data_dir().ok();
+    let cores = std::thread::available_parallelism().ok().map(|n| n.get());
+    #[cfg(target_arch = "x86_64")]
+    let avx2 = Some(std::arch::is_x86_feature_detected!("avx2"));
+    #[cfg(not(target_arch = "x86_64"))]
+    let avx2: Option<bool> = None;
+    let disk = data.as_deref().and_then(free_disk);
+    let path_ok = data.as_deref().map_or(true, |d| engine_path(d).is_ok());
+    let concerns = assess(total_memory(), cores, avx2, disk, path_ok);
+    DeviceCheck {
+        ok: concerns.is_empty(),
+        reasons: concerns.iter().map(|c| c.describe(en)).collect(),
     }
 }
 

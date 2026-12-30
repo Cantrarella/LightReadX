@@ -964,10 +964,9 @@ async function batchClearTags() {
         <span v-if="library.loaded && phone" class="count">
           {{ t(paperMode ? 'library.paperCount' : 'library.bookCount', { count: kindBooks.length }) }}<template v-if="totalReadingTime && !phone"> · {{ t('library.totalReading', { time: totalReadingTime }) }}</template>
         </span>
-        <router-link
+        <div
           v-if="!paperMode && (phone || !resumeBook)"
-          to="/stats"
-          class="today-link hit"
+          class="today-link"
           :class="{ done: todayDone }"
           :title="t('stats.libraryTodayTitle', { m: todayMinutes })"
           :aria-label="t('stats.libraryTodayTitle', { m: todayMinutes })"
@@ -986,7 +985,7 @@ async function batchClearTags() {
           <svg v-else viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M4 13a1.5 1.5 0 0 1 3 0v5.5a1.5 1.5 0 0 1-3 0V13zm6.5-5a1.5 1.5 0 0 1 3 0v10.5a1.5 1.5 0 0 1-3 0V8zM17 4.5a1.5 1.5 0 0 1 3 0v14a1.5 1.5 0 0 1-3 0v-14z"/></svg>
           <span class="hide-narrow">{{ goalMinutes > 0 && !todayDone ? t('stats.libraryTodayGoal', { m: todayMinutes, goal: goalMinutes }) : t('stats.libraryToday', { m: todayMinutes }) }}</span>
           <span class="only-narrow">{{ goalMinutes > 0 && !todayDone ? t('stats.libraryTodayGoalShort', { m: todayMinutes, goal: goalMinutes }) : t('stats.libraryTodayShort', { m: todayMinutes }) }}</span>
-        </router-link>
+        </div>
       </div>
       <div class="spacer" />
       <div class="search-field">
@@ -1115,14 +1114,14 @@ async function batchClearTags() {
       </div>
       <!-- 桌面: 今日 / 本周时长并入继续阅读卡 (页头不再单独放今日入口) -->
       <div v-if="!phone && !paperMode" class="resume-stats">
-        <router-link to="/stats" class="resume-stat" :title="t('stats.libraryTodayTitle', { m: todayMinutes })" @click.stop @keydown.enter.stop>
+        <div class="resume-stat" :title="t('stats.libraryTodayTitle', { m: todayMinutes })">
           <b>{{ todayMinutes }}<small>{{ goalMinutes > 0 ? t('library.statGoalMinutes', { goal: goalMinutes }) : t('library.statMinutes') }}</small></b>
           <span :class="{ done: todayDone }">{{ t('library.statToday') }}</span>
-        </router-link>
-        <router-link to="/stats" class="resume-stat" @click.stop @keydown.enter.stop>
+        </div>
+        <div class="resume-stat">
           <b>{{ weekStat.value }}<small>{{ weekStat.unit }}</small></b>
           <span>{{ t('library.statWeek') }}</span>
-        </router-link>
+        </div>
       </div>
     </section>
 

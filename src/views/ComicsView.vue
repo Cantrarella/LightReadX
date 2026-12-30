@@ -853,14 +853,14 @@ async function updateAllPlugins() {
         </span>
       </div>
       <div v-if="!phone" class="resume-stats">
-        <router-link to="/stats" class="resume-stat" :title="t('stats.libraryTodayTitle', { m: todayMinutes })" @click.stop @keydown.enter.stop>
+        <div class="resume-stat" :title="t('stats.libraryTodayTitle', { m: todayMinutes })">
           <b>{{ todayMinutes }}<small>{{ goalMinutes > 0 ? t('library.statGoalMinutes', { goal: goalMinutes }) : t('library.statMinutes') }}</small></b>
           <span :class="{ done: todayDone }">{{ t('library.statToday') }}</span>
-        </router-link>
-        <router-link to="/stats" class="resume-stat" @click.stop @keydown.enter.stop>
+        </div>
+        <div class="resume-stat">
           <b>{{ weekStat.value }}<small>{{ weekStat.unit }}</small></b>
           <span>{{ t('library.statWeek') }}</span>
-        </router-link>
+        </div>
         <div class="resume-stat">
           <b>{{ shelfItems.length }}<small>{{ t('comics.unitVolume') }}</small></b>
           <span>{{ t('comics.local') }}</span>
