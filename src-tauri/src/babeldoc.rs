@@ -597,15 +597,21 @@ pub fn babeldoc_cancel(state: State<'_, BabeldocState>) {
   }
 }
 
-/// 读取 babeldoc 输出目录下的 PDF (限制路径前缀, 不做任意文件读取)
+/// 读取 babeldoc 输出目录下的 PDF (经 canonicalize 防路径穿越, 不做任意文件读取)
 #[tauri::command]
 pub fn babeldoc_read_output(path: String) -> Result<tauri::ipc::Response, String> {
-  let p = PathBuf::from(&path);
-  let tmp = std::env::temp_dir();
-  if !p.starts_with(&tmp) || !path.contains("lightread-babeldoc-") {
+  let tmp = std::fs::canonicalize(std::env::temp_dir()).map_err(|e| e.to_string())?;
+  let canon = std::fs::canonicalize(&path).map_err(|_| "路径不在输出目录内".to_string())?;
+  let rel = canon.strip_prefix(&tmp).map_err(|_| "路径不在输出目录内".to_string())?;
+  let first_dir = rel
+    .components()
+    .next()
+    .and_then(|c| c.as_os_str().to_str())
+    .unwrap_or("");
+  if !first_dir.starts_with("lightread-babeldoc-") {
     return Err("路径不在输出目录内".into());
   }
-  let bytes = std::fs::read(&p).map_err(|e| e.to_string())?;
+  let bytes = std::fs::read(&canon).map_err(|e| e.to_string())?;
   Ok(tauri::ipc::Response::new(bytes))
 }
 

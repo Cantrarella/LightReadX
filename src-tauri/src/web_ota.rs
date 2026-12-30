@@ -245,11 +245,21 @@ pub async fn web_ota_install(
   expected_sha256: Option<String>,
   proxy: Option<String>,
 ) -> Result<OtaManifest, String> {
+  let trimmed_url = url.trim();
+  if !trimmed_url.starts_with("https://") {
+    return Err("security: 热更包地址必须使用 https://".into());
+  }
+  let want = expected_sha256
+    .as_deref()
+    .map(str::trim)
+    .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+    .ok_or_else(|| "integrity: 缺少有效的 SHA-256 校验值".to_string())?;
+
   let root = ota_root_dir(&app)?;
   let zip_path = root.join("download.zip.part");
   let _ = fs::remove_file(&zip_path);
   let (sha256, _size) = fetch_to_file(
-    &url,
+    trimmed_url,
     &zip_path,
     Duration::from_secs(15),
     Duration::from_secs(30),
@@ -259,11 +269,9 @@ pub async fn web_ota_install(
   )
   .await?;
 
-  if let Some(want) = expected_sha256.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-    if !sha256.eq_ignore_ascii_case(want) {
-      let _ = fs::remove_file(&zip_path);
-      return Err(format!("integrity: 热更包校验失败 (期望 {want}, 实际 {sha256})"));
-    }
+  if !sha256.eq_ignore_ascii_case(want) {
+    let _ = fs::remove_file(&zip_path);
+    return Err(format!("integrity: 热更包校验失败 (期望 {want}, 实际 {sha256})"));
   }
 
   let native_ver = app.package_info().version.to_string();

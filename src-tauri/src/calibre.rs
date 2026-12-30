@@ -85,9 +85,12 @@ pub fn calibre_list_books(library: String) -> Result<Vec<CalibreBook>, String> {
     Ok(books)
 }
 
-/// 越界校验后的绝对路径
+/// 越界校验后的绝对路径（同时校验 library 为合法 Calibre 书库目录）
 fn safe_join(library: &str, relative: &str) -> Result<PathBuf, String> {
     let root = std::fs::canonicalize(library).map_err(|e| format!("书库路径无效: {e}"))?;
+    if !root.join("metadata.db").is_file() {
+        return Err("无效的 Calibre 书库目录（缺少 metadata.db）".into());
+    }
     let full = std::fs::canonicalize(root.join(relative))
         .map_err(|_| "文件不存在".to_string())?;
     if !full.starts_with(&root) {
