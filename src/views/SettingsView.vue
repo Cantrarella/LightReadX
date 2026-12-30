@@ -21,7 +21,6 @@ import { requestAutoSync, syncConfigured, syncNow, syncState, waitForSync } from
 import type { SyncResult } from '../services/sync/types'
 import { accountState, isLoggedIn } from '../services/account'
 import AccountCard from '../components/settings/AccountCard.vue'
-import AboutLinks from '../components/settings/AboutLinks.vue'
 import { fetchRemote } from '../services/net'
 import { toast } from '../services/toast'
 import { cacheClear, cacheStats } from '../services/comicPlugin/imageCache'
@@ -1783,8 +1782,6 @@ const APPEARANCE_OPTIONS = [
           {{ t('update.installTipMain') }}{{ settings.httpProxy ? t('update.installTipProxied') : t('update.installTipNoProxy') }}{{ t('update.installTipEnd') }}
         </p>
       </div>
-
-      <AboutLinks v-if="showSection('about')" />
     </section>
 
     <!-- 手机设置: 选择面板 -->
