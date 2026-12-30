@@ -198,7 +198,18 @@ export async function createComicPluginHost(options: HostOptions): Promise<Comic
       return null
     },
     async 'cache.delete'(key: string) { cacheRemove(cachePrefix + String(key)); return null },
-    async 'cache.clear'() { memoryCache.clear(); return null },
+    async 'cache.clear'() {
+      memoryCache.clear()
+      try {
+        const toRemove: string[] = []
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i)
+          if (k && k.startsWith(cachePrefix)) toRemove.push(k)
+        }
+        for (const k of toRemove) localStorage.removeItem(k)
+      } catch { /* 非浏览器环境或受限上下文忽略 */ }
+      return null
+    },
 
     // ---- 宿主信息 / 提示 ----
     async 'dart.getAppVersion'() { return '3.0.40' },

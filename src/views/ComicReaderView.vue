@@ -1108,28 +1108,6 @@ onBeforeUnmount(() => {
         <span class="rm-desc">{{ t('comics.readerSpreadAutoDesc') }}</span>
       </div>
 
-      <label class="rm-toggle">
-        <span class="rm-toggle-text">
-          <span>{{ t('comics.readerTrimMargins') }}</span>
-          <span class="rm-desc">{{ t('comics.readerTrimMarginsDesc') }}</span>
-        </span>
-        <span class="rm-switch">
-          <input type="checkbox" role="switch" v-model="settings.comicReader.trimMargins" />
-          <span class="rm-switch-track" aria-hidden="true"></span>
-        </span>
-      </label>
-
-      <label class="rm-toggle">
-        <span class="rm-toggle-text">
-          <span>{{ t('comics.readerSplitDouble') }}</span>
-          <span class="rm-desc">{{ t('comics.readerSplitDoubleDesc') }}</span>
-        </span>
-        <span class="rm-switch">
-          <input type="checkbox" role="switch" v-model="settings.comicReader.splitDoublePage" />
-          <span class="rm-switch-track" aria-hidden="true"></span>
-        </span>
-      </label>
-
       <p class="rm-hint">{{ t('comics.readerModeHint') }}</p>
     </aside>
   </div>

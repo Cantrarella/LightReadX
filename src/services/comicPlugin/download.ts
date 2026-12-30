@@ -192,7 +192,7 @@ export async function downloadChapterAsCbz(
     let loaded = 0
     let failure: string | undefined
 
-    // 断点续传: 先把上次已落盘的页从 DB 读回来, 这些页直接跳过
+    // 断点续传: 先把上次已落盘的页从 DB 读回来, 无论是否存在并发空洞都完整复用
     if (cacheKey) {
       report('images', 0, pages.length)
       for (let i = 0; i < pages.length; i++) {
@@ -201,10 +201,7 @@ export async function downloadChapterAsCbz(
         if (cached?.length) {
           images[i] = cached
           loaded++
-          if (i + 1 > cursor) cursor = i + 1
           report('images', loaded, pages.length)
-        } else {
-          break
         }
       }
     }
@@ -213,6 +210,7 @@ export async function downloadChapterAsCbz(
       while (!group.has(key) && !isDownloadPaused(key) && !failure) {
         const index = cursor++
         if (index >= pages.length) return
+        if (images[index]?.length) continue
         // 休息防封: 每下 restEvery 张停一会儿 (在下这张之前检查)
         if (restEvery > 0 && index > 0 && index % restEvery === 0) {
           report('images', loaded, pages.length, `防封休息 ${Math.round(restFor / 1000)}s…`)

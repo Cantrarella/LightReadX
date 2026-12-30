@@ -52,10 +52,22 @@ fn copy_missing(source: &Path, target: &Path, partial: &Path, has_database: Opti
     if kind.is_dir() {
       copy_missing(&entry.path(), &destination, partial, None)?;
     } else if kind.is_file() {
-      copy_file(&entry.path(), &destination, partial)?;
+      if let Err(err) = copy_file(&entry.path(), &destination, partial) {
+        // 旧版 WebView2 缓存/锁文件被占用时记录日志并跳过，避免阻断迁移与启动
+        if is_skippable_lock_error(&err) {
+          log::warn!("legacy migration skipped locked file {}: {err}", entry.path().display());
+        } else {
+          return Err(err);
+        }
+      }
     }
   }
   Ok(())
+}
+
+fn is_skippable_lock_error(err: &io::Error) -> bool {
+  err.kind() == ErrorKind::PermissionDenied
+    || matches!(err.raw_os_error(), Some(32 | 33))
 }
 
 fn copy_file(source: &Path, target: &Path, partial: &Path) -> io::Result<()> {

@@ -262,7 +262,9 @@ pub fn run() {
       #[cfg(target_os = "windows")]
       {
         // Windows config defers the main window until data and WebView profile migration finish.
-        migrate_legacy_data_dir(app.handle())?;
+        if let Err(err) = migrate_legacy_data_dir(app.handle()) {
+          log::error!("legacy data migration failed, continuing startup: {err}");
+        }
         let dir = app.path().app_local_data_dir()?;
         let sw_dir = dir.join("EBWebView").join("Default").join("Service Worker");
         if sw_dir.exists() {
