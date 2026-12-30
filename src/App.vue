@@ -431,6 +431,9 @@ const settingsNav = { path: '/settings', labelKey: 'nav.settings', icon: 'M9 3h6
 :where(:root[data-theme='dark']) .sidebar.collapsed .nav-item.router-link-active {
   background: rgba(96, 178, 255, 0.24);
 }
+:where(:root[data-ui='ink']) .sidebar.collapsed .nav-item.router-link-active {
+  background: rgba(255, 255, 255, 0.16);
+}
 .sidebar.collapsed .nav-item::before {
   display: none;
 }
@@ -581,6 +584,25 @@ const settingsNav = { path: '/settings', labelKey: 'nav.settings', icon: 'M9 3h6
     rgba(96, 178, 255, 0.42) 0%,
     rgba(118, 192, 255, 0.22) 55%,
     rgba(138, 206, 255, 0.04) 92%,
+    transparent 100%
+  );
+}
+/* Ink 水墨模式：黑侧栏上统一使用水墨灰白笔刷 */
+:where(:root[data-ui='ink']) .nav-item::before {
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.12) 0%,
+    rgba(255, 255, 255, 0.06) 55%,
+    rgba(255, 255, 255, 0.01) 92%,
+    transparent 100%
+  );
+}
+:where(:root[data-ui='ink']) .nav-item.router-link-active::before {
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.24) 0%,
+    rgba(255, 255, 255, 0.13) 55%,
+    rgba(255, 255, 255, 0.02) 92%,
     transparent 100%
   );
 }

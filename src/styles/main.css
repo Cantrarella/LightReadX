@@ -584,6 +584,16 @@ svg {
   box-shadow: var(--btn-primary-shadow-hover);
   transform: translateY(-0.5px);
 }
+/* 深色经典模式下单独压深主按钮底色以满足 WCAG AA ≥4.5:1，不影响全局 --brand 链接色 */
+:root[data-theme='dark']:not([data-ui='ink']) .btn-primary {
+  background: #1d4ed8;
+}
+:root[data-theme='dark']:not([data-ui='ink']) .btn-primary:hover:not(:disabled) {
+  background: #2563eb;
+}
+:root[data-theme='dark']:not([data-ui='ink']) .btn-primary:active:not(:disabled) {
+  background: #1e40af;
+}
 .btn-primary:active:not(:disabled) {
   background: var(--brand-active);
   transform: scale(0.95);
