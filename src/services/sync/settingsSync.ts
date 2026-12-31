@@ -68,10 +68,8 @@ export const SETTINGS_SYNC_SPEC: SettingsSpec = {
   },
   /** 导入的字体文件只在本机 */
   customFonts: LOCAL,
-  githubBookRepos: SYNC,
   autoReadSeconds: SYNC,
   volumeKeyTurn: SYNC,
-  pdfReflowDefault: SYNC,
   /** 听书引擎取决于本机能力 (本地离线音色要下载模型, 网页没有) */
   ttsEngine: LOCAL,
   ttsRate: SYNC,
@@ -103,7 +101,6 @@ export const SETTINGS_SYNC_SPEC: SettingsSpec = {
   aiBaseUrl: SYNC,
   aiApiKey: SECRET,
   aiModel: SYNC,
-  aiProfiles: SECRET,
   translateTarget: SYNC,
   /** 模型按设备下载, 用不用也按设备 */
   localTranslate: LOCAL,
@@ -193,10 +190,6 @@ export const SETTINGS_SYNC_SPEC: SettingsSpec = {
     duckWithVoice: SYNC,
     duckLevel: SYNC,
     pauseWhenHidden: SYNC,
-  },
-  /** 可选功能开关 (互传) 是使用偏好, 随同步带到其他设备 */
-  features: {
-    transfer: SYNC,
   },
   /** 漫画下载并发/休息偏好: 各设备网络与性能不同, 只属于本机 */
   comicDownload: LOCAL,

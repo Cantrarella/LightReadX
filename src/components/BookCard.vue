@@ -17,8 +17,6 @@ const props = defineProps<{
   convertible?: boolean
   /** 正在转换: 按钮禁用 */
   converting?: boolean
-  /** 显示「发送到其他设备」(设置里开启了互传) */
-  sendable?: boolean
   /** 手机书格: 封面只留进度条, 操作收进作者行的「⋯」(由父组件弹出操作面板) */
   compact?: boolean
   /** 漫画书架模式: 轻奢双层叠页立体书封 + Liquid Glass 磨砂玻璃展架 */
@@ -46,8 +44,6 @@ const emit = defineEmits<{
   addToBooklist: []
   export: []
   convert: []
-  /** 发送到其他设备 (互传) */
-  send: []
   /** compact: 点「⋯」 */
   menu: []
   /** 设为 / 取消私密 */
@@ -373,15 +369,6 @@ function onKeydown(e: KeyboardEvent) {
         :aria-label="t('book.rename')"
         @click="menuAction('rename')"
       >{{ t('book.rename') }}</button>
-      <button
-        v-if="sendable"
-        type="button"
-        role="menuitem"
-        class="action send"
-        :title="t('transfer.sendToDevices')"
-        :aria-label="t('transfer.sendToDevices')"
-        @click="menuAction('send')"
-      >{{ t('transfer.sendToDevices') }}</button>
       <button
         type="button"
         role="menuitem"

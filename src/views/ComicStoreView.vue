@@ -8,7 +8,7 @@ import { useRouter } from 'vue-router'
 import { t } from '../i18n'
 import { toast } from '../services/toast'
 import { askConfirm, deleteConfirmOptions } from '../services/confirm'
-import { openExternalLink } from '../services/transfer'
+import { openExternalLink } from '../services/externalLink'
 import {
   addSubscription, installStoreEntry, listSubscriptions, loadCachedStore, loadStore,
   removeSubscription, scanStoreVersions, setSubscriptionEnabled, storeState,

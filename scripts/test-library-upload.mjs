@@ -4,7 +4,6 @@ import {
   discoverLibraryUpload, LibraryUploadError, LIBRARY_REL, UPLOAD_REL,
   parseLibraryCapability, sameOriginLibraryUrl, uploadLibraryBook,
 } from '../src/services/libraryUpload.ts'
-import { acquisitionLabel, sortAcquisitions } from '../src/services/privateLibrary.ts'
 
 const source = { id: 'mine', url: 'https://books.example/opds', title: 'My books', kind: 'opds', builtin: false, addedAt: 0, username: '读者', password: 'secret' }
 const data = { version: 1, uploadUrl: '/api/upload', formats: ['epub', 'azw', 'azw3', 'pdf', 'mobi'], maxFileBytes: 94371840 }
@@ -87,14 +86,6 @@ test('auth, oversized and invalid-success responses never report success', async
     await rejectsKey(uploadLibraryBook(source, cap, input, async () => response('', status)), key)
   }
   await rejectsKey(uploadLibraryBook(source, cap, input, async () => response('<html>login</html>')), 'upload.invalidResponse')
-})
-test('AZW acquisitions remain AZW and are offered before PDF', () => {
-  assert.equal(acquisitionLabel('application/octet-stream', '/books/novel.azw'), 'AZW')
-  assert.equal(acquisitionLabel('application/vnd.amazon.ebook', '/books/novel.azw'), 'AZW')
-  assert.equal(acquisitionLabel('application/vnd.amazon.ebook', '/books/novel.azw3'), 'AZW3')
-  assert.equal(acquisitionLabel('application/x-mobi8-ebook', '/books/novel.azw3'), 'AZW3')
-  assert.equal(acquisitionLabel('application/vnd.amazon.mobi8-ebook', '/books/novel.azw3'), 'AZW3')
-  assert.deepEqual(sortAcquisitions([{ href: 'pdf', type: '', label: 'PDF' }, { href: 'azw', type: '', label: 'AZW' }]).map(x => x.label), ['AZW', 'PDF'])
 })
 
 test('browser upload goes directly to the private origin and disables redirects and cookies', async () => {

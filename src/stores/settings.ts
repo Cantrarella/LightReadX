@@ -134,12 +134,6 @@ export interface ReadingModePrefs {
   presets: Record<string, PresetRecordPrefs>
 }
 
-/** 可选功能开关 (设置 → 功能); 默认关, 开启后与原先完全一致 */
-export interface FeaturePrefs {
-  /** 互传: 侧栏入口、后台收取、「发送到其他设备」等所有入口 */
-  transfer: boolean
-}
-
 /** 漫画下载偏好: 并发 + 可选「休息防封」 */
 export interface ComicDownloadPrefs {
   /** 单章内并发下载页数 (1~16, 默认 8 = 全速) */
@@ -165,25 +159,12 @@ export interface ComicReaderPrefs {
   turnEffect: ComicTurnEffect
   /** 页面视图: 单页 / 对页 (双页并排) / 自动 (宽窗口双页、窄窗口单页) */
   spreadMode: 'single' | 'facing' | 'auto'
-  /** 自动裁白边 (骨架阶段仅记录, 渲染裁剪后续补) */
-  trimMargins: boolean
-  /** 竖屏自动拆分双页 */
-  splitDoublePage: boolean
   /** 漫画阅读器独立深浅主题: 'auto' 跟随全局, 'dark' 深色, 'light' 浅色 */
   theme: 'auto' | 'dark' | 'light'
 }
 
 /** 结构版本: 修正历史默认值时递增 */
 const SETTINGS_VERSION = 17
-
-/** v3 时代曾并入用户设置的内置书库 (v4 起社区清单独立远程拉取, 此表仅供迁移清理) */
-const BUILTIN_BOOK_REPOS = [
-  '0voice/expert_readed_books',
-  'Mikoto10032/DeepLearning',
-  'guanpengchn/awesome-books',
-  'singgel/JAVA',
-  'jyfc/ebook',
-]
 
 export interface CustomFontRec {
   name: string
@@ -280,12 +261,8 @@ export interface SettingsState {
   layoutOverrides: LayoutOverrides
   /** 导入的自定义字体 (桌面端) */
   customFonts: CustomFontRec[]
-  /** 用户自行添加的 GitHub 书库仓库 (owner/repo); 社区清单另行远程拉取 */
-  githubBookRepos: string[]
   /** 自动阅读速度: 秒/页 (EPUB 与 PDF 共用) */
   autoReadSeconds: number
-  /** PDF 打开方式: auto 文字版用电子书 (重排) 打开、扫描版与论文用原版; original 总是原版. 见 services/pdfReflow/viewMode.ts */
-  pdfReflowDefault: 'auto' | 'original'
   /** 听书引擎: edge 在线神经音色 / local 本地离线神经音色 / system 系统语音 / cloud 自带 Key 的 API 语音 / sapi Windows SAPI 5 语音 */
   /** qwen: 本机语音模型 (Qwen3-TTS, 桌面; 需下载, 带不动的机器不提供) */
   ttsEngine: 'edge' | 'local' | 'system' | 'cloud' | 'sapi' | 'qwen'
@@ -331,8 +308,6 @@ export interface SettingsState {
   aiBaseUrl: string
   aiApiKey: string
   aiModel: string
-  /** 各家 AI 服务各自记住的地址 / 模型 / Key，切换不互相覆盖 */
-  aiProfiles: Record<string, AiProfile>
   /** 划词翻译的目标语言; auto 为中文译英文、其他语言译成界面语言 (services/translateCore.ts) */
   translateTarget: TranslateTarget
   /** 已下载本机翻译模型时优先用它 (不联网、不计次数); 关掉则只用在线翻译 */
@@ -359,8 +334,6 @@ export interface SettingsState {
   readingMode: ReadingModePrefs
   /** 背景音 */
   ambient: AmbientPrefs
-  /** 可选功能开关 */
-  features: FeaturePrefs
   /** 漫画下载偏好 */
   comicDownload: ComicDownloadPrefs
   /** 漫画阅读偏好 */
@@ -377,7 +350,6 @@ const defaults: SettingsState = {
   sidebarWidth: SIDEBAR_WIDTH.initial,
   customFonts: [],
   layoutOverrides: emptyLayoutOverrides(),
-  githubBookRepos: [],
   reader: {
     fontSize: 18,
     lineHeight: 1.8,
@@ -401,7 +373,6 @@ const defaults: SettingsState = {
     spreadMode: 'single',
   },
   autoReadSeconds: 15,
-  pdfReflowDefault: 'auto',
   ttsEngine: 'edge',
   ttsRate: 1,
   ttsVoice: '',
@@ -428,7 +399,6 @@ const defaults: SettingsState = {
   aiBaseUrl: 'https://lightread-ai.jiangshu.ai/v1',
   aiApiKey: '',
   aiModel: 'deepseek-ai/DeepSeek-V4-Flash',
-  aiProfiles: {},
   translateTarget: 'auto',
   localTranslate: true,
   zhConvert: 'off',
@@ -495,9 +465,6 @@ const defaults: SettingsState = {
     duckLevel: 0.25,
     pauseWhenHidden: true,
   },
-  features: {
-    transfer: false,
-  },
   comicDownload: {
     concurrency: 8,
     rest: false,
@@ -509,8 +476,6 @@ const defaults: SettingsState = {
     pageMode: 'paged',
     turnEffect: 'slide',
     spreadMode: 'auto',
-    trimMargins: false,
-    splitDoublePage: true,
     theme: 'auto',
   },
 }
@@ -571,10 +536,6 @@ function load(): SettingsState {
         ...defaults.stealth,
         ...(saved.stealth && typeof saved.stealth === 'object' && !Array.isArray(saved.stealth) ? saved.stealth : {}),
       },
-      features: {
-        ...defaults.features,
-        ...(saved.features && typeof saved.features === 'object' && !Array.isArray(saved.features) ? saved.features : {}),
-      },
       comicDownload: {
         ...defaults.comicDownload,
         ...(saved.comicDownload && typeof saved.comicDownload === 'object' && !Array.isArray(saved.comicDownload) ? saved.comicDownload : {}),
@@ -593,7 +554,6 @@ function load(): SettingsState {
     merged.uiStyle = normalizeUiStyle(merged.uiStyle)
     merged.sidebarWidth = columnWidth(merged.sidebarWidth, SIDEBAR_WIDTH)
     if (merged.reader.firstLineIndent !== 'two') merged.reader.firstLineIndent = 'original'
-    merged.aiProfiles = normalizeAiProfiles(merged.aiProfiles)
     merged.cloudTtsKeys = normalizeCloudKeys(merged.cloudTtsKeys)
     if (!['slide', 'cover', 'flip', 'instant'].includes(merged.comicReader.turnEffect)) {
       merged.comicReader.turnEffect = 'slide'
@@ -605,13 +565,6 @@ function load(): SettingsState {
     if ((saved.version ?? 1) < 2) {
       merged.pdf.mode = 'paged'
       merged.pdf.fit = 'fitH'
-    }
-    // v3: 曾把内置书库并入用户设置; v4: 社区清单改为远程拉取,
-    // 用户设置只保留自行添加的仓库, 清掉当年并入的内置项
-    if ((saved.version ?? 1) < 4) {
-      merged.githubBookRepos = (saved.githubBookRepos ?? []).filter(
-        (r: string) => !BUILTIN_BOOK_REPOS.includes(r),
-      )
     }
     // v6: 双页布尔值扩展为 Sumatra 风格的单页 / 对页 / 书籍视图。
     if ((saved.version ?? 1) < 6) {
@@ -673,17 +626,6 @@ function load(): SettingsState {
   } catch {
     return structuredClone(defaults)
   }
-}
-
-function normalizeAiProfiles(value: unknown): Record<string, AiProfile> {
-  const out: Record<string, AiProfile> = {}
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return out
-  for (const [id, p] of Object.entries(value as Record<string, Partial<AiProfile> | null>)) {
-    if (typeof p?.baseUrl === 'string' && typeof p.model === 'string' && typeof p.apiKey === 'string') {
-      out[id] = { baseUrl: p.baseUrl, model: p.model, apiKey: p.apiKey }
-    }
-  }
-  return out
 }
 
 export const useSettings = defineStore('settings', {

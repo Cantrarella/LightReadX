@@ -8,7 +8,6 @@ import { t } from '../i18n'
 import type { Dianjing } from '../composables/useDianjing'
 
 const props = defineProps<{ dj: Dianjing }>()
-const emit = defineEmits<{ 'open-settings': [] }>()
 
 const open = ref(false)
 const status = computed(() => props.dj.status.value)

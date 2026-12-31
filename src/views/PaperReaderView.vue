@@ -3685,20 +3685,6 @@ onBeforeUnmount(() => {
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12M12 6v12" /></svg>
             </button>
           </div>
-          <button
-            v-else
-            ref="typographyTrigger"
-            type="button"
-            class="dock-zoom top-cluster"
-            :class="{ open: typographyOpen }"
-            :title="t('reader.typography')"
-            aria-haspopup="dialog"
-            :aria-expanded="typographyOpen"
-            @click="toggleTypographyPopover"
-          >
-            <span>Aa · {{ settings.readerPrefs.fontSize }}</span>
-            <svg class="top-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
-          </button>
         </div>
 
         <div class="topbar-end">
@@ -4244,44 +4230,9 @@ onBeforeUnmount(() => {
           <button type="button" :title="t('reader.closeSearch')" @click="closePdfSearch">×</button>
         </section>
 
-        <!-- 流式阅读：复用 PDF 文本层与阅读偏好，按原页保留跳转锚点。 -->
-        <div
-          v-if="pdfLayout === 'reflow'"
-          ref="reflowScroller"
-          class="reflow-scroll"
-          :style="reflowStyle"
-          @scroll.passive="onReflowScroll"
-        >
-          <div v-if="reflowBuilding" class="reflow-progress">
-            {{ t('reader.reflowBuilding', { current: reflowProcessed, total: pageCount }) }}
-          </div>
-          <article v-if="reflowPages.length" class="reflow-article">
-            <section
-              v-for="page in reflowPages"
-              :key="page.page"
-              class="reflow-page"
-              :data-reflow-page="page.page"
-            >
-              <button class="reflow-page-link" @click="openOriginalPage(page.page)">
-                {{ t('reader.originalPage', { page: page.page }) }}
-              </button>
-              <template v-for="p in page.paras" :key="p.id">
-                <h2 v-if="isReflowHeading(p)" class="reflow-heading">{{ p.text }}</h2>
-                <p v-else>{{ p.text }}</p>
-              </template>
-            </section>
-          </article>
-          <div v-else-if="reflowBuilt || reflowError" class="reflow-empty">
-            <strong>{{ t('reader.reflowNoText') }}</strong>
-            <span>{{ t('reader.reflowNoTextHint') }}</span>
-            <small v-if="reflowError">{{ reflowError }}</small>
-            <button class="btn btn-sm" @click="switchPdfLayout('original')">{{ t('reader.originalPdf') }}</button>
-          </div>
-        </div>
-
         <!-- 藏书默认翻页适高；双页时显示当前 1-2 / 3-4 页组。 -->
         <div
-          v-else-if="bookPaged"
+          v-if="bookPaged"
           ref="pagedBox"
           class="paged-box"
           :class="{ 'is-fit-width': zoom === 'fit-width', 'is-fit-height': zoom === 'fit-page' }"
@@ -4409,45 +4360,6 @@ onBeforeUnmount(() => {
             <span>{{ row.label }}</span>
           </div>
         </section>
-
-        <div v-if="typographyOpen && pdfLayout === 'reflow'" class="zoom-backdrop" @click="typographyOpen = false" />
-        <div
-          v-if="typographyOpen && pdfLayout === 'reflow'"
-          class="reflow-settings toolbar-popover card"
-          role="dialog"
-          :aria-label="t('reader.typography')"
-          :style="{ top: `${popoverAnchor.top}px`, left: `${popoverAnchor.left}px` }"
-          @keydown.esc.stop="typographyOpen = false; typographyTrigger?.focus()"
-        >
-          <label>
-            <span>{{ t('reader.fontSize') }}</span>
-            <input :value="settings.readerPrefs.fontSize" @input="settings.setReaderPreference('fontSize', Number(($event.target as HTMLInputElement).value))" type="range" min="12" max="36" step="1" />
-            <strong>{{ settings.readerPrefs.fontSize }}</strong>
-          </label>
-          <label>
-            <span>{{ t('reader.lineHeight') }}</span>
-            <input :value="settings.readerPrefs.lineHeight" @input="settings.setReaderPreference('lineHeight', Number(($event.target as HTMLInputElement).value))" type="range" min="1.2" max="2.6" step="0.1" />
-            <strong>{{ settings.readerPrefs.lineHeight.toFixed(1) }}</strong>
-          </label>
-          <label>
-            <span>{{ t('reader.font') }}</span>
-            <AppSelect v-model="settings.reader.fontFamily" class="input" :aria-label="t('reader.font')">
-              <option v-for="font in FONT_FAMILIES" :key="font.value" :value="font.value">{{ t(font.labelKey) }}</option>
-              <option v-for="font in settings.customFonts" :key="font.file" :value="`custom:${font.name}`">{{ font.name }}</option>
-            </AppSelect>
-          </label>
-          <div class="reflow-theme-row">
-            <span>{{ t('reader.theme') }}</span>
-            <button
-              v-for="choice in READER_THEME_CHOICES"
-              :key="choice.name"
-              :class="{ active: settings.reader.theme === choice.name }"
-              :style="{ background: choice.bg, color: choice.fg }"
-              :title="choice.name === 'auto' ? t('reader.themeAuto') : choice.name"
-              @click="settings.reader.theme = choice.name"
-            >Aa</button>
-          </div>
-        </div>
       </div>
 
       <!-- 分栏拖拽把手 -->

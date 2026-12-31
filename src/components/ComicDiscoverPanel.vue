@@ -10,7 +10,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { useRouter } from 'vue-router'
 import { t } from '../i18n'
 import { toast } from '../services/toast'
-import { openExternalLink } from '../services/transfer'
+import { openExternalLink } from '../services/externalLink'
 import { getPlugin, isUnauthorizedError } from '../services/comicPlugin'
 import { getSourceSession, saveSourceSession } from '../services/comicPlugin/sourceSession'
 import { useComicCovers } from '../composables/useComicCovers'

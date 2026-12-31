@@ -18,7 +18,6 @@ import { startNativeDrop } from './services/nativeDrop'
 import { startExternalOpen } from './services/externalOpen'
 import { toast } from './services/toast'
 import { requestAutoSync, startAutoSync, syncConfigured } from './services/sync'
-import { deviceChannelsAvailable, startTransferPolling, transferState } from './services/transfer'
 import { activeCount, initDownloads } from './services/comicPlugin/downloadCenter'
 import {
   canInAppInstall,
@@ -86,8 +85,6 @@ let stopNativeDrop: (() => void) | undefined
 let stopExternalOpen: (() => void) | undefined
 let stopSync: (() => void) | undefined
 let stopSyncWatch: (() => void) | undefined
-let stopTransfer: (() => void) | undefined
-let stopTransferWatch: (() => void) | undefined
 let stopUpdateChecks: (() => void) | undefined
 let stopPendingInstall: (() => void) | undefined
 
@@ -181,11 +178,6 @@ onMounted(async () => {
     stopSync?.()
     stopSync = on ? startAutoSync() : undefined
   }, { immediate: true })
-  // 互传: 仅在开启互传且存在可用通道（已登录或已配置 WebDAV）时启动轮询
-  stopTransferWatch = watch(() => settings.features.transfer && deviceChannelsAvailable().length > 0, on => {
-    stopTransfer?.()
-    stopTransfer = on ? startTransferPolling(() => router.push('/transfer')) : undefined
-  }, { immediate: true })
   void recoverFromLocalTtsCrash()
 })
 
@@ -203,8 +195,6 @@ onBeforeUnmount(() => {
   stopExternalOpen?.()
   stopSyncWatch?.()
   stopSync?.()
-  stopTransferWatch?.()
-  stopTransfer?.()
   stopUpdateChecks?.()
   stopPendingInstall?.()
 })
@@ -242,9 +232,6 @@ const navGroups = computed(() => [
     labelKey: 'nav.groupTools',
     items: [
       { path: '/downloads', labelKey: 'nav.downloads', icon: 'M12 3v12m0 0 4-4m-4 4-4-4M4 17v3h16v-3' },
-      ...(settings.features.transfer
-        ? [{ path: '/transfer', labelKey: 'nav.transfer', icon: 'M4 7h16m-5-4 5 4-5 4M20 17H4m5-4-5 4 5 4' }]
-        : []),
     ],
   },
 ])
@@ -284,12 +271,7 @@ const settingsNav = { path: '/settings', labelKey: 'nav.settings', icon: 'M9 3h6
               </svg>
               <span class="nav-label">{{ t(n.labelKey) }}</span>
               <span
-                v-if="n.path === '/transfer' && transferState.unread"
-                class="nav-badge"
-                :aria-label="t('transfer.unread', { n: transferState.unread })"
-              >{{ transferState.unread > 99 ? '99+' : transferState.unread }}</span>
-              <span
-                v-else-if="n.path === '/downloads' && activeCount > 0"
+                v-if="n.path === '/downloads' && activeCount > 0"
                 class="nav-badge"
                 :aria-label="t('downloads.groupActive')"
               >{{ activeCount > 99 ? '99+' : activeCount }}</span>

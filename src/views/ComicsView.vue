@@ -36,7 +36,6 @@ import AppSelect from '../components/AppSelect.vue'
 import { useShelfColumns, type ShelfDensity } from '../composables/useShelfColumns'
 import { MQ, useMediaQuery } from '../composables/useMediaQuery'
 import { vAutofocus } from '../directives/autofocus'
-import { sendBookToDevices } from '../services/transfer'
 import { exportBooksToFolder, exportSingleBook } from '../services/bookExport'
 
 const route = useRoute()
@@ -1022,7 +1021,6 @@ async function updateAllPlugins() {
           compact
           :selectable="manageMode"
           :selected="isItemSelected(item)"
-          :sendable="settings.features.transfer && !item.isSeries"
           @open="openShelfItem(item)"
           @remove="removeShelfItem(item)"
           @long-press="onLongPressItem(item)"
@@ -1030,7 +1028,6 @@ async function updateAllPlugins() {
           @toggle-pin="togglePinItem(item)"
           @rename="openRenameItem(item)"
           @export="exportShelfItem(item)"
-          @send="sendBookToDevices(item.resumeBook.id)"
           @toggle-private="setPrivateItem(item, !item.cardBook.noSync)"
         />
       </div>
@@ -1051,7 +1048,6 @@ async function updateAllPlugins() {
               glass-shelf
               :selectable="manageMode"
               :selected="isItemSelected(item)"
-              :sendable="settings.features.transfer && !item.isSeries"
               @open="openShelfItem(item)"
               @remove="removeShelfItem(item)"
               @long-press="onLongPressItem(item)"
@@ -1059,7 +1055,6 @@ async function updateAllPlugins() {
               @toggle-pin="togglePinItem(item)"
               @rename="openRenameItem(item)"
               @export="exportShelfItem(item)"
-              @send="sendBookToDevices(item.resumeBook.id)"
               @toggle-private="setPrivateItem(item, !item.cardBook.noSync)"
             />
           </div>

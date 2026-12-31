@@ -35,15 +35,15 @@ test('每个默认设置都已归类 (sync / secret / local), 归类表没有多
     }
   }
   walk(settingsDefaults(), SETTINGS_SYNC_SPEC, '')
-  assert.deepEqual([...SECRET_SETTING_PATHS].sort(), ['aiApiKey', 'aiProfiles', 'cloudTtsKeys', 'doubaoApiKey', 'doubaoAppId', 'minimaxApiKey', 'webdavPass'])
+  assert.deepEqual([...SECRET_SETTING_PATHS].sort(), ['aiApiKey', 'cloudTtsKeys', 'doubaoApiKey', 'doubaoAppId', 'minimaxApiKey', 'webdavPass'])
   for (const p of [
-    'libraryRoot', 'calibrePath', 'customFonts', 'httpProxy', 'corsProxy', 'usageStats', 'syncSettings', 'syncSecrets', 'version', 'webdavSyncAuto',
+    'libraryRoot', 'customFonts', 'httpProxy', 'corsProxy', 'syncSettings', 'syncSecrets', 'version', 'webdavSyncAuto',
     'webdavSyncFiles', 'ttsEngine', 'ttsVoice', 'dianjing.perBook', 'dianjing.fiction', 'readingMode.presets',
     'readingMode.eink', 'readingMode.largeText', 'appearance',
   ]) assert.ok(LOCAL_SETTING_PATHS.includes(p), `${p} 应只属于本机`)
   for (const p of ['reader.theme', 'reader.fontSize', 'language', 'webdavUrl', 'webdavUser',
     'webdavProvider', 'aiProvider', 'aiBaseUrl', 'aiModel', 'readingMode.typewriter.cpm', 'ambient.layers',
-    'features.transfer', 'dianjing.level', 'readingMode.wordGuide.enabled',
+    'dianjing.level', 'readingMode.wordGuide.enabled',
     'readingMode.wordGuide.intensity', 'readingMode.wordGuide.color', 'readingMode.wordGuide.mark', 'dianjing.density',
     'dianjing.kinds']) {
     assert.ok(ALL_SYNC_PATHS.includes(p), `${p} 应同步`)
@@ -71,11 +71,6 @@ test('点睛阅读基础版「标什么」: 新安装默认重点词, 老存档�
   assert.equal(SETTINGS_SYNC_SPEC.dianjing.density, 'sync')
   assert.equal(settingsDefaults().dianjing.density, 'normal')
   assert.equal(settingsDefaults().dianjing.kinds.kw, true)
-})
-
-test('可选功能 (互传) 默认关闭, 作为使用偏好随同步', () => {
-  assert.deepEqual(settingsDefaults().features, { transfer: false })
-  assert.deepEqual(SETTINGS_SYNC_SPEC.features, { transfer: 'sync' })
 })
 
 test('分栏默认自动, 旧自动双栏迁移, 手动选择持久化与同步', () => {
@@ -209,7 +204,7 @@ test('mergeSettingRegs: 按路径 LWW, 交换律/结合律/幂等, 缺席不删�
 
 test('planSettingsApply: 只落地比本机新、类型相符的白名单项; 本机更新的 (含没发出去的密钥) 不被盖掉', () => {
   const local = {
-    values: { 'reader.theme': 'light', 'reader.fontSize': 18, aiApiKey: 'mine', webdavUrl: 'https://a/', githubBookRepos: [] },
+    values: { 'reader.theme': 'light', 'reader.fontSize': 18, aiApiKey: 'mine', webdavUrl: 'https://a/', language: 'zh' },
     stamps: { 'reader.theme': { t: 10 }, 'reader.fontSize': { t: 0 }, aiApiKey: { t: 500 }, webdavUrl: { t: 30 } },
   }
   const merged = {
@@ -217,13 +212,13 @@ test('planSettingsApply: 只落地比本机新、类型相符的白名单项; �
     'reader.fontSize': reg('huge', 40, 'B'), // 类型不符: 跳过
     aiApiKey: reg('theirs', 100, 'B'), // 本机密钥改得更晚 (没发出去): 不落地
     webdavUrl: reg('https://a/', 50, 'B'), // 值相同 stamp 更新: 只记下 stamp
-    githubBookRepos: reg(['x/y'], 5, 'B'),
+    language: reg('en', 5, 'B'),
     libraryRoot: reg('/evil', 999, 'B'), // 设备相关项: 永不落地
     'future.setting': reg(1, 999, 'B'), // 不认识的路径: 不落地
   }
   const plan = planSettingsApply(merged, local, 'A')
   assert.deepEqual(plan, [
-    { path: 'githubBookRepos', value: ['x/y'], stamp: { t: 5, d: 'B' }, changed: true },
+    { path: 'language', value: 'en', stamp: { t: 5, d: 'B' }, changed: true },
     { path: 'reader.theme', value: 'dark', stamp: { t: 20, d: 'B' }, changed: true },
     { path: 'webdavUrl', value: 'https://a/', stamp: { t: 50, d: 'B' }, changed: false },
   ])

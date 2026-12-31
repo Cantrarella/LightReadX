@@ -14,7 +14,6 @@ import { canPickFolder, loadFolderFile, scanNativePaths, scanFromFileList, scanN
 import { nativeDragging, nativeDropQueue } from '../services/nativeDrop'
 import { importFromUrl } from '../services/urlImport'
 import { canScanLibraryLoose, importLibraryLooseFiles } from '../services/libraryScan'
-import { sendBookToDevices } from '../services/transfer'
 import { exportBooksToFolder, exportSingleBook } from '../services/bookExport'
 import { canConvertToEpub } from '../services/format'
 import { MQ, useMediaQuery } from '../composables/useMediaQuery'
@@ -1057,11 +1056,6 @@ async function batchClearTags() {
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 18H5a4 4 0 0 1-.6-8 7 7 0 0 1 13.4-2 5 5 0 0 1 1.2 10h-2M12 20V10m-4 4 4-4 4 4"/></svg>
             {{ t('library.uploadToCloud') }}
           </button>
-          <!-- 互传入口 (手机底部标签栏没有「互传」); 设置里关闭互传时隐藏 -->
-          <button v-if="settings.features.transfer" role="menuitem" @click="importMenu = false; router.push('/transfer')">
-            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M16.3 3.3a1 1 0 0 1 1.4 0l3 3a1 1 0 0 1 0 1.4l-3 3a1 1 0 1 1-1.4-1.4L17.58 8H5a1 1 0 0 1 0-2h12.59l-1.3-1.3a1 1 0 0 1 0-1.4zM7.7 13.3a1 1 0 0 1 0 1.4L6.42 16H19a1 1 0 1 1 0 2H6.41l1.3 1.3a1 1 0 1 1-1.42 1.4l-3-3a1 1 0 0 1 0-1.4l3-3a1 1 0 0 1 1.42 0z"/></svg>
-            {{ t('transfer.libraryEntry') }}
-          </button>
         </div>
       </div>
       <!-- 手机端换行点: 标题+今日+添加 一行, 搜索一行 (排序 / 选择在书格上方的列表标题里) -->
@@ -1179,29 +1173,6 @@ async function batchClearTags() {
       </div>
     </section>
 
-    <!-- 手机论文页: 阅读状态 + 标签合成一行可横滑的筛选 -->
-    <div v-if="paperMode && kindBooks.length && !(phone && manageMode)" class="paper-chips" role="group" :aria-label="t('library.paperFilter')">
-      <button class="paper-chip" :class="{ active: !paperStatus && !tagFilter }" :aria-pressed="!paperStatus && !tagFilter" @click="paperStatus = ''; tagFilter = ''">
-        {{ t('library.filterAll') }}<span class="paper-chip-n">{{ kindBooks.length }}</span>
-      </button>
-      <button
-        v-for="state in PAPER_STATES"
-        :key="state"
-        class="paper-chip"
-        :class="{ active: paperStatus === state }"
-        :aria-pressed="paperStatus === state"
-        @click="paperStatus = paperStatus === state ? '' : state"
-      >{{ t(PAPER_STATE_LABEL[state]) }}<span class="paper-chip-n">{{ paperStateCounts[state] }}</span></button>
-      <button
-        v-for="tag in allTags"
-        :key="tag"
-        class="paper-chip"
-        :class="{ active: tagFilter === tag }"
-        :aria-pressed="tagFilter === tag"
-        @click="tagFilter = tagFilter === tag ? '' : tag"
-      >{{ tag }}</button>
-      <button v-if="allTags.length" class="paper-chip ghost" @click="openTagManage">{{ t('library.manageTags') }}</button>
-    </div>
     <div v-if="!phone && library.loaded && kindBooks.length" class="shelf-tools">
       <div class="density-pills" role="group" :aria-label="t('comics.coverDensity')">
         <button type="button" class="density-pill" :class="{ active: shelfDensity === 'compact' }" @click="shelfDensity = 'compact'">{{ t('comics.densityCompact') }}</button>
@@ -1336,62 +1307,6 @@ async function batchClearTags() {
       </div>
     </div>
 
-    <!-- 手机论文页: 列表 (论文首页缩略图大同小异, 标题长, 列表更好扫) -->
-    <ul v-else-if="filtered.length && phone && paperMode" class="paper-list card" :class="{ selecting: manageMode }">
-      <li
-        v-for="book in filtered"
-        :key="book.id"
-        class="paper-row"
-        :class="{ selected: selectedIds.has(book.id) }"
-        role="button"
-        tabindex="0"
-        :aria-pressed="manageMode ? selectedIds.has(book.id) : undefined"
-        :aria-label="book.title"
-        @click="onPaperRowClick(book)"
-        @keydown.enter.prevent="onPaperRowClick(book)"
-        @pointerdown="rowPressStart(book, $event)"
-        @pointermove="rowPressMove"
-        @pointerup="rowPressEnd"
-        @pointercancel="rowPressEnd"
-        @contextmenu.prevent
-      >
-        <span v-if="manageMode" class="paper-check" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="14" height="14"><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" d="m5 12.5 4.5 4.5L19 7.5"/></svg>
-        </span>
-        <span class="paper-thumb" aria-hidden="true">
-          <img v-if="library.coverUrls[book.id]" :src="library.coverUrls[book.id]" alt="" loading="lazy" decoding="async" />
-          <template v-else><b /><i /><i class="short" /><i /><i /><i /></template>
-        </span>
-        <span class="paper-text">
-          <span class="paper-title">
-            <svg v-if="book.pinnedAt" class="paper-pin" viewBox="0 0 24 24" width="12" height="12" :aria-label="t('library.pin')"><path fill="currentColor" d="M14.6 2.6a2 2 0 0 1 2.83 0l4 4a2 2 0 0 1 0 2.82l-3.18 3.18.35 2.47a2 2 0 0 1-.56 1.7l-1.1 1.1a1 1 0 0 1-1.42 0L11.6 13.9l-5.9 5.9a1 1 0 0 1-1.4-1.42l5.88-5.89-3.95-3.95a1 1 0 0 1 0-1.41l1.1-1.1a2 2 0 0 1 1.7-.57l2.47.35 3.1-3.2z"/></svg>
-            {{ book.title }}
-          </span>
-          <span class="paper-author">{{ book.author || t('common.anonymous') }}</span>
-          <span class="paper-meta">
-            <template v-if="paperState(book) === 'done'"><span class="paper-done">{{ t('library.paperDone') }}</span></template>
-            <template v-else-if="book.progress">
-              <span class="paper-track"><span :style="{ width: `${Math.max(2, Math.round(book.progress * 100))}%` }" /></span>
-              <span>{{ paperProgressText(book) }}</span>
-            </template>
-            <span v-else>{{ t('library.unread') }}</span>
-            <span v-if="book.noSync" class="paper-badge">{{ t('library.privateBadge') }}</span>
-            <span v-for="tag in book.tags.slice(0, 2)" :key="tag" class="paper-badge">{{ tag }}</span>
-          </span>
-        </span>
-        <button
-          v-if="!manageMode"
-          class="paper-more"
-          :title="t('common.moreActions')"
-          :aria-label="t('common.moreActions')"
-          @click.stop="menuBookId = book.id"
-          @pointerdown.stop
-        >
-          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="5" cy="12" r="1.7" fill="currentColor"/><circle cx="12" cy="12" r="1.7" fill="currentColor"/><circle cx="19" cy="12" r="1.7" fill="currentColor"/></svg>
-        </button>
-      </li>
-    </ul>
-
     <!-- 桌面：按行一体式建筑灯槽书架（零接缝）；手机：紧凑单网格 -->
     <div v-else-if="filtered.length && !phone" ref="shelfGridRef" class="shelf-rows uniform-covers" :class="[`density-${shelfDensity}`]">
       <div v-for="(row, rowIdx) in shelfRows" :key="rowIdx" class="shelf-row">
@@ -1408,7 +1323,6 @@ async function batchClearTags() {
             :show-booklists="!paperMode"
             :convertible="canConvertToEpub(book.format)"
             :converting="!!converting"
-            :sendable="settings.features.transfer"
             @open="openBook(book)"
             @menu="menuBookId = book.id"
             @long-press="onLongPress(book)"
@@ -1419,7 +1333,6 @@ async function batchClearTags() {
             @add-to-booklist="openBooklistPicker([book.id])"
             @export="exportBook(book)"
             @convert="convertBooks([book.id])"
-            @send="sendBookToDevices(book.id)"
             @toggle-private="setPrivate([book.id], !book.noSync)"
           />
         </div>
@@ -1441,7 +1354,6 @@ async function batchClearTags() {
         :show-booklists="!paperMode"
         :convertible="canConvertToEpub(book.format)"
         :converting="!!converting"
-        :sendable="settings.features.transfer"
         compact
         @open="openBook(book)"
         @menu="menuBookId = book.id"
@@ -1453,7 +1365,6 @@ async function batchClearTags() {
         @add-to-booklist="openBooklistPicker([book.id])"
         @export="exportBook(book)"
         @convert="convertBooks([book.id])"
-        @send="sendBookToDevices(book.id)"
         @toggle-private="setPrivate([book.id], !book.noSync)"
       />
     </div>
@@ -1530,17 +1441,9 @@ async function batchClearTags() {
           <span class="sheet-ico"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"/></svg></span>
           <span class="sheet-text"><span class="sheet-label">{{ t('library.urlImportTitle') }}</span><span class="sheet-desc">{{ t('library.addUrlDesc') }}</span></span>
         </button>
-        <button v-if="paperMode" class="sheet-row" @click="addAction(() => router.push('/catalogs'))">
-          <span class="sheet-ico"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg></span>
-          <span class="sheet-text"><span class="sheet-label">{{ t('library.addArxiv') }}</span><span class="sheet-desc">{{ t('library.addArxivDesc') }}</span></span>
-        </button>
         <button class="sheet-row" @click="addAction(() => uploadBooks())">
           <span class="sheet-ico"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 18H5a4 4 0 0 1-.6-8 7 7 0 0 1 13.4-2 5 5 0 0 1 1.2 10h-2M12 20V10m-4 4 4-4 4 4"/></svg></span>
           <span class="sheet-text"><span class="sheet-label">{{ t('library.uploadToCloud') }}</span><span class="sheet-desc">{{ t('library.addCloudDesc') }}</span></span>
-        </button>
-        <button v-if="settings.features.transfer" class="sheet-row" @click="addAction(() => router.push('/transfer'))">
-          <span class="sheet-ico"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3l3 3-3 3M20 6H5M7 21l-3-3 3-3M4 18h15"/></svg></span>
-          <span class="sheet-text"><span class="sheet-label">{{ t('library.addTransfer') }}</span><span class="sheet-desc">{{ t('library.addTransferDesc') }}</span></span>
         </button>
         <template v-if="!paperMode">
           <div class="sheet-sep" />
@@ -1574,10 +1477,6 @@ async function batchClearTags() {
         <button class="sheet-row" @click="bookMenuAction(openRename)">
           <span class="sheet-ico"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></span>
           <span class="sheet-text"><span class="sheet-label">{{ t('book.rename') }}</span></span>
-        </button>
-        <button v-if="settings.features.transfer" class="sheet-row" @click="bookMenuAction(book => sendBookToDevices(book.id))">
-          <span class="sheet-ico"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 3 10 14M21 3l-7 18-4-7-7-4z"/></svg></span>
-          <span class="sheet-text"><span class="sheet-label">{{ t('transfer.sendToDevices') }}</span></span>
         </button>
         <button class="sheet-row" @click="bookMenuAction(book => exportBook(book))">
           <span class="sheet-ico"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg></span>

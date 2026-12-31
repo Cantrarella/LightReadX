@@ -95,13 +95,6 @@ async function retry() {
 
 <template>
   <div v-if="visible && model" class="model-pack" :class="{ compact }">
-    <div v-if="!compact" class="mp-head">
-      <span class="mp-title">{{ t(`${ns}.title`) }}</span>
-      <label v-if="!voice && model.installed && !model.crashed" class="mp-switch" :title="t('localModel.use')">
-        <input v-model="settings.localTranslate" type="checkbox" role="switch" :aria-label="t('localModel.use')" :aria-checked="settings.localTranslate" />
-        <span class="mp-switch-track" aria-hidden="true"></span>
-      </label>
-    </div>
     <p v-if="!(voice && model.installed)" class="mp-note">{{ t(compact ? `${ns}.offer` : `${ns}.desc`, { size: sizeText }) }}</p>
 
     <template v-if="model.installed">

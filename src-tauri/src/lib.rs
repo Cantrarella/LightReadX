@@ -2,7 +2,6 @@ mod app_update;
 mod background_process;
 mod backup_zip;
 mod babeldoc;
-mod calibre;
 mod comic;
 mod cloud_tts;
 mod edge_tts;
@@ -220,12 +219,10 @@ pub fn run() {
       web_ota::web_ota_install,
       web_ota::web_ota_clear,
       web_ota::web_ota_restart,
-      calibre::calibre_list_books,
       comic::comic_cbr_cache,
       txt_epub::txt_epub_cache,
       epub_meta::epub_metadata,
       epub_meta::epub_read_entry,
-      calibre::calibre_read_file,
       local_tts::local_tts_status,
       local_tts::local_tts_download,
       local_tts::local_tts_download_state,
