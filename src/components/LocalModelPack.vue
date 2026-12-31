@@ -7,7 +7,6 @@
  */
 import { computed, onMounted, ref } from 'vue'
 import { t } from '../i18n'
-import { useSettings } from '../stores/settings'
 import { askConfirm } from '../services/confirm'
 import { toast } from '../services/toast'
 import { clearLocalLlmCrash, downloadLocalModel, localLlm, localModel, refreshLocalLlm, removeLocalModel } from '../services/localLlm'
@@ -16,7 +15,6 @@ import { LOCAL_VOICE_MODEL, LOCAL_VOICE_MIN_SPEED } from '../services/localVoice
 
 const props = defineProps<{ compact?: boolean; kind?: 'translate' | 'tts' }>()
 const emit = defineEmits<{ ready: [] }>()
-const settings = useSettings()
 const voice = computed(() => props.kind === 'tts')
 const modelId = computed(() => (voice.value ? LOCAL_VOICE_MODEL : LOCAL_TRANSLATE_MODEL))
 /** 文案按种类分两套: localModel.* (翻译) / localVoice.* (语音) */

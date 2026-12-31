@@ -37,9 +37,9 @@ import { isWasmCrash } from '../services/wasmCrash'
 import { exportDiagnostics, logEvent } from '../services/diagnostics'
 import { importFile } from '../services/importer'
 import { detectFormat } from '../services/format'
-import { FONT_FAMILIES, HIGHLIGHT_COLORS, READER_THEME_CHOICES, resolveReaderColors } from '../services/readerTheme'
+import { HIGHLIGHT_COLORS } from '../services/readerTheme'
 import { resolvedTheme } from '../services/appearance'
-import { injectFontIntoDoc, resolveFontFamily } from '../services/fonts'
+import { injectFontIntoDoc } from '../services/fonts'
 import {
   INSTALL_CMD,
   babeldocStatus,
@@ -797,14 +797,6 @@ async function toggleViewPanel() {
   viewPanelOpen.value = true
   await nextTick()
   viewPanelEl.value?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus()
-}
-
-function toggleTypographyPopover() {
-  const opening = !typographyOpen.value
-  closeToolbarPopovers()
-  shortcutsOpen.value = false
-  if (opening) anchorPopover(typographyTrigger.value, TYPOGRAPHY_POPOVER_WIDTH)
-  typographyOpen.value = opening
 }
 
 function toggleMoreMenu() {
@@ -2492,25 +2484,6 @@ const reflowBodyFont = ref(10)
 const typographyOpen = ref(false)
 let reflowBuildPromise: Promise<void> | null = null
 let reflowSession = 0
-let reflowScrollScheduled = false
-
-const reflowStyle = computed<Record<string, string>>(() => {
-  const colors = resolveReaderColors(settings.reader.theme, resolvedTheme.value === 'dark')
-  return {
-    '--reflow-bg': colors.bg,
-    '--reflow-fg': colors.fg,
-    '--reflow-link': colors.link,
-    '--reflow-font-size': `${settings.readerPrefs.fontSize}px`,
-    '--reflow-line-height': String(settings.readerPrefs.lineHeight),
-    '--reflow-font-family': resolveFontFamily(settings.reader.fontFamily) || 'inherit',
-    '--reflow-align': settings.reader.justify ? 'justify' : 'start',
-    '--reflow-side-pad': `${Math.max(2, settings.reader.gap)}%`,
-  }
-})
-
-function isReflowHeading(p: ReflowParagraph): boolean {
-  return p.text.length <= 180 && p.fontSize >= reflowBodyFont.value * 1.28
-}
 
 async function ensureReflowFont() {
   const m = settings.reader.fontFamily.match(/^custom:(.+)$/)
@@ -2576,28 +2549,6 @@ function ensureReflow(): Promise<void> {
   return reflowBuildPromise
 }
 
-function reflowPageAtCenter(): number {
-  const el = reflowScroller.value
-  if (!el) return currentPage.value
-  const anchor = el.scrollTop + el.clientHeight * 0.32
-  let page = reflowPages.value[0]?.page ?? currentPage.value
-  for (const section of Array.from(el.querySelectorAll<HTMLElement>('[data-reflow-page]'))) {
-    if (section.offsetTop > anchor) break
-    page = Number(section.dataset.reflowPage) || page
-  }
-  return page
-}
-
-function onReflowScroll() {
-  if (reflowScrollScheduled) return
-  reflowScrollScheduled = true
-  requestAnimationFrame(() => {
-    reflowScrollScheduled = false
-    const page = reflowPageAtCenter()
-    if (page !== currentPage.value) currentPage.value = page
-  })
-}
-
 function reflowGoto(n: number, smooth = false) {
   const el = reflowScroller.value
   if (!el || !reflowPages.value.length) return
@@ -2645,11 +2596,6 @@ async function switchPdfLayout(next: 'original' | 'reflow') {
     updateViewport()
   }
   observeActiveViewport()
-}
-
-async function openOriginalPage(page: number) {
-  currentPage.value = page
-  await switchPdfLayout('original')
 }
 
 /* ---- 对照视图: 连续滚动 (虚拟化渲染 + 停稳翻译) ---- */

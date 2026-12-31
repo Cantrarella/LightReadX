@@ -857,43 +857,7 @@ function paperProgressText(book: BookMeta) {
   if (pages) return t('library.paperPages', pages)
   return book.progress ? t('library.readPercent', { pct: Math.round(book.progress * 100) }) : t('library.unread')
 }
-const PAPER_STATES: PaperState[] = ['reading', 'unread', 'done']
-const paperStateCounts = computed(() => {
-  const counts: Record<PaperState, number> = { reading: 0, unread: 0, done: 0 }
-  for (const book of kindBooks.value) counts[paperState(book)]++
-  return counts
-})
 const PAPER_STATE_LABEL: Record<PaperState, string> = { reading: 'library.paperReading', unread: 'library.paperUnread', done: 'library.paperDone' }
-
-/** 论文行长按进入选择 (书卡的长按在 BookCard 里) */
-let pressTimer = 0
-let pressPoint: { x: number; y: number } | null = null
-let pressFired = false
-function rowPressStart(book: BookMeta, event: PointerEvent) {
-  if (manageMode.value || event.button > 0) return
-  pressFired = false
-  pressPoint = { x: event.clientX, y: event.clientY }
-  clearTimeout(pressTimer)
-  pressTimer = window.setTimeout(() => {
-    pressFired = true
-    onLongPress(book)
-  }, 500)
-}
-function rowPressMove(event: PointerEvent) {
-  if (pressPoint && Math.hypot(event.clientX - pressPoint.x, event.clientY - pressPoint.y) > 10) rowPressEnd()
-}
-function rowPressEnd() {
-  clearTimeout(pressTimer)
-  pressPoint = null
-}
-function onPaperRowClick(book: BookMeta) {
-  if (pressFired) {
-    pressFired = false
-    return
-  }
-  if (manageMode.value) toggleSelect(book.id)
-  else openBook(book)
-}
 
 const listScope = computed(() => {
   const count = t(paperMode.value ? 'library.paperCount' : 'library.bookCount', { count: filtered.value.length })
