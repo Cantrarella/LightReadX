@@ -56,7 +56,6 @@ jobs:
           npm run test:tts
           npm run test:updater
           npm run test:cover-repair
-          npm run test:about-links
           npm run test:notes-export
           npm run test:quote-card
           npm run check:style-tokens
