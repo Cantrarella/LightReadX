@@ -12,21 +12,13 @@ export interface CloudVoice {
   gender: 'female' | 'male'
 }
 
-/** 目录只收适合长篇朗读的音色; 其余音色和复刻音色用「自定义音色 ID」填写 */
-/** platform.minimax.cn/docs/faq/system-voice-id (2026-11-04 核对) */
+/** 目录只收中文普通话女性长篇朗读音色; 其余音色和复刻音色用「自定义音色 ID」填写 */
+/** platform.minimax.cn/docs/faq/system-voice-id */
 export const MINIMAX_VOICES: CloudVoice[] = [
-  { id: 'female-chengshu', label: '成熟女性', gender: 'female' },
+  { id: 'Chinese (Mandarin)_Mature_Woman', label: '傲娇御姐', gender: 'female' },
+  { id: 'Chinese (Mandarin)_Warm_Bestie', label: '温暖闺蜜', gender: 'female' },
   { id: 'Chinese (Mandarin)_Gentle_Senior', label: '温柔学姐', gender: 'female' },
-  { id: 'Chinese (Mandarin)_Wise_Women', label: '阅历姐姐', gender: 'female' },
-  { id: 'Chinese (Mandarin)_News_Anchor', label: '新闻女声', gender: 'female' },
   { id: 'Chinese (Mandarin)_Warm_Girl', label: '温暖少女', gender: 'female' },
-  { id: 'Chinese (Mandarin)_Sweet_Lady', label: '甜美女声', gender: 'female' },
-  { id: 'Chinese (Mandarin)_Gentleman', label: '温润男声', gender: 'male' },
-  { id: 'Chinese (Mandarin)_Radio_Host', label: '电台男主播', gender: 'male' },
-  { id: 'Chinese (Mandarin)_Male_Announcer', label: '播报男声', gender: 'male' },
-  { id: 'Chinese (Mandarin)_Lyrical_Voice', label: '抒情男声', gender: 'male' },
-  { id: 'Chinese (Mandarin)_Gentle_Youth', label: '温润青年', gender: 'male' },
-  { id: 'Chinese (Mandarin)_Reliable_Executive', label: '沉稳高管', gender: 'male' },
 ]
 
 /** docs.volcengine.com/docs/6561/1257544 (2026-11-04 核对); 湾湾小何来自 docs/tts-online-voices.md */
@@ -39,16 +31,10 @@ export const DOUBAO_VOICES: CloudVoice[] = [
   { id: 'zh_female_vv_uranus_bigtts', label: 'Vivi 2.0', gender: 'female' },
   { id: 'zh_female_shaoergushi_uranus_bigtts', label: '少儿故事 2.0', gender: 'female' },
   { id: 'zh_female_wanwanxiaohe_moon_bigtts', label: '湾湾小何 · 台湾腔 1.0', gender: 'female' },
-  { id: 'zh_male_ruyaqingnian_uranus_bigtts', label: '儒雅青年 2.0', gender: 'male' },
-  { id: 'zh_male_ruyayichen_uranus_bigtts', label: '儒雅逸辰 2.0', gender: 'male' },
-  { id: 'zh_male_yuanboxiaoshu_uranus_bigtts', label: '渊博小叔 2.0', gender: 'male' },
-  { id: 'zh_male_shenyeboke_uranus_bigtts', label: '深夜播客 2.0', gender: 'male' },
-  { id: 'zh_male_cixingjieshuonan_uranus_bigtts', label: '磁性解说 2.0', gender: 'male' },
-  { id: 'zh_male_xuanyijieshuo_uranus_bigtts', label: '悬疑解说 2.0', gender: 'male' },
 ]
 
 export const MINIMAX_MODELS = ['speech-2.8-turbo', 'speech-2.8-hd', 'speech-2.6-turbo', 'speech-2.6-hd'] as const
-export const DEFAULT_MINIMAX_VOICE = 'female-chengshu'
+export const DEFAULT_MINIMAX_VOICE = 'Chinese (Mandarin)_Mature_Woman'
 export const DEFAULT_DOUBAO_VOICE = 'zh_female_wenroushunv_uranus_bigtts'
 export const DEFAULT_MINIMAX_MODEL = 'speech-2.8-turbo'
 

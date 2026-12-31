@@ -12,11 +12,11 @@ const base = {
   minimaxApiKey: ' mm-key ', doubaoVoice: DEFAULT_DOUBAO_VOICE, doubaoApiKey: ' db-key ', doubaoAppId: '', httpProxy: '',
 }
 
-test('目录: id 唯一, 默认音色在目录里, 男女声都有', () => {
+test('目录: id 唯一, 默认音色在目录里, MiniMax 与豆包均仅保留女声', () => {
   for (const [voices, fallback] of [[MINIMAX_VOICES, DEFAULT_MINIMAX_VOICE], [DOUBAO_VOICES, DEFAULT_DOUBAO_VOICE]]) {
     assert.equal(new Set(voices.map(v => v.id)).size, voices.length)
     assert.ok(voices.some(v => v.id === fallback))
-    assert.ok(voices.some(v => v.gender === 'male') && voices.some(v => v.gender === 'female'))
+    assert.ok(voices.every(v => v.gender === 'female'))
   }
   assert.ok(MINIMAX_MODELS.includes('speech-2.8-turbo'))
 })
