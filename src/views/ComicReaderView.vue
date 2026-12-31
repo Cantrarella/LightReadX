@@ -17,6 +17,17 @@ import { useLibrary } from '../stores/library'
 import { useReadingTimer } from '../composables/useReadingTimer'
 import { useAmbient } from '../services/ambient'
 import AmbientPanel from '../components/AmbientPanel.vue'
+import ComicTranslationOverlay from '../components/ComicTranslationOverlay.vue'
+import {
+  fetchWnacgColorMap,
+  fetchWnacgTranslation,
+  isWnacgPlugin,
+  probeWnacgAiStatus,
+  resolveWnacgAid,
+  wnacgPageKey,
+  type WnacgAiStatus,
+  type WnacgMtrPage,
+} from '../services/comicPlugin/wnacgAi'
 import { setWindowFullscreen } from '../services/windowChrome'
 import { resolvedTheme, setPageTheme } from '../services/appearance'
 import { setPageBarsDark } from '../services/systemBars'
@@ -93,6 +104,7 @@ function toggleToc() {
   if (tocOpen.value) {
     readerModeOpen.value = false
     ambientPanel.value = false
+    aiPanelOpen.value = false
     showBars(false)
   } else {
     showBars(true)
@@ -254,6 +266,7 @@ function toggleAmbientPanel() {
   if (ambientPanel.value) {
     readerModeOpen.value = false
     tocOpen.value = false
+    aiPanelOpen.value = false
     showBars(false)
   } else {
     showBars(true)
@@ -290,10 +303,201 @@ function toggleReaderMode() {
   if (readerModeOpen.value) {
     ambientPanel.value = false
     tocOpen.value = false
+    aiPanelOpen.value = false
     showBars(false)
   } else {
     showBars(true)
   }
+}
+
+// ---- 绅士漫画 AI 翻译 / AI 全彩成品开关 (每次进章默认关闭，按需开启) ----
+const AI_PREF_KEY = 'lightread.comicAiPref.v1'
+function readAiPref(): { lang: 'sc' | 'tw'; style: string } {
+  try {
+    const raw = JSON.parse(localStorage.getItem(AI_PREF_KEY) || '{}')
+    return {
+      lang: raw?.lang === 'tw' ? 'tw' : 'sc',
+      style: typeof raw?.style === 'string' && raw.style ? raw.style : 'default',
+    }
+  } catch {
+    return { lang: 'sc', style: 'default' }
+  }
+}
+function saveAiPref(lang: 'sc' | 'tw', style: string) {
+  try { localStorage.setItem(AI_PREF_KEY, JSON.stringify({ lang, style })) } catch { /* 忽略 */ }
+}
+
+const initAiPref = readAiPref()
+const aiPanelOpen = ref(false)
+const aiStatus = ref<WnacgAiStatus | null>(null)
+const aiTransOn = ref(false)
+const aiTransLang = ref<'sc' | 'tw'>(initAiPref.lang)
+const aiTransLoading = ref(false)
+const aiTransPages = ref<Record<string, WnacgMtrPage>>({})
+const aiColorOn = ref(false)
+const aiColorStyle = ref<string>(initAiPref.style)
+const aiColorLoading = ref(false)
+const aiColorMaps = ref<Record<string, Record<string, string>>>({})
+let aiProbeSeq = 0
+
+const hasAiFeature = computed(() => !!(aiStatus.value?.hasTranslation || aiStatus.value?.hasColor))
+const aiActive = computed(() => aiTransOn.value || aiColorOn.value)
+
+function toggleAiPanel() {
+  aiPanelOpen.value = !aiPanelOpen.value
+  if (aiPanelOpen.value) {
+    readerModeOpen.value = false
+    ambientPanel.value = false
+    tocOpen.value = false
+    showBars(false)
+  } else {
+    showBars(true)
+  }
+}
+
+function resetAiState() {
+  aiProbeSeq++
+  aiStatus.value = null
+  aiPanelOpen.value = false
+  aiTransOn.value = false
+  aiTransLoading.value = false
+  aiTransPages.value = {}
+  aiColorOn.value = false
+  aiColorLoading.value = false
+  aiColorMaps.value = {}
+}
+
+async function probeAiForChapter(chapterIdStr: string) {
+  resetAiState()
+  if (isLocal.value || !isWnacgPlugin(uuid.value)) return
+  const aid = resolveWnacgAid(comicId.value, chapterIdStr)
+  if (!aid) return
+  const seq = ++aiProbeSeq
+  const status = await probeWnacgAiStatus(uuid.value, aid)
+  if (unmounted || seq !== aiProbeSeq) return
+  aiStatus.value = status
+  if (status.colorStyles.length && !status.colorStyles.some(s => s.key === aiColorStyle.value)) {
+    aiColorStyle.value = status.colorStyles[0].key
+  }
+}
+
+function effectivePageUrl(index: number): string {
+  const page = pages.value[index]
+  if (!page) return ''
+  if (aiColorOn.value) {
+    const map = aiColorMaps.value[aiColorStyle.value]
+    if (map) {
+      const key = wnacgPageKey(page.url)
+      const colored = map[key] || map[page.url]
+      if (colored) return colored
+    }
+  }
+  return page.url
+}
+
+function translationForPage(index: number): WnacgMtrPage | undefined {
+  if (!aiTransOn.value) return undefined
+  const page = pages.value[index]
+  if (!page) return undefined
+  const key = wnacgPageKey(page.url)
+  return aiTransPages.value[key] || aiTransPages.value[page.url]
+}
+
+function reloadRenderedPages() {
+  pageEpoch++
+  inflight.clear()
+  for (const k of Object.keys(urls)) {
+    URL.revokeObjectURL(urls[Number(k)])
+    delete urls[Number(k)]
+  }
+  for (const k of Object.keys(errors)) delete errors[Number(k)]
+  if (mode.value === 'long') {
+    const cur = pageIndex.value
+    for (let i = Math.max(0, cur - 1); i <= Math.min(pages.value.length - 1, cur + 3); i++) {
+      void loadPage(i, true)
+    }
+  } else {
+    preloadAround(pageIndex.value)
+  }
+}
+
+async function setAiTranslation(on: boolean) {
+  if (!on) {
+    aiTransOn.value = false
+    return
+  }
+  const aid = aiStatus.value?.aid
+  if (!aid) return
+  if (Object.keys(aiTransPages.value).length > 0) {
+    aiTransOn.value = true
+    return
+  }
+  const seq = aiProbeSeq
+  aiTransLoading.value = true
+  try {
+    const pagesMap = await fetchWnacgTranslation(uuid.value, aid)
+    if (unmounted || seq !== aiProbeSeq) return
+    if (!Object.keys(pagesMap).length) {
+      toast('未获取到该作品的 AI 翻译数据', 'error')
+      return
+    }
+    aiTransPages.value = pagesMap
+    aiTransOn.value = true
+  } catch {
+    if (!unmounted && seq === aiProbeSeq) toast('AI 翻译数据加载失败', 'error')
+  } finally {
+    if (!unmounted && seq === aiProbeSeq) aiTransLoading.value = false
+  }
+}
+
+function setAiTransLang(lang: 'sc' | 'tw') {
+  aiTransLang.value = lang
+  saveAiPref(lang, aiColorStyle.value)
+}
+
+async function ensureAiColorMap(style: string): Promise<boolean> {
+  const aid = aiStatus.value?.aid
+  if (!aid) return false
+  if (aiColorMaps.value[style] && Object.keys(aiColorMaps.value[style]).length > 0) return true
+  const seq = aiProbeSeq
+  aiColorLoading.value = true
+  try {
+    const map = await fetchWnacgColorMap(uuid.value, aid, style)
+    if (unmounted || seq !== aiProbeSeq) return false
+    if (!Object.keys(map).length) {
+      toast('未获取到该风格的 AI 全彩图片', 'error')
+      return false
+    }
+    aiColorMaps.value = { ...aiColorMaps.value, [style]: map }
+    return true
+  } catch {
+    if (!unmounted && seq === aiProbeSeq) toast('AI 全彩数据加载失败', 'error')
+    return false
+  } finally {
+    if (!unmounted && seq === aiProbeSeq) aiColorLoading.value = false
+  }
+}
+
+async function setAiColor(on: boolean) {
+  if (!on) {
+    if (aiColorOn.value) {
+      aiColorOn.value = false
+      reloadRenderedPages()
+    }
+    return
+  }
+  const ok = await ensureAiColorMap(aiColorStyle.value)
+  if (!ok) return
+  aiColorOn.value = true
+  reloadRenderedPages()
+}
+
+async function selectAiColorStyle(style: string) {
+  aiColorStyle.value = style
+  saveAiPref(aiTransLang.value, style)
+  if (!aiColorOn.value) return
+  const ok = await ensureAiColorMap(style)
+  if (ok) reloadRenderedPages()
 }
 
 const total = computed(() => pages.value.length)
@@ -421,24 +625,25 @@ async function loadPage(index: number, force = false) {
       evict()
       return
     }
+    const targetUrl = effectivePageUrl(index)
     // 先看本地缓存: 同一话重看不用再走一遍插件抓图（禁漫混淆图用独立缓存前缀避免命中旧版未还原缓存）
-    const cacheKey = parseJmPhotoUrl(page.url) ? `jm-clean:${page.url}` : page.url
+    const cacheKey = parseJmPhotoUrl(targetUrl) ? `jm-clean:${targetUrl}` : targetUrl
     const cached = await cacheGet(cacheKey)
     if (!isRequestActive()) return
     if (cached?.length) {
-      const url = bytesToObjectUrl(cached, page.url)
+      const url = bytesToObjectUrl(cached, targetUrl)
       urls[index] = url
       predecodeUrl(url)
       delete errors[index]
       evict()
       return
     }
-    const rawBytes = await activeHost!.callBytes('fetchImageBytes', { url: page.url }, { timeoutMs: 60_000 })
+    const rawBytes = await activeHost!.callBytes('fetchImageBytes', { url: targetUrl }, { timeoutMs: 60_000 })
     if (!isRequestActive()) return
     if (!rawBytes?.length) throw new Error('empty')
-    const bytes = await maybeDescrambleJmImage(rawBytes, page.url)
+    const bytes = await maybeDescrambleJmImage(rawBytes, targetUrl)
     if (!isRequestActive()) return
-    const url = bytesToObjectUrl(bytes, page.url)
+    const url = bytesToObjectUrl(bytes, targetUrl)
     urls[index] = url
     predecodeUrl(url)
     delete errors[index]
@@ -560,6 +765,7 @@ async function loadChapter(id: string) {
     chapterName.value = content.chapterName || currentChapter.value?.name || ''
     pages.value = content.pages
     if (!pages.value.length) throw new Error(t('comics.noPages'))
+    void probeAiForChapter(id)
 
     // 续读: 同一话上次看到第几页
     const saved = readProgress()[`${uuid.value}:${comicId.value}`]
@@ -621,6 +827,7 @@ async function bootLocal() {
   const seq = ++chapterLoadSeq
   loading.value = true
   bootError.value = ''
+  resetAiState()
   clearPages()
   pan.x = 0
   pan.y = 0
@@ -903,6 +1110,18 @@ onBeforeUnmount(() => {
       <button class="icon-btn" :class="{ 'auto-on': ambientPanel || ambient.state.playing }" :title="t('ambient.title')" @click="toggleAmbientPanel">
         <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M12 3a1 1 0 0 1 1 1v16a1 1 0 1 1-2 0V4a1 1 0 0 1 1-1zM8 7a1 1 0 0 1 1 1v8a1 1 0 1 1-2 0V8a1 1 0 0 1 1-1zm8 0a1 1 0 0 1 1 1v8a1 1 0 1 1-2 0V8a1 1 0 0 1 1-1zM4 10a1 1 0 0 1 1 1v2a1 1 0 1 1-2 0v-2a1 1 0 0 1 1-1zm16 0a1 1 0 0 1 1 1v2a1 1 0 1 1-2 0v-2a1 1 0 0 1 1-1z"/></svg>
       </button>
+      <button
+        v-if="hasAiFeature"
+        class="icon-btn ai-trigger"
+        :class="{ 'auto-on': aiPanelOpen || aiActive }"
+        title="AI 翻译 / 全彩"
+        aria-label="AI 翻译 / 全彩"
+        @click="toggleAiPanel"
+      >
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+          <path fill="currentColor" d="M12 2.5 14.3 8.7 20.5 11l-6.2 2.3L12 19.5l-2.3-6.2L3.5 11l6.2-2.3L12 2.5zm6.5 12.5 1.1 2.9 2.9 1.1-2.9 1.1-1.1 2.9-1.1-2.9-2.9-1.1 2.9-1.1 1.1-2.9z"/>
+        </svg>
+      </button>
       <button class="icon-btn" :class="{ 'auto-on': readerModeOpen }" :title="t('comics.readerMode')" @click="toggleReaderMode">
         <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20zm0 2a8 8 0 1 0 0 16 8 8 0 0 0 0-16zm-1.8 4.4 5.4 3.1a.6.6 0 0 1 0 1l-5.4 3.1a.6.6 0 0 1-.9-.5V8.9a.6.6 0 0 1 .9-.5z"/></svg>
       </button>
@@ -965,6 +1184,12 @@ onBeforeUnmount(() => {
                 :alt="String(p + 1)"
                 draggable="false"
               />
+              <ComicTranslationOverlay
+                v-if="urls[p] && aiTransOn"
+                :page="translationForPage(p)"
+                :lang="aiTransLang"
+                :visible="aiTransOn"
+              />
               <div v-else-if="errors[p]" class="page-fallback">
                 <span>{{ t('comics.imageFailed') }}</span>
                 <button class="btn btn-sm" @click.stop="retry(p)">{{ t('comics.readerRetry') }}</button>
@@ -986,6 +1211,12 @@ onBeforeUnmount(() => {
         :style="{ width: pageWidth }"
       >
         <img v-if="urls[index]" :src="urls[index]" :alt="String(index + 1)" draggable="false" />
+        <ComicTranslationOverlay
+          v-if="urls[index] && aiTransOn"
+          :page="translationForPage(index)"
+          :lang="aiTransLang"
+          :visible="aiTransOn"
+        />
         <div v-else-if="errors[index]" class="page-fallback">
           <span>{{ t('comics.imageFailed') }} #{{ index + 1 }}</span>
           <button class="btn btn-sm" @click="retry(index)">{{ t('comics.readerRetry') }}</button>
@@ -1110,6 +1341,69 @@ onBeforeUnmount(() => {
 
       <p class="rm-hint">{{ t('comics.readerModeHint') }}</p>
     </aside>
+
+    <!-- AI 翻译 / AI 全彩悬浮小面板 -->
+    <aside v-if="aiPanelOpen && hasAiFeature" class="reader-mode-panel ai-panel" @click.stop>
+      <div class="toc-head">
+        <span>AI 增强</span>
+        <button class="icon-btn" aria-label="关闭" @click="aiPanelOpen = false; showBars(true)">
+          <svg viewBox="0 0 24 24" width="16" height="16"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+
+      <div v-if="aiStatus?.hasTranslation" class="rm-section">
+        <label class="rm-toggle">
+          <span class="rm-toggle-text">
+            <span>AI 翻译</span>
+            <span class="rm-desc">{{ aiTransLoading ? '正在加载译文…' : '在原图气泡上叠加中文译文' }}</span>
+          </span>
+          <span class="rm-switch">
+            <input
+              type="checkbox"
+              role="switch"
+              :checked="aiTransOn"
+              :disabled="aiTransLoading"
+              @change="setAiTranslation(($event.target as HTMLInputElement).checked)"
+            />
+            <span class="rm-switch-track" aria-hidden="true"></span>
+          </span>
+        </label>
+        <div v-if="aiTransOn" class="rm-segmented">
+          <button :class="{ active: aiTransLang === 'sc' }" @click="setAiTransLang('sc')">简体中文</button>
+          <button :class="{ active: aiTransLang === 'tw' }" @click="setAiTransLang('tw')">繁體中文</button>
+        </div>
+      </div>
+
+      <div v-if="aiStatus?.hasColor" class="rm-section">
+        <label class="rm-toggle">
+          <span class="rm-toggle-text">
+            <span>AI 全彩</span>
+            <span class="rm-desc">{{ aiColorLoading ? '正在加载彩图…' : '切换为已上色的全彩版本' }}</span>
+          </span>
+          <span class="rm-switch">
+            <input
+              type="checkbox"
+              role="switch"
+              :checked="aiColorOn"
+              :disabled="aiColorLoading"
+              @change="setAiColor(($event.target as HTMLInputElement).checked)"
+            />
+            <span class="rm-switch-track" aria-hidden="true"></span>
+          </span>
+        </label>
+        <div v-if="aiStatus.colorStyles.length > 1" class="rm-segmented">
+          <button
+            v-for="st in aiStatus.colorStyles"
+            :key="st.key"
+            :class="{ active: aiColorStyle === st.key }"
+            :disabled="aiColorLoading"
+            @click="selectAiColorStyle(st.key)"
+          >{{ st.label }}</button>
+        </div>
+      </div>
+
+      <p class="rm-hint">仅展示绅士漫画官网已有成品，切换章节默认关闭。</p>
+    </aside>
   </div>
 </template>
 
@@ -1221,7 +1515,7 @@ onBeforeUnmount(() => {
 /* 对页视图: 双页并排；日漫从右到左时首图居右 */
 .page-box.spread { gap: 12px; }
 .page-box.spread.rtl { flex-direction: row-reverse; }
-.page-cell { display: flex; align-items: center; justify-content: center; max-height: 100%; height: 100%; }
+.page-cell { position: relative; display: flex; align-items: center; justify-content: center; max-height: 100%; height: 100%; }
 .page-cell img {
   display: block;
   max-width: calc(100vw - 24px);
@@ -1333,7 +1627,7 @@ onBeforeUnmount(() => {
   padding-top: calc(54px + var(--lr-safe-top));
   padding-bottom: calc(58px + var(--lr-safe-bottom));
 }
-.long-page { width: min(100%, 900px); }
+.long-page { position: relative; width: min(100%, 900px); }
 .long-page img { display: block; width: 100%; height: auto; }
 
 /* ---- 底栏进度（方案 A: 极简细线 + 悬停微浮圆点 + 页码气泡） ---- */
