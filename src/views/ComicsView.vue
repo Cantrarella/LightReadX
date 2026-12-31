@@ -453,6 +453,103 @@ async function splitWholeSeries(item: ComicShelfItem) {
   toast(`已拆分为 ${item.chapters.length} 本独立漫画`, 'success')
 }
 
+// ---- 合集添加漫画（支持添加散本或一键并入其他合集） ----
+const showAddToSeriesModal = ref(false)
+const addToSeriesQuery = ref('')
+const addToSeriesSelected = ref(new Set<string>())
+const addToSeriesBusy = ref(false)
+
+const addToSeriesCandidates = computed(() => {
+  const cur = activeSeries.value
+  if (!cur) return []
+  const q = addToSeriesQuery.value.trim().toLowerCase()
+  return shelfItems.value.filter(item => {
+    if (item.key === cur.key) return false
+    if (!q) return true
+    if (item.cardBook.title.toLowerCase().includes(q)) return true
+    return item.chapters.some(ch => ch.book.title.toLowerCase().includes(q))
+  })
+})
+
+const addToSeriesSelectedBookCount = computed(() => {
+  let count = 0
+  for (const item of shelfItems.value) {
+    if (addToSeriesSelected.value.has(item.key)) count += item.chapters.length
+  }
+  return count
+})
+
+function openAddToSeriesModal() {
+  if (!activeSeries.value) return
+  addToSeriesQuery.value = ''
+  addToSeriesSelected.value = new Set()
+  showAddToSeriesModal.value = true
+}
+
+function toggleAddToSeriesItem(key: string) {
+  const next = new Set(addToSeriesSelected.value)
+  if (next.has(key)) next.delete(key)
+  else next.add(key)
+  addToSeriesSelected.value = next
+}
+
+async function confirmAddToSeries() {
+  const cur = activeSeries.value
+  if (!cur || !addToSeriesSelected.value.size || addToSeriesBusy.value) return
+  const seriesTitle = cur.cardBook.title.trim()
+  if (!seriesTitle) return
+
+  const existingIds = new Set(cur.chapters.map(c => c.book.id))
+  const incoming: BookMeta[] = []
+  for (const item of shelfItems.value) {
+    if (!addToSeriesSelected.value.has(item.key)) continue
+    for (const ch of item.chapters) {
+      if (!existingIds.has(ch.book.id)) {
+        existingIds.add(ch.book.id)
+        incoming.push(ch.book)
+      }
+    }
+  }
+  if (!incoming.length) {
+    showAddToSeriesModal.value = false
+    return
+  }
+
+  addToSeriesBusy.value = true
+  try {
+    const storage = await (await import('../storage')).getStorage()
+    const isManual = cur.key.startsWith('manual:')
+    const nextKey = `manual:${seriesTitle.normalize('NFKC').trim().toLowerCase()}`
+
+    // 先为当前合集原有章节固化手动合集标签与连贯序号，避免自动合集升级后分裂或新书插队
+    for (let i = 0; i < cur.chapters.length; i++) {
+      const book = cur.chapters[i].book
+      let nextDesc = isManual ? (book.description ?? '') : setManualSeriesTag(book.description, seriesTitle)
+      nextDesc = setChapterOrderTag(nextDesc, i + 1)
+      if (nextDesc !== (book.description ?? '')) {
+        await storage.updateBook(book.id, { description: nextDesc })
+        book.description = nextDesc
+      }
+    }
+
+    // 新加入的漫画依次顺延排在合集末尾
+    let order = cur.chapters.length
+    for (const book of incoming) {
+      order += 1
+      const nextDesc = setChapterOrderTag(setManualSeriesTag(book.description, seriesTitle), order)
+      await storage.updateBook(book.id, { description: nextDesc })
+      book.description = nextDesc
+    }
+
+    activeSeriesKey.value = nextKey
+    showAddToSeriesModal.value = false
+    addToSeriesSelected.value = new Set()
+    toast(`已将 ${incoming.length} 本漫画添加到合集《${seriesTitle}》`, 'success')
+  } finally {
+    addToSeriesBusy.value = false
+  }
+}
+
 function openRenameItem(item: ComicShelfItem) {
   renameTarget.value = item
   renameDraft.value = item.cardBook.title
@@ -577,6 +674,7 @@ async function batchClearTags() {
 
 function onKeyDown(event: KeyboardEvent) {
   if (event.key !== 'Escape') return
+  if (showAddToSeriesModal.value) return
   if (activeSeriesKey.value) {
     activeSeriesKey.value = null
     return
@@ -1098,6 +1196,57 @@ async function updateAllPlugins() {
       </div>
     </AppModal>
 
+    <!-- 添加漫画到当前合集弹窗 (z-index 1300 高于合集弹窗 1050) -->
+    <AppModal
+      v-if="showAddToSeriesModal && activeSeries"
+      :title="`添加到《${activeSeries.cardBook.title}》`"
+      description="选择散本或其他合集并入当前合集末尾（不修改原文件）"
+      @close="showAddToSeriesModal = false"
+    >
+      <div class="add-series-dialog">
+        <input
+          v-model="addToSeriesQuery"
+          v-autofocus
+          class="input full"
+          placeholder="搜索本地漫画或合集名称…"
+          aria-label="搜索本地漫画"
+        />
+        <div v-if="addToSeriesCandidates.length" class="add-series-list">
+          <label
+            v-for="cand in addToSeriesCandidates"
+            :key="cand.key"
+            class="add-series-row"
+            :class="{ selected: addToSeriesSelected.has(cand.key) }"
+          >
+            <input
+              type="checkbox"
+              :checked="addToSeriesSelected.has(cand.key)"
+              @change="toggleAddToSeriesItem(cand.key)"
+            />
+            <div class="add-series-thumb">
+              <img v-if="library.coverUrls[cand.coverBookId]" :src="library.coverUrls[cand.coverBookId]" alt="" decoding="async" />
+              <span v-else>{{ shortTitle(cand.cardBook.title) }}</span>
+            </div>
+            <div class="add-series-info">
+              <span class="add-series-title">{{ cand.cardBook.title }}</span>
+              <span v-if="cand.isSeries" class="add-series-sub">合集 · {{ cand.chapters.length }} 话</span>
+            </div>
+          </label>
+        </div>
+        <p v-else class="add-series-empty">没有可添加的其他本地漫画</p>
+        <div class="form-actions">
+          <span class="add-series-count">已选 {{ addToSeriesSelectedBookCount }} 本</span>
+          <span class="spacer" />
+          <button class="btn btn-sm" @click="showAddToSeriesModal = false">{{ t('common.cancel') }}</button>
+          <button
+            class="btn btn-sm btn-primary"
+            :disabled="!addToSeriesSelected.size || addToSeriesBusy"
+            @click="confirmAddToSeries"
+          >确认添加</button>
+        </div>
+      </div>
+    </AppModal>
+
     <!-- 方案 C：本地多话漫画居中 Liquid Glass 作品详情弹窗（每章展示独立缩略封面） -->
     <Teleport to="body">
       <div v-if="activeSeries" class="series-mask" @click.self="activeSeriesKey = null">
@@ -1127,6 +1276,7 @@ async function updateAllPlugins() {
                   继续阅读 · 第 {{ seriesResumeChapterOrder(activeSeries) }} 话
                 </button>
                 <button type="button" class="btn" @click="exportShelfItem(activeSeries)">整部导出</button>
+                <button type="button" class="btn" @click="openAddToSeriesModal">添加漫画</button>
                 <button type="button" class="btn" @click="splitWholeSeries(activeSeries)">拆分合集</button>
                 <button type="button" class="btn btn-danger" @click="removeShelfItem(activeSeries)">删除整部</button>
               </div>
@@ -1522,6 +1672,33 @@ async function updateAllPlugins() {
   place-items: center;
   padding: 20px;
 }
+.add-series-dialog { display: flex; flex-direction: column; gap: 12px; }
+.add-series-list {
+  display: flex; flex-direction: column; gap: 6px;
+  max-height: 320px; overflow-y: auto; padding-right: 2px;
+}
+.add-series-row {
+  display: flex; align-items: center; gap: 10px;
+  padding: 7px 10px; border-radius: var(--radius-md);
+  border: 1px solid var(--border); background: var(--surface-2);
+  cursor: pointer; transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+}
+.add-series-row.selected { border-color: var(--brand); background: var(--brand-soft); }
+.add-series-row input { flex: none; accent-color: var(--brand); cursor: pointer; }
+.add-series-thumb {
+  flex: none; width: 32px; height: 42px; border-radius: var(--radius-xs);
+  overflow: hidden; background: var(--card); display: flex; align-items: center; justify-content: center;
+  font-size: var(--fs-caption); color: var(--text-3);
+}
+.add-series-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.add-series-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.add-series-title {
+  font-size: var(--fs-small); color: var(--text); font-weight: var(--fw-medium);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.add-series-sub { font-size: var(--fs-caption); color: var(--text-3); }
+.add-series-empty { margin: 12px 0; text-align: center; font-size: var(--fs-small); color: var(--text-3); }
+.add-series-count { font-size: var(--fs-caption); color: var(--text-3); align-self: center; }
 .series-modal {
   width: min(760px, calc(100vw - 36px));
   max-height: min(620px, calc(100vh - 56px));
