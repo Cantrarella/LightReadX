@@ -7,7 +7,7 @@
  * 单页/长条、章节抽屉、页码进度) 与书签/背景音/全屏/阅读模式。
  * 大图很占内存, 所以按"离当前页的距离"做 LRU 回收。
  */
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { t } from '../i18n'
 import { toast } from '../services/toast'
@@ -94,7 +94,7 @@ function showBars(autoHide = false) {
   window.clearTimeout(barsTimer)
   barsVisible.value = true
   // 浮层面板打开期间不自动收起顶栏，避免页面或锚点跳动
-  if (autoHide && !readerModeOpen.value && !ambientPanel.value && !tocOpen.value) {
+  if (autoHide && !readerModeOpen.value && !ambientPanel.value && !tocOpen.value && !aiPanelOpen.value) {
     barsTimer = window.setTimeout(() => { barsVisible.value = false }, 2600)
   }
 }
@@ -413,6 +413,7 @@ function translationForPage(index: number): WnacgMtrPage | undefined {
 }
 
 function reloadRenderedPages() {
+  stopTurnAnim()
   pageEpoch++
   inflight.clear()
   for (const k of Object.keys(urls)) {
@@ -425,6 +426,7 @@ function reloadRenderedPages() {
     for (let i = Math.max(0, cur - 1); i <= Math.min(pages.value.length - 1, cur + 3); i++) {
       void loadPage(i, true)
     }
+    void nextTick(() => setupObserver())
   } else {
     preloadAround(pageIndex.value)
   }
@@ -766,6 +768,7 @@ async function loadChapter(id: string) {
   if (!host || !id) return
   const seq = ++chapterLoadSeq
   loading.value = true
+  resetAiState()
   clearPages()
   chapterName.value = ''
   try {
@@ -1012,6 +1015,7 @@ function onKey(event: KeyboardEvent) {
   const rtl = settings.comicReader.direction === 'rtl'
   switch (event.key) {
     case 'Escape':
+      if (aiPanelOpen.value) { aiPanelOpen.value = false; break }
       if (tocOpen.value) { tocOpen.value = false; break }
       exit()
       break

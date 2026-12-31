@@ -17,6 +17,10 @@ const rootEl = ref<HTMLElement | null>(null)
 const boxRect = ref({ left: 0, top: 0, width: 0, height: 0 })
 let observer: ResizeObserver | null = null
 let watchedImg: HTMLImageElement | null = null
+let measureRaf = 0
+/** 缓存每个气泡按当前容器尺寸计算出的最大适配字号，切字号档位时零回流 */
+let cachedFitSig = ''
+let cachedMaxFs: number[] = []
 
 interface RenderedBubble {
   key: number
@@ -107,21 +111,22 @@ function measure() {
   const parent = rootEl.value?.parentElement
   if (!parent) return
   const img = parent.querySelector('img')
-  if (!img || !img.complete || !img.naturalWidth || !img.naturalHeight) return
+  if (!img) return
+  // 无论图片是否已解码完成，先绑定 load 与 ResizeObserver，避免新页解码后漏测
   if (watchedImg !== img) {
-    watchedImg?.removeEventListener('load', measure)
+    watchedImg?.removeEventListener('load', scheduleMeasure)
     watchedImg = img
-    watchedImg.addEventListener('load', measure)
+    watchedImg.addEventListener('load', scheduleMeasure)
     observer?.disconnect()
     observer?.observe(img)
     observer?.observe(parent)
   }
-  const ir = img.getBoundingClientRect()
-  const pr = parent.getBoundingClientRect()
-  let L = ir.left - pr.left - parent.clientLeft + parent.scrollLeft
-  let T = ir.top - pr.top - parent.clientTop + parent.scrollTop
-  let W = ir.width
-  let H = ir.height
+  if (!img.complete || !img.naturalWidth || !img.naturalHeight) return
+  // 使用未受祖先 transform: scale(zoom) 与翻页动画影响的局部布局坐标
+  let L = img.offsetLeft
+  let T = img.offsetTop
+  let W = img.offsetWidth
+  let H = img.offsetHeight
   if (!W || !H) return
   const fit = getComputedStyle(img).objectFit
   if (fit === 'contain' || fit === 'scale-down') {
@@ -134,40 +139,77 @@ function measure() {
     W = cw
     H = ch
   }
-  boxRect.value = { left: Math.round(L), top: Math.round(T), width: Math.round(W), height: Math.round(H) }
+  const nextL = Math.round(L)
+  const nextT = Math.round(T)
+  const nextW = Math.round(W)
+  const nextH = Math.round(H)
+  const cur = boxRect.value
+  if (cur.left === nextL && cur.top === nextT && cur.width === nextW && cur.height === nextH) return
+  boxRect.value = { left: nextL, top: nextT, width: nextW, height: nextH }
+}
+
+function scheduleMeasure() {
+  if (measureRaf) return
+  measureRaf = requestAnimationFrame(() => {
+    measureRaf = 0
+    measure()
+  })
 }
 
 /**
- * 二分查找每个气泡可完整容纳的最大字号 maxFitFs，再按用户档位（小/中/大）单调缩放，
- * 避免大字号折行后触发过度缩字导致「选大反而更小」。
+ * 批量写-批量读的 6 步二分查找：整页回流次数从 6N 降为恒定 6 次；
+ * 缓存 maxFitFs，仅 scale 档位变化时 0 次回流直接按比例应用。
  */
 function fitTextBoxes() {
   const el = rootEl.value
   if (!el) return
   const scale = Math.max(0.7, Math.min(1.15, props.scale ?? 0.92))
-  const nodes = el.querySelectorAll<HTMLElement>('.mtr-box')
-  nodes.forEach(box => {
-    const inner = box.firstElementChild as HTMLElement | null
-    if (!inner) return
-    const bw = box.clientWidth
-    const bh = box.clientHeight
-    if (bw < 6 || bh < 6) return
-    let lo = 8
-    let hi = Math.min(44, Math.max(bw, bh))
-    for (let step = 0; step < 6; step++) {
-      const mid = (lo + hi) / 2
-      box.style.fontSize = `${mid}px`
-      if (inner.scrollWidth <= bw + 1 && inner.scrollHeight <= bh + 1) {
-        lo = mid
+  const nodes = Array.from(el.querySelectorAll<HTMLElement>('.mtr-box'))
+  if (!nodes.length) return
+  const sig = `${boxRect.value.width}x${boxRect.value.height}|${props.lang}|${props.page?.path ?? ''}|${nodes.length}`
+  if (cachedFitSig === sig && cachedMaxFs.length === nodes.length) {
+    for (let i = 0; i < nodes.length; i++) {
+      nodes[i].style.fontSize = `${Math.max(8, cachedMaxFs[i] * scale)}px`
+    }
+    return
+  }
+
+  const items = nodes.map(box => ({
+    box,
+    inner: box.firstElementChild as HTMLElement | null,
+    bw: box.clientWidth,
+    bh: box.clientHeight,
+    lo: 8,
+    hi: Math.min(44, Math.max(box.clientWidth, box.clientHeight)),
+  }))
+
+  for (let step = 0; step < 6; step++) {
+    // 批量写
+    for (const it of items) {
+      if (!it.inner || it.bw < 6 || it.bh < 6) continue
+      it.box.style.fontSize = `${(it.lo + it.hi) / 2}px`
+    }
+    // 批量读
+    for (const it of items) {
+      if (!it.inner || it.bw < 6 || it.bh < 6) continue
+      const mid = (it.lo + it.hi) / 2
+      if (it.inner.scrollWidth <= it.bw + 1 && it.inner.scrollHeight <= it.bh + 1) {
+        it.lo = mid
       } else {
-        hi = mid
+        it.hi = mid
       }
     }
-    box.style.fontSize = `${Math.max(8, lo * scale)}px`
-  })
+  }
+
+  cachedFitSig = sig
+  cachedMaxFs = items.map(it => it.lo)
+  for (const it of items) {
+    if (!it.inner || it.bw < 6 || it.bh < 6) continue
+    it.box.style.fontSize = `${Math.max(8, it.lo * scale)}px`
+  }
 }
 
-watch([() => props.visible, () => props.page, () => props.lang, () => props.scale], () => {
+watch([() => props.visible, () => props.page, () => props.lang], () => {
   if (!props.visible) return
   void nextTick(() => {
     measure()
@@ -175,24 +217,30 @@ watch([() => props.visible, () => props.page, () => props.lang, () => props.scal
   })
 })
 
+watch(() => props.scale, () => {
+  if (!props.visible) return
+  void nextTick(fitTextBoxes)
+})
+
 watch(boxRect, () => {
   if (props.visible) void nextTick(fitTextBoxes)
 })
 
 onMounted(() => {
-  observer = new ResizeObserver(() => measure())
+  observer = new ResizeObserver(() => scheduleMeasure())
   const parent = rootEl.value?.parentElement
   if (parent) observer.observe(parent)
   measure()
-  window.addEventListener('resize', measure)
+  window.addEventListener('resize', scheduleMeasure)
 })
 
 onBeforeUnmount(() => {
+  if (measureRaf) cancelAnimationFrame(measureRaf)
   observer?.disconnect()
   observer = null
-  watchedImg?.removeEventListener('load', measure)
+  watchedImg?.removeEventListener('load', scheduleMeasure)
   watchedImg = null
-  window.removeEventListener('resize', measure)
+  window.removeEventListener('resize', scheduleMeasure)
 })
 </script>
 

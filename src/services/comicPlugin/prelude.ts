@@ -337,12 +337,17 @@ if (typeof globalThis.Request === 'undefined') {
       this.__isRequest = true;
     }
     clone() {
-      return new globalThis.Request(this.url, {
+      var opts = {
         method: this.method,
         headers: this.headers && this.headers.toJSON ? this.headers.toJSON() : {},
         body: this._body,
         signal: this.signal,
-      });
+      };
+      for (var i = 0; i < __reqFields.length; i++) {
+        var k = __reqFields[i];
+        if (this[k] !== undefined) opts[k] = this[k];
+      }
+      return new globalThis.Request(this.url, opts);
     }
     /** 非流式实现: 对外声明没有 body 流, 免得 ky 去 cancel 一个字符串 */
     get body() { return null; }

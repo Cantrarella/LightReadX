@@ -374,14 +374,18 @@ async function run(task: DownloadTask) {
       }),
     })
     if (result.ok) {
+      const replacedId = task.replaceBookId
       patch(task.id, {
         status: 'done', phase: 'done', error: undefined, attempts: 0,
         bookId: result.bookId, replaceBookId: undefined, loaded: task.total || task.loaded,
       })
       // 完成, 清掉断点缓存
       void cacheDropTask(cacheKey)
-      // 入库后立即刷新书库, 让下载页的「打开」按钮识别到新书 (否则误判为「已移除」, 2026-11-14 用户反馈)
-      void useLibrary().refresh().catch(() => { /* 刷新失败不影响下载完成标记 */ })
+      // 原地替换版本（如原图↔全彩）后清掉旧封面缓存，再刷新书库让新封面立即可见
+      const lib = useLibrary()
+      void (replacedId ? lib.invalidateCover(replacedId).catch(() => {}) : Promise.resolve())
+        .then(() => lib.refresh())
+        .catch(() => { /* 刷新失败不影响下载完成标记 */ })
       // 完成通知 (同一部漫画全部章节下完时弹一次应用内提示, 避免多章节连环刷屏)
       const stillActive = downloadState.tasks.some(t => t.status === 'queued' || t.status === 'running' || t.status === 'paused')
       const sameComicActive = downloadState.tasks.some(
@@ -484,12 +488,13 @@ export function retry(id: string) {
 export function remove(id: string) {
   const index = downloadState.tasks.findIndex(t => t.id === id)
   if (index < 0) return
-  const status = downloadState.tasks[index].status
+  const task = downloadState.tasks[index]
+  const status = task.status
   if (status === 'running') cancelDownload(id)
   if (status === 'running' || status === 'paused') clearPauseFlag(id)
   downloadState.tasks.splice(index, 1)
   persist()
-  void cacheDropTask(id)
+  void cacheDropTask(taskCacheKey(task))
 }
 
 /**
@@ -507,14 +512,24 @@ export async function clearFinished(only: 'failed' | 'done' | 'all' = 'all', wit
   const doneToDelete = withFiles
     ? downloadState.tasks.filter(t => t.status === 'done' && t.bookId)
     : []
-  const keep = downloadState.tasks.filter(t => {
-    if (t.status === 'running' || t.status === 'queued' || t.status === 'paused') return true
-    if (only === 'failed') return t.status !== 'failed' && t.status !== 'interrupted'
-    if (only === 'done') return t.status !== 'done'
-    return false
-  })
+  const keep: DownloadTask[] = []
+  const dropped: DownloadTask[] = []
+  for (const t of downloadState.tasks) {
+    if (t.status === 'running' || t.status === 'queued' || t.status === 'paused') {
+      keep.push(t)
+    } else if (only === 'failed' && t.status !== 'failed' && t.status !== 'interrupted') {
+      keep.push(t)
+    } else if (only === 'done' && t.status !== 'done') {
+      keep.push(t)
+    } else {
+      dropped.push(t)
+    }
+  }
   downloadState.tasks = keep
   persist()
+  for (const t of dropped) {
+    if (t.status !== 'done') void cacheDropTask(taskCacheKey(t))
+  }
 
   // 连文件一起删 (在记录清掉之后, 避免 UI 还在引用)
   if (doneToDelete.length) {

@@ -484,6 +484,12 @@ function openAddToSeriesModal() {
   addToSeriesQuery.value = ''
   addToSeriesSelected.value = new Set()
   showAddToSeriesModal.value = true
+  // 为弹窗候选补齐懒加载封面（避免超出首屏 24 本预加载上限时缩略图空白）
+  for (const cand of addToSeriesCandidates.value) {
+    if (cand.cardBook.hasCover && !library.coverUrls[cand.cardBook.id]) {
+      void library.ensureCover(cand.cardBook).catch(() => {})
+    }
+  }
 }
 
 function toggleAddToSeriesItem(key: string) {
@@ -521,23 +527,29 @@ async function confirmAddToSeries() {
     const isManual = cur.key.startsWith('manual:')
     const nextKey = `manual:${seriesTitle.normalize('NFKC').trim().toLowerCase()}`
 
-    // 先为当前合集原有章节固化手动合集标签与连贯序号，避免自动合集升级后分裂或新书插队
+    // 先收集所有待写更新并落盘，再一次性同步更新响应式状态，
+    // 防止自动合集升格为 manual: 时循环中途触发 activeSeries watch 导致详情页闪退
+    const updates: Array<{ book: BookMeta; nextDesc: string }> = []
     for (let i = 0; i < cur.chapters.length; i++) {
       const book = cur.chapters[i].book
       let nextDesc = isManual ? (book.description ?? '') : setManualSeriesTag(book.description, seriesTitle)
       nextDesc = setChapterOrderTag(nextDesc, i + 1)
       if (nextDesc !== (book.description ?? '')) {
-        await storage.updateBook(book.id, { description: nextDesc })
-        book.description = nextDesc
+        updates.push({ book, nextDesc })
       }
     }
 
-    // 新加入的漫画依次顺延排在合集末尾
     let order = cur.chapters.length
     for (const book of incoming) {
       order += 1
       const nextDesc = setChapterOrderTag(setManualSeriesTag(book.description, seriesTitle), order)
+      updates.push({ book, nextDesc })
+    }
+
+    for (const { book, nextDesc } of updates) {
       await storage.updateBook(book.id, { description: nextDesc })
+    }
+    for (const { book, nextDesc } of updates) {
       book.description = nextDesc
     }
 

@@ -112,6 +112,8 @@ export interface ImportOptions {
   onDuplicate?: (match: DuplicateMatch) => Promise<DuplicateImportAction>
   /** 批量导入内部复用的已入库文件哈希缓存 */
   hashCache?: Map<string, string | null>
+  /** 显式指定原地替换的已有 bookId（保留书签、书单、阅读进度与时长） */
+  replaceBookId?: string
 }
 
 /** 创建带「对本次其余重复项应用相同选择」记忆的交互式重复处理回调 */
@@ -299,8 +301,10 @@ export async function importFile(
   if (overrides?.description) meta.description = overrides.description
   meta.kind = overrides?.kind ?? 'book'
 
-  let replaceTargetId: string | undefined
-  if (options?.onDuplicate) {
+  let replaceTargetId: string | undefined = options?.replaceBookId && storage.replaceBookFile
+    ? options.replaceBookId
+    : undefined
+  if (!replaceTargetId && options?.onDuplicate) {
     const dup = await findDuplicateBook(storage, meta, file, options.hashCache)
     if (dup) {
       const action = await options.onDuplicate(dup)

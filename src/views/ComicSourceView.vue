@@ -685,6 +685,8 @@ const quickDlModal = ref<{
 } | null>(null)
 
 function pickQuickDownloadVersion(comicTitle: string, status: WnacgAiStatus): Promise<QuickDlVersionChoice | null> {
+  // 若已有未决弹窗先释放前一个 Promise，避免并发点击导致 quickDownloadingIds 永久锁死
+  if (quickDlModal.value) finishQuickDlModal(null)
   return new Promise(resolve => {
     quickDlModal.value = {
       comicTitle,
@@ -851,6 +853,7 @@ onActivated(() => {
   }
 })
 onDeactivated(() => {
+  finishQuickDlModal(null)
   unbindScrollTopWatcher()
   showBackTop.value = false
 })
@@ -861,6 +864,7 @@ onBeforeRouteLeave(() => {
 onBeforeUnmount(() => {
   if (!leavingExplicitly && plugin.value) saveCurrentSession()
   closeFavoriteModal(false)
+  finishQuickDlModal(null)
   unbindScrollTopWatcher()
   searchObserver?.disconnect()
   searchObserver = null
@@ -872,6 +876,7 @@ watch(uuid, () => {
   detailSeq++
   cancelCoverPending()
   closeFavoriteModal(false)
+  finishQuickDlModal(null)
   view.value = 'browse'
   detailOrigin.value = 'browse'
   batchMode.value = false
@@ -1015,10 +1020,10 @@ async function openDownloaded(chapter: ComicChapter) {
   await download(chapter)
 }
 
-/** 章节行下载按钮: 已入库就直接读, 否则进下载队列 */
+/** 章节行下载按钮: 已入库且与当前所选版本一致就直接读, 否则进下载队列 */
 function onChapterAction(chapter: ComicChapter) {
   const task = taskOf(chapter)
-  if (task?.status === 'done') { void openDownloaded(chapter); return }
+  if (task?.status === 'done' && isDownloaded(chapter)) { void openDownloaded(chapter); return }
   if (task?.status === 'paused') { resume(task.id); return }
   void download(chapter)
 }
@@ -1031,7 +1036,7 @@ function cancel(chapter: ComicChapter) {
 function downloadLabel(chapter: ComicChapter): string {
   const task = taskOf(chapter)
   if (!task) return t('comics.download')
-  if (task.status === 'done') return t('downloads.groupDone')
+  if (task.status === 'done') return isDownloaded(chapter) ? t('downloads.groupDone') : t('comics.download')
   if (task.status === 'paused') return t('downloads.paused')
   if (task.status === 'failed' || task.status === 'interrupted') return t('downloads.retry')
   if (task.phase === 'images' && task.total) return `${task.loaded}/${task.total}`

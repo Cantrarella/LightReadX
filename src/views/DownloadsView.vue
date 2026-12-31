@@ -352,7 +352,11 @@ async function openFolder(task: DownloadTask) {
             <div v-if="expandedGroups.has(`a:${group.key}`)" class="task-sublist">
               <div v-for="task in group.tasks" :key="task.id" class="task task-sub" :class="{ paused: task.status === 'paused' }">
                 <div class="task-main">
-                  <div class="task-title">{{ task.chapterName }}</div>
+                  <div class="task-title">
+                    {{ task.chapterName }}
+                    <span v-if="task.aiColorStyle" class="task-ai-tag">全彩{{ task.aiColorLabel ? `·${task.aiColorLabel}` : '' }}</span>
+                    <span v-if="task.aiTranslation" class="task-ai-tag">含译文</span>
+                  </div>
                   <div class="bar-track"><div class="bar-fill" :style="{ width: percent(task) + '%' }" /></div>
                 </div>
                 <div class="task-status">{{ statusText(task) }}</div>
@@ -382,7 +386,12 @@ async function openFolder(task: DownloadTask) {
       <div class="task-list">
         <div v-for="task in failedList" :key="task.id" class="task failed">
           <div class="task-main">
-            <div class="task-title">{{ task.comicTitle }}<span class="task-chapter">{{ task.chapterName }}</span></div>
+            <div class="task-title">
+              {{ task.comicTitle }}
+              <span class="task-chapter">{{ task.chapterName }}</span>
+              <span v-if="task.aiColorStyle" class="task-ai-tag">全彩{{ task.aiColorLabel ? `·${task.aiColorLabel}` : '' }}</span>
+              <span v-if="task.aiTranslation" class="task-ai-tag">含译文</span>
+            </div>
             <div class="task-reason">{{ statusText(task) }}</div>
           </div>
           <div class="task-actions">
@@ -475,7 +484,11 @@ async function openFolder(task: DownloadTask) {
                   <input type="checkbox" :checked="selected.has(task.id)" @change="toggleSelect(task.id)" />
                 </label>
                 <div class="task-main">
-                  <div class="task-title">{{ task.chapterName }}</div>
+                  <div class="task-title">
+                    {{ task.chapterName }}
+                    <span v-if="task.aiColorStyle" class="task-ai-tag">全彩{{ task.aiColorLabel ? `·${task.aiColorLabel}` : '' }}</span>
+                    <span v-if="task.aiTranslation" class="task-ai-tag">含译文</span>
+                  </div>
                   <div class="task-reason" :class="{ missing: bookMissing(task) }">
                     {{ bookMissing(task) ? t('downloads.fileMissing') : t('downloads.doneLabel') }}
                   </div>

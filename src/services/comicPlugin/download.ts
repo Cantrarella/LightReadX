@@ -353,38 +353,33 @@ export async function downloadChapterAsCbz(
     if (options.aiColorStyle && usedColorCount > 0) {
       desc = `${desc} [ai-color:${options.aiColorStyle}]`
     }
-    // 覆盖旧版时保留旧书的手动合集/阅读进度/标签，并在新书入库后移除旧书避免重复
-    let prevBook: Awaited<ReturnType<Awaited<ReturnType<typeof getStorage>>['getBook']>> | undefined
+    // 原地替换旧书时保留旧书的手动合集 [series:...] 与手动排序 [order:...]，并复用同一 bookId 保留书签/书单/进度
     if (options.replaceBookId) {
       try {
         const storage = await getStorage()
-        prevBook = await storage.getBook(options.replaceBookId)
+        const prevBook = await storage.getBook(options.replaceBookId)
         if (prevBook?.description) {
           const seriesMatch = prevBook.description.match(/\[series:[^\]]*\]/i)
           if (seriesMatch && !/\[series:/i.test(desc)) desc = `${desc} ${seriesMatch[0]}`
+          const orderMatch = prevBook.description.match(/\[order:\d+(?:\.\d+)?\]/i)
+          if (orderMatch) {
+            desc = desc.replace(/\s*\[order:\d+(?:\.\d+)?\]/gi, '') + ` ${orderMatch[0]}`
+          }
         }
       } catch { /* 忽略旧书读取失败 */ }
     }
-    const result = await importFile(file, '漫画源下载', {
-      title: `${title} - ${chapterName}`,
-      author: '',
-      description: desc,
-    })
+    const result = await importFile(
+      file,
+      '漫画源下载',
+      {
+        title: `${title} - ${chapterName}`,
+        author: '',
+        description: desc,
+      },
+      undefined,
+      options.replaceBookId ? { replaceBookId: options.replaceBookId } : undefined,
+    )
     if (!result.ok) throw new Error(result.error ?? '入库失败')
-    if (options.replaceBookId && result.bookId && options.replaceBookId !== result.bookId) {
-      try {
-        const storage = await getStorage()
-        if (prevBook) {
-          await storage.updateBook(result.bookId, {
-            progress: prevBook.progress,
-            location: prevBook.location,
-            tags: prevBook.tags,
-            noSync: prevBook.noSync,
-          })
-        }
-        await storage.deleteBook(options.replaceBookId)
-      } catch { /* 替换清理失败不影响新书可用 */ }
-    }
 
     report('done', pages.length, pages.length)
     return { ok: true, fileName, bookId: result.bookId }

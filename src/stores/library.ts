@@ -156,6 +156,13 @@ export const useLibrary = defineStore('library', {
       coverInFlight.set(book.id, pending)
       return pending
     },
+    async invalidateCover(id: string) {
+      delete this.coverUrls[id]
+      const idx = coverOrder.indexOf(id)
+      if (idx !== -1) coverOrder.splice(idx, 1)
+      const storage = await getStorage()
+      storage.evictCoverUrl?.(id)
+    },
     async removeBook(id: string) {
       const storage = await getStorage()
       await storage.deleteBook(id)
