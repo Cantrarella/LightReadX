@@ -6,10 +6,19 @@
  */
 import { zipSync } from 'fflate'
 import { importFile } from '../importer'
+import { getStorage } from '../../storage'
 import { openPlugin, downloadConcurrency } from './index'
 import { chapterDescription, chapterRequestId, normalizeChapter, pageFileName } from './normalize'
 import { cacheGetPage, cachePutPage } from './downloadCache'
 import { maybeDescrambleJmImage } from './jmDescramble'
+import {
+  fetchWnacgColorMap,
+  fetchWnacgTranslation,
+  isWnacgPlugin,
+  resolveWnacgAid,
+  wnacgPageKey,
+  type WnacgMtrPage,
+} from './wnacgAi'
 import type { ComicChapter, ComicChapterResult } from './types'
 
 export type DownloadPhase = 'chapter' | 'images' | 'packing' | 'importing' | 'done' | 'cancelled' | 'error'
@@ -33,6 +42,12 @@ export interface DownloadOptions {
   /** 休息/防封: 每下 restEvery 张停 restFor 毫秒; 0 或省略则不休 */
   restEvery?: number
   restFor?: number
+  /** 绅士漫画: 附带官网已有 AI 翻译数据 (wnacg-mtr.json) 打包进 CBZ */
+  aiTranslation?: boolean
+  /** 绅士漫画: 下载指定风格的 AI 全彩图 (如 'default' 厚涂 / 'lighting' 光影) */
+  aiColorStyle?: string
+  /** 切换版本重下时替换已有旧书 (保留原书阅读进度/合集标记) */
+  replaceBookId?: string
 }
 
 export interface DownloadResult {
@@ -184,6 +199,33 @@ export async function downloadChapterAsCbz(
     const pages = content.pages
     if (!pages.length) throw new Error('该章节没有图片')
 
+    // 绅士漫画 AI 增强: 按本话 aid 独立拉取全彩图映射与译文数据 (缺页或无成品时静默回退原图)
+    let colorMap: Record<string, string> = {}
+    let transMap: Record<string, WnacgMtrPage> = {}
+    let usedColorCount = 0
+    if (isWnacgPlugin(uuid) && (options.aiColorStyle || options.aiTranslation)) {
+      const aid = resolveWnacgAid(comicId, chapterRequestId(target))
+      if (aid) {
+        const [cMap, tMap] = await Promise.all([
+          options.aiColorStyle ? fetchWnacgColorMap(uuid, aid, options.aiColorStyle).catch(() => ({})) : Promise.resolve({}),
+          options.aiTranslation ? fetchWnacgTranslation(uuid, aid).catch(() => ({})) : Promise.resolve({}),
+        ])
+        colorMap = cMap
+        transMap = tMap
+      }
+    }
+    const targetUrls = pages.map(p => {
+      if (options.aiColorStyle) {
+        const key = wnacgPageKey(p.url)
+        const colored = colorMap[key] || colorMap[p.url]
+        if (colored) {
+          usedColorCount++
+          return colored
+        }
+      }
+      return p.url
+    })
+
     const concurrency = options.concurrency ?? (await downloadConcurrency(host))
     const restEvery = options.restEvery ?? 0
     const restFor = options.restFor ?? 0
@@ -232,13 +274,14 @@ export async function downloadChapterAsCbz(
           if (group.has(key) || isDownloadPaused(key)) return
           if (attempt > 0) await backoff(attempt - 1)
           try {
+            const pageUrl = targetUrls[index]
             const rawBytes = await host!.callBytes(
               'fetchImageBytes',
-              { url: pages[index].url, taskGroupKey: key },
+              { url: pageUrl, taskGroupKey: key },
               { timeoutMs: 60_000 },
             )
             if (!rawBytes?.length) throw new Error('图片内容为空')
-            bytes = await maybeDescrambleJmImage(rawBytes, pages[index].url)
+            bytes = await maybeDescrambleJmImage(rawBytes, pageUrl)
             break
           } catch (err) {
             lastError = err
@@ -271,9 +314,21 @@ export async function downloadChapterAsCbz(
 
     report('packing', pages.length, pages.length)
     const entries: Array<{ name: string; bytes: Uint8Array }> = []
+    const mtrByIndex: Record<string, WnacgMtrPage> = {}
+    let finalIdx = 0
     for (let i = 0; i < pages.length; i++) {
       const bytes = images[i]
-      if (bytes) entries.push({ name: pageFileName(pages[i], i, pages.length), bytes })
+      if (!bytes) continue
+      const targetUrl = targetUrls[i]
+      entries.push({ name: pageFileName({ ...pages[i], url: targetUrl }, finalIdx, pages.length), bytes })
+      const key = wnacgPageKey(pages[i].url)
+      const tr = transMap[key] || transMap[pages[i].url]
+      if (tr) mtrByIndex[String(finalIdx)] = tr
+      finalIdx++
+    }
+    if (Object.keys(mtrByIndex).length > 0) {
+      const jsonBytes = new TextEncoder().encode(JSON.stringify({ version: 1, byIndex: mtrByIndex }))
+      entries.push({ name: 'wnacg-mtr.json', bytes: jsonBytes })
     }
     let zipped: Uint8Array
     try {
@@ -294,12 +349,42 @@ export async function downloadChapterAsCbz(
     })
 
     report('importing', pages.length, pages.length)
+    let desc = chapterDescription(uuid, comicId, chapterRequestId(target), target.order)
+    if (options.aiColorStyle && usedColorCount > 0) {
+      desc = `${desc} [ai-color:${options.aiColorStyle}]`
+    }
+    // 覆盖旧版时保留旧书的手动合集/阅读进度/标签，并在新书入库后移除旧书避免重复
+    let prevBook: Awaited<ReturnType<Awaited<ReturnType<typeof getStorage>>['getBook']>> | undefined
+    if (options.replaceBookId) {
+      try {
+        const storage = await getStorage()
+        prevBook = await storage.getBook(options.replaceBookId)
+        if (prevBook?.description) {
+          const seriesMatch = prevBook.description.match(/\[series:[^\]]*\]/i)
+          if (seriesMatch && !/\[series:/i.test(desc)) desc = `${desc} ${seriesMatch[0]}`
+        }
+      } catch { /* 忽略旧书读取失败 */ }
+    }
     const result = await importFile(file, '漫画源下载', {
       title: `${title} - ${chapterName}`,
       author: '',
-      description: chapterDescription(uuid, comicId, chapterRequestId(target), target.order),
+      description: desc,
     })
     if (!result.ok) throw new Error(result.error ?? '入库失败')
+    if (options.replaceBookId && result.bookId && options.replaceBookId !== result.bookId) {
+      try {
+        const storage = await getStorage()
+        if (prevBook) {
+          await storage.updateBook(result.bookId, {
+            progress: prevBook.progress,
+            location: prevBook.location,
+            tags: prevBook.tags,
+            noSync: prevBook.noSync,
+          })
+        }
+        await storage.deleteBook(options.replaceBookId)
+      } catch { /* 替换清理失败不影响新书可用 */ }
+    }
 
     report('done', pages.length, pages.length)
     return { ok: true, fileName, bookId: result.bookId }

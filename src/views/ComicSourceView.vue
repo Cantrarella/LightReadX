@@ -20,7 +20,8 @@ import { clearSourceSession, getSourceSession, saveSourceSession } from '../serv
 import { syncCloudFavoriteIds } from '../services/comicPlugin/discover'
 import { useComicCovers } from '../composables/useComicCovers'
 import { cancel as cancelTask, downloadState, enqueue, findTask, initDownloads, matchesDownloadedBook, resume } from '../services/comicPlugin/downloadCenter'
-import type { DetailChip, DetailMetaGroup } from '../services/comicPlugin/normalize'
+import { isWnacgPlugin, probeWnacgAiStatus, resolveWnacgAid, type WnacgAiStatus } from '../services/comicPlugin/wnacgAi'
+import { parseAiColorTag, type DetailChip, type DetailMetaGroup } from '../services/comicPlugin/normalize'
 import AppModal from '../components/AppModal.vue'
 import ComicDiscoverPanel from '../components/ComicDiscoverPanel.vue'
 import ComicSourceCard from '../components/ComicSourceCard.vue'
@@ -499,6 +500,8 @@ async function openDetail(item: ComicSearchItem) {
   stats.views = stats.likes = stats.comments = 0
   detailFavorited.value = favoritedComicIds.value.includes(item.id)
   detailSupportsFavorite.value = sourceSupportsFavorite.value
+  detailAiStatus.value = null
+  dlAiColor.value = false
   detailError.value = ''
   loadingDetail.value = true
   try {
@@ -508,6 +511,19 @@ async function openDetail(item: ComicSearchItem) {
     chapters.value = [...result.chapters]
       .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
       .map((c, idx) => ({ ...c, order: c.order ?? (idx + 1) }))
+    if (isWnacgPlugin(targetUuid)) {
+      const firstChId = chapters.value[0] ? chapterRequestId(chapters.value[0]) : ''
+      const aid = resolveWnacgAid(item.id, firstChId)
+      if (aid) {
+        void probeWnacgAiStatus(targetUuid, aid).then(st => {
+          if (seq !== detailSeq || targetUuid !== uuid.value) return
+          detailAiStatus.value = st
+          if (st.colorStyles.length && !st.colorStyles.some(s => s.key === dlAiColorStyle.value)) {
+            dlAiColorStyle.value = st.colorStyles[0].key
+          }
+        })
+      }
+    }
     titleMeta.value = result.titleMeta
     metadata.value = result.metadata
     recommend.value = result.recommend
@@ -638,6 +654,63 @@ function openSearchCardMenu(ev: MouseEvent, item: ComicSearchItem) {
   }
 }
 
+// ---- 绅士漫画 AI 下载选项（详情页单行条 + 列表快捷下载版本确认弹窗） ----
+const detailAiStatus = ref<WnacgAiStatus | null>(null)
+const dlAiTranslation = ref(true)
+const dlAiColor = ref(false)
+const dlAiColorStyle = ref('default')
+const currentDlColorLabel = computed(() => {
+  const found = detailAiStatus.value?.colorStyles.find(s => s.key === dlAiColorStyle.value)
+  return found?.label || detailAiStatus.value?.colorStyles[0]?.label || '厚涂'
+})
+function activeDetailAiOptions() {
+  const st = detailAiStatus.value
+  if (!st || !isWnacgPlugin(uuid.value)) return {}
+  const aiTranslation = st.hasTranslation ? dlAiTranslation.value : undefined
+  const aiColorStyle = st.hasColor && dlAiColor.value ? dlAiColorStyle.value : undefined
+  const aiColorLabel = aiColorStyle ? currentDlColorLabel.value : undefined
+  return { aiTranslation, aiColorStyle, aiColorLabel }
+}
+
+interface QuickDlVersionChoice {
+  useColor: boolean
+  colorStyle: string
+  colorLabel: string
+}
+const quickDlModal = ref<{
+  comicTitle: string
+  status: WnacgAiStatus
+  selectedStyle: string
+  resolve: (choice: QuickDlVersionChoice | null) => void
+} | null>(null)
+
+function pickQuickDownloadVersion(comicTitle: string, status: WnacgAiStatus): Promise<QuickDlVersionChoice | null> {
+  return new Promise(resolve => {
+    quickDlModal.value = {
+      comicTitle,
+      status,
+      selectedStyle: status.colorStyles[0]?.key || 'default',
+      resolve,
+    }
+  })
+}
+
+function finishQuickDlModal(useColor: boolean | null) {
+  const modal = quickDlModal.value
+  if (!modal) return
+  quickDlModal.value = null
+  if (useColor === null) {
+    modal.resolve(null)
+    return
+  }
+  const styleObj = modal.status.colorStyles.find(s => s.key === modal.selectedStyle) ?? modal.status.colorStyles[0]
+  modal.resolve({
+    useColor,
+    colorStyle: useColor ? (styleObj?.key || 'default') : '',
+    colorLabel: useColor ? (styleObj?.label || '厚涂') : '',
+  })
+}
+
 /** 列表卡片单本快捷下载: 后台拉取详情并把未入库章节直接送入全局下载队列 */
 async function quickDownloadComic(payload: { comicId: string; title?: string; cover?: string }) {
   const id = payload.comicId
@@ -655,11 +728,34 @@ async function quickDownloadComic(payload: { comicId: string; title?: string; co
       toast(t('comics.noChapters'), 'info')
       return
     }
+    // 绅士漫画: 静默探测 AI 成品; 有全彩成品时弹居中 AppModal 让用户确认下原图还是全彩，避免下错
+    let aiTranslation: boolean | undefined
+    let aiColorStyle: string | undefined
+    let aiColorLabel: string | undefined
+    if (isWnacgPlugin(targetUuid)) {
+      const aid = resolveWnacgAid(id, chapterRequestId(chapterList[0]))
+      if (aid) {
+        const aiStatus = await probeWnacgAiStatus(targetUuid, aid)
+        if (aiStatus.hasTranslation) aiTranslation = true
+        if (aiStatus.hasColor) {
+          const picked = await pickQuickDownloadVersion(comicTitle, aiStatus)
+          if (!picked) return
+          if (picked.useColor) {
+            aiColorStyle = picked.colorStyle
+            aiColorLabel = picked.colorLabel
+          }
+        }
+      }
+    }
+    const wantColor = (aiColorStyle ?? '').trim()
     const downloadable = chapterList.filter(c => {
       const task = findTask(targetUuid, id, c)
       if (task?.status !== 'done') return true
       if (!task.bookId) return false
-      return !library.books.some(b => matchesDownloadedBook(task, b))
+      const matched = library.books.find(b => matchesDownloadedBook(task, b))
+      if (!matched) return true
+      // 允许下载不同版本（如已下原图但此次选择了全彩）
+      return parseAiColorTag(matched.description) !== wantColor
     })
     if (!downloadable.length) {
       toast(t('comics.quickDownloadExists', { title: comicTitle }), 'info')
@@ -681,6 +777,9 @@ async function quickDownloadComic(payload: { comicId: string; title?: string; co
         chapter,
         comicTitle,
         cover: resolvedCover,
+        aiTranslation,
+        aiColorStyle,
+        aiColorLabel,
       })
       if (!skipped) queued++
     }
@@ -802,6 +901,7 @@ async function download(chapter: ComicChapter) {
     chapter,
     comicTitle: info.value?.title || comicId.value,
     cover: coverUrl(info.value?.cover),
+    ...activeDetailAiOptions(),
   })
   // 已入库的章节: 不重复下载, 提示里带「打开」直接读
   if (skipped) {
@@ -847,8 +947,11 @@ function isDownloaded(chapter: ComicChapter): boolean {
   const task = taskOf(chapter)
   if (task?.status !== 'done') return false
   if (!task.bookId) return true
-  // 若本地漫画已在藏书/漫画页被删除，允许重新入队下载
-  return library.books.some(b => matchesDownloadedBook(task, b))
+  // 若本地漫画已在藏书/漫画页被删除，或用户切换了 AI 全彩版本，允许重新入队下载
+  const matched = library.books.find(b => matchesDownloadedBook(task, b))
+  if (!matched) return false
+  const wantColor = (activeDetailAiOptions().aiColorStyle ?? '').trim()
+  return parseAiColorTag(matched.description) === wantColor
 }
 
 /** 批量入队勾选的章节; 已入库的自动跳过 (enqueue 内部查重) */
@@ -856,6 +959,7 @@ async function batchDownload() {
   const targets = chapters.value.filter(c => batchSelected.value.has(chapterRequestId(c)))
   if (!targets.length) { toast(t('comics.batchEmpty'), 'info'); return }
   batchDownloading.value = true
+  const aiOpts = activeDetailAiOptions()
   let queued = 0
   let skipped = 0
   for (const chapter of targets) {
@@ -865,6 +969,7 @@ async function batchDownload() {
       chapter,
       comicTitle: info.value?.title || comicId.value,
       cover: coverUrl(info.value?.cover),
+      ...aiOpts,
     })
     if (s) skipped++
     else queued++
@@ -880,6 +985,7 @@ async function batchDownloadAll() {
   const targets = chapters.value.filter(c => !isDownloaded(c))
   if (!targets.length) { toast(t('comics.batchNone'), 'info'); return }
   batchDownloading.value = true
+  const aiOpts = activeDetailAiOptions()
   let queued = 0
   for (const chapter of targets) {
     const { skipped } = await enqueue({
@@ -888,6 +994,7 @@ async function batchDownloadAll() {
       chapter,
       comicTitle: info.value?.title || comicId.value,
       cover: coverUrl(info.value?.cover),
+      ...aiOpts,
     })
     if (!skipped) queued++
   }
@@ -1122,6 +1229,29 @@ function openReader(chapter: ComicChapter) {
           <button v-else class="btn btn-sm" :disabled="!chapters.length || batchDownloading" @click="batchDownloadAll">{{ t('comics.downloadAll') }}</button>
         </span>
       </h2>
+
+      <!-- 绅士漫画 AI 下载选项条 (仅当该作品存在 AI 翻译或全彩成品时显示) -->
+      <div v-if="detailAiStatus && (detailAiStatus.hasTranslation || detailAiStatus.hasColor)" class="ai-dl-bar">
+        <span class="ai-dl-label">AI 下载</span>
+        <label v-if="detailAiStatus.hasTranslation" class="ai-dl-opt">
+          <input type="checkbox" v-model="dlAiTranslation" />
+          <span>附带翻译</span>
+        </label>
+        <label v-if="detailAiStatus.hasColor" class="ai-dl-opt">
+          <input type="checkbox" v-model="dlAiColor" />
+          <span>下载全彩版（{{ currentDlColorLabel }}）</span>
+        </label>
+        <div v-if="detailAiStatus.hasColor && detailAiStatus.colorStyles.length > 1" class="ai-dl-styles">
+          <button
+            v-for="st in detailAiStatus.colorStyles"
+            :key="st.key"
+            type="button"
+            class="ai-style-chip"
+            :class="{ active: dlAiColorStyle === st.key }"
+            @click="dlAiColorStyle = st.key; dlAiColor = true"
+          >{{ st.label }}</button>
+        </div>
+      </div>
       <div v-if="chapters.length" class="chapter-list">
         <div v-for="chapter in chapters" :key="chapterRequestId(chapter)" class="chapter-row" :class="{ selectable: batchMode }">
           <label v-if="batchMode" class="chapter-check" :class="{ checked: batchSelected.has(chapterRequestId(chapter)) }">
@@ -1261,6 +1391,33 @@ function openReader(chapter: ComicChapter) {
         </div>
       </div>
     </AppModal>
+
+    <!-- 列表封面快捷下载：遇到有 AI 全彩成品的绅士漫画时确认下载版本 -->
+    <AppModal
+      v-if="quickDlModal"
+      title="选择下载版本"
+      :description="`${quickDlModal.comicTitle} 已有 AI 全彩成品，请选择要下载的图片版本${quickDlModal.status.hasTranslation ? '（已自动附带 AI 翻译，离线可随时开关）' : ''}`"
+      @close="finishQuickDlModal(null)"
+    >
+      <div class="ai-dl-modal">
+        <div v-if="quickDlModal.status.colorStyles.length > 1" class="ai-dl-modal-styles">
+          <button
+            v-for="st in quickDlModal.status.colorStyles"
+            :key="st.key"
+            type="button"
+            class="ai-style-chip"
+            :class="{ active: quickDlModal.selectedStyle === st.key }"
+            @click="quickDlModal.selectedStyle = st.key"
+          >{{ st.label }}</button>
+        </div>
+        <div class="ai-dl-modal-actions">
+          <button type="button" class="btn" @click="finishQuickDlModal(false)">下载原图</button>
+          <button type="button" class="btn btn-primary" @click="finishQuickDlModal(true)">
+            下载全彩 · {{ quickDlModal.status.colorStyles.find(s => s.key === quickDlModal?.selectedStyle)?.label || '厚涂' }}
+          </button>
+        </div>
+      </div>
+    </AppModal>
   </div>
 </template>
 
@@ -1272,6 +1429,25 @@ function openReader(chapter: ComicChapter) {
   padding: 0 var(--page-x) calc(var(--page-bottom) + var(--lr-safe-bottom));
   position: relative;
 }
+.ai-dl-bar {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 14px;
+  margin: 0 0 12px; padding: 8px 14px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  font-size: var(--fs-small);
+}
+.ai-dl-label { font-weight: var(--fw-semibold); color: var(--brand); }
+.ai-dl-opt { display: inline-flex; align-items: center; gap: 6px; color: var(--text); cursor: pointer; }
+.ai-dl-opt input { accent-color: var(--brand); cursor: pointer; }
+.ai-dl-styles, .ai-dl-modal-styles { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ai-style-chip {
+  padding: 2px 10px; border: 1px solid var(--border); border-radius: var(--radius-pill);
+  background: var(--card); color: var(--text-2); font-size: var(--fs-caption); cursor: pointer;
+}
+.ai-style-chip.active { background: var(--brand-soft); border-color: var(--brand); color: var(--brand); font-weight: var(--fw-semibold); }
+.ai-dl-modal { display: flex; flex-direction: column; gap: 14px; }
+.ai-dl-modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .toolbar {
   position: sticky; top: 0; z-index: 20;
   display: flex; align-items: center; gap: 10px; flex-wrap: wrap;

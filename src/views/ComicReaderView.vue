@@ -404,10 +404,11 @@ function effectivePageUrl(index: number): string {
 
 function translationForPage(index: number): WnacgMtrPage | undefined {
   if (!aiTransOn.value) return undefined
+  if (isLocal.value) return aiTransPages.value[String(index)]
   const page = pages.value[index]
   if (!page) return undefined
   const key = wnacgPageKey(page.url)
-  return aiTransPages.value[key] || aiTransPages.value[page.url]
+  return aiTransPages.value[key] || aiTransPages.value[page.url] || aiTransPages.value[String(index)]
 }
 
 function reloadRenderedPages() {
@@ -870,6 +871,13 @@ async function bootLocal() {
     }
     pages.value = localArchive.pageIds.map((id, i) => ({ id, url: `local:${i}` }))
     if (!pages.value.length) throw new Error(t('comics.noPages'))
+    // 本地 CBZ 若附带 wnacg-mtr.json，离线也支持顶栏 AI 翻译开关（默认关闭）
+    const aiSeq = ++aiProbeSeq
+    void localArchive.readAiTranslation().then(localTrans => {
+      if (unmounted || aiSeq !== aiProbeSeq || !localTrans) return
+      aiTransPages.value = localTrans
+      aiStatus.value = { aid: '', hasTranslation: true, hasColor: false, colorStyles: [] }
+    })
 
     // 续读: 优先 localStorage 里的精确页码 (历史进度都在), 没有就按书库进度折算 (清过缓存的兜底)
     const saved = readProgress()[`local:${activeBookId.value}`]

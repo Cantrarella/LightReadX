@@ -317,7 +317,12 @@ async function openFolder(task: DownloadTask) {
         <template v-for="group in activeGroups" :key="`a:${group.key}`">
           <div v-if="group.tasks.length === 1" class="task" :class="{ paused: group.tasks[0].status === 'paused' }">
             <div class="task-main">
-              <div class="task-title">{{ group.tasks[0].comicTitle }}<span class="task-chapter">{{ group.tasks[0].chapterName }}</span></div>
+              <div class="task-title">
+                {{ group.tasks[0].comicTitle }}
+                <span class="task-chapter">{{ group.tasks[0].chapterName }}</span>
+                <span v-if="group.tasks[0].aiColorStyle" class="task-ai-tag">全彩{{ group.tasks[0].aiColorLabel ? `·${group.tasks[0].aiColorLabel}` : '' }}</span>
+                <span v-if="group.tasks[0].aiTranslation" class="task-ai-tag">含译文</span>
+              </div>
               <div class="bar-track"><div class="bar-fill" :style="{ width: percent(group.tasks[0]) + '%' }" /></div>
             </div>
             <div class="task-status">{{ statusText(group.tasks[0]) }}</div>
@@ -420,7 +425,12 @@ async function openFolder(task: DownloadTask) {
               <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
             </div>
             <div class="task-main">
-              <div class="task-title">{{ group.tasks[0].comicTitle }}<span class="task-chapter">{{ group.tasks[0].chapterName }}</span></div>
+              <div class="task-title">
+                {{ group.tasks[0].comicTitle }}
+                <span class="task-chapter">{{ group.tasks[0].chapterName }}</span>
+                <span v-if="group.tasks[0].aiColorStyle" class="task-ai-tag">全彩{{ group.tasks[0].aiColorLabel ? `·${group.tasks[0].aiColorLabel}` : '' }}</span>
+                <span v-if="group.tasks[0].aiTranslation" class="task-ai-tag">含译文</span>
+              </div>
               <div class="task-reason" :class="{ missing: bookMissing(group.tasks[0]) }">
                 {{ bookMissing(group.tasks[0]) ? t('downloads.fileMissing') : t('downloads.doneLabel') }}
               </div>
@@ -552,6 +562,11 @@ async function openFolder(task: DownloadTask) {
   background: var(--surface-2); border-radius: var(--radius-pill); padding: 1px 8px;
 }
 .badge.danger { color: var(--danger); background: var(--danger-soft); }
+.task-ai-tag {
+  margin-left: 6px; padding: 1px 6px; border-radius: var(--radius-pill);
+  font-size: var(--fs-caption); font-weight: var(--fw-medium);
+  color: var(--brand); background: var(--brand-soft); vertical-align: middle;
+}
 
 .task-list { display: flex; flex-direction: column; gap: 8px; }
 .task {

@@ -13,7 +13,7 @@ import {
 } from './download'
 import { cacheDropTask } from './downloadCache'
 import { notifyDownloadDone } from './notify'
-import { chapterRequestId, matchesChapterKey, stripSeriesMetaTags } from './normalize'
+import { chapterRequestId, matchesChapterKey, parseAiColorTag, stripSeriesMetaTags } from './normalize'
 import { getStorage } from '../../storage'
 import { useSettings } from '../../stores/settings'
 import { useLibrary } from '../../stores/library'
@@ -40,8 +40,19 @@ export interface DownloadTask {
   bookId?: string
   /** 整章失败自动重试的次数 (超过上限才标 failed) */
   attempts?: number
+  /** 绅士漫画 AI 下载选项 (持久化保存, 重启后继续下载不丢失) */
+  aiTranslation?: boolean
+  aiColorStyle?: string
+  aiColorLabel?: string
+  /** 切换版本重下时待替换的旧书 ID */
+  replaceBookId?: string
   createdAt: number
   updatedAt: number
+}
+
+/** 断点缓存键: 全彩与原图严格隔离, 避免切换版本后混打包 */
+function taskCacheKey(task: Pick<DownloadTask, 'id' | 'aiColorStyle'>): string {
+  return task.aiColorStyle ? `${task.id}:color:${task.aiColorStyle}` : task.id
 }
 
 const STORAGE_KEY = 'lightread.comicDownloads.v1'
@@ -231,6 +242,9 @@ export async function enqueue(input: {
   chapter: ComicChapter
   comicTitle: string
   cover?: string
+  aiTranslation?: boolean
+  aiColorStyle?: string
+  aiColorLabel?: string
 }): Promise<{ task: DownloadTask; skipped: boolean }> {
   initDownloads()
   const chapterId = chapterRequestId(input.chapter)
@@ -248,6 +262,10 @@ export async function enqueue(input: {
     return { task: existing, skipped: false }
   }
 
+  const wantColor = (input.aiColorStyle ?? '').trim()
+  const existingColor = downloaded ? parseAiColorTag(downloaded.description) : ''
+  const isDifferentVersion = !!downloaded && wantColor !== existingColor
+
   const build = (): DownloadTask => ({
     id,
     uuid: input.uuid,
@@ -257,6 +275,10 @@ export async function enqueue(input: {
     comicTitle: input.comicTitle,
     chapterName: input.chapter.name || chapterId,
     cover: input.cover,
+    aiTranslation: input.aiTranslation,
+    aiColorStyle: wantColor || undefined,
+    aiColorLabel: wantColor ? (input.aiColorLabel || wantColor) : undefined,
+    replaceBookId: isDifferentVersion ? downloaded.id : undefined,
     status: 'queued',
     phase: 'chapter',
     loaded: 0,
@@ -265,7 +287,7 @@ export async function enqueue(input: {
     updatedAt: Date.now(),
   })
 
-  if (downloaded) {
+  if (downloaded && !isDifferentVersion) {
     const task = existing ?? build()
     Object.assign(task, {
       status: 'done' as TaskStatus, phase: 'done' as DownloadPhase,
@@ -279,7 +301,12 @@ export async function enqueue(input: {
   const task = existing ?? build()
   Object.assign(task, {
     status: 'queued' as TaskStatus, phase: 'chapter' as DownloadPhase,
-    loaded: 0, total: 0, error: undefined, bookId: undefined, updatedAt: Date.now(),
+    loaded: 0, total: 0, error: undefined, bookId: undefined,
+    aiTranslation: input.aiTranslation,
+    aiColorStyle: wantColor || undefined,
+    aiColorLabel: wantColor ? (input.aiColorLabel || wantColor) : undefined,
+    replaceBookId: isDifferentVersion ? downloaded?.id : undefined,
+    updatedAt: Date.now(),
   })
   if (!existing) downloadState.tasks.unshift(task)
   persist()
@@ -328,13 +355,17 @@ async function run(task: DownloadTask) {
       name: task.chapterName,
       order: task.chapterOrder,
     } as ComicChapter
+    const cacheKey = taskCacheKey(task)
     const result = await downloadChapterAsCbz(task.uuid, task.comicId, chapter, {
       taskGroupKey: task.id,
-      cacheKey: task.id,
+      cacheKey,
       maxPageRetries: PAGE_RETRIES,
       concurrency: downloadPrefs().concurrency,
       restEvery: downloadPrefs().rest ? downloadPrefs().restEvery : 0,
       restFor: downloadPrefs().rest ? downloadPrefs().restFor * 1000 : 0,
+      aiTranslation: task.aiTranslation,
+      aiColorStyle: task.aiColorStyle,
+      replaceBookId: task.replaceBookId,
       onProgress: progress => patch(task.id, {
         phase: progress.phase,
         loaded: progress.loaded,
@@ -345,10 +376,10 @@ async function run(task: DownloadTask) {
     if (result.ok) {
       patch(task.id, {
         status: 'done', phase: 'done', error: undefined, attempts: 0,
-        bookId: result.bookId, loaded: task.total || task.loaded,
+        bookId: result.bookId, replaceBookId: undefined, loaded: task.total || task.loaded,
       })
       // 完成, 清掉断点缓存
-      void cacheDropTask(task.id)
+      void cacheDropTask(cacheKey)
       // 入库后立即刷新书库, 让下载页的「打开」按钮识别到新书 (否则误判为「已移除」, 2026-11-14 用户反馈)
       void useLibrary().refresh().catch(() => { /* 刷新失败不影响下载完成标记 */ })
       // 完成通知 (同一部漫画全部章节下完时弹一次应用内提示, 避免多章节连环刷屏)
@@ -369,7 +400,7 @@ async function run(task: DownloadTask) {
       patch(task.id, { status: 'paused', error: undefined })
     } else if (result.error === 'cancelled') {
       patch(task.id, { status: 'cancelled', error: undefined })
-      void cacheDropTask(task.id)
+      void cacheDropTask(cacheKey)
     } else {
       // 失败: 先自动重试 (指数退避重排), 超过次数才标 failed
       const attempts = (task.attempts ?? 0) + 1
@@ -402,7 +433,7 @@ export function cancel(id: string) {
   if (task && task.status === 'queued') patch(id, { status: 'cancelled' })
   if (task && task.status === 'paused') {
     patch(id, { status: 'cancelled' })
-    void cacheDropTask(id)
+    void cacheDropTask(taskCacheKey(task))
   }
 }
 

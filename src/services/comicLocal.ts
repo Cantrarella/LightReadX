@@ -8,6 +8,7 @@
 import { getStorage } from '../storage'
 import { cbrToCbz } from './comic'
 import { openComicZipSession, readComicZipImageBlob, type ComicZipSession } from './comicMeta'
+import type { WnacgMtrPage } from './comicPlugin/wnacgAi'
 import { t } from '../i18n'
 
 export interface LocalComicPage {
@@ -25,6 +26,8 @@ export interface LocalComicArchive {
   pageIds: string[]
   /** 按具体 ZIP 条目按需解压单页并返回 object URL（由调用方负责 revoke） */
   readPageUrl(index: number): Promise<string>
+  /** 读取包内附带的 AI 翻译数据 (wnacg-mtr.json)，无该文件返回 null */
+  readAiTranslation(): Promise<Record<string, WnacgMtrPage> | null>
   /** 释放 ZIP 读取会话 */
   close(): void
 }
@@ -71,6 +74,26 @@ export async function openLocalComicArchive(bookId: string): Promise<LocalComicA
       if (!entry) throw new Error('Invalid comic page index')
       const blob = await readComicZipImageBlob(entry)
       return URL.createObjectURL(blob)
+    },
+    async readAiTranslation(): Promise<Record<string, WnacgMtrPage> | null> {
+      if (!session) return null
+      const entry = session.entries.find(e => {
+        if (e.directory) return false
+        const base = e.filename.replace(/\\/g, '/').split('/').pop()?.toLowerCase()
+        return base === 'wnacg-mtr.json'
+      })
+      if (!entry) return null
+      try {
+        // @ts-expect-error foliate-js internal vendor module has no TypeScript declarations
+        const { BlobWriter } = await import('foliate-js/vendor/zip.js')
+        const blob: Blob = await entry.getData(new BlobWriter('application/json'))
+        const parsed = JSON.parse(await blob.text())
+        const byIndex = parsed?.byIndex
+        if (!byIndex || typeof byIndex !== 'object') return null
+        return Object.keys(byIndex).length ? (byIndex as Record<string, WnacgMtrPage>) : null
+      } catch {
+        return null
+      }
     },
     close() {
       const current = session

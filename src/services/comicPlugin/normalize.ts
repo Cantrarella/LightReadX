@@ -216,13 +216,23 @@ export function chapterDescription(
 }
 
 /** 判断某本藏书的 description 是否匹配指定漫画源章节键（兼容附带 [series:...] / [order:...] 元标记） */
+const AI_COLOR_TAG_RE = /\[ai-color:([^\]]+)\]/i
+
+/** 从书本 description 中解析已下载的 AI 全彩风格，无标记表示原图 */
+export function parseAiColorTag(description?: string): string {
+  if (!description) return ''
+  const m = AI_COLOR_TAG_RE.exec(description)
+  return m?.[1]?.trim() ?? ''
+}
+
 export function matchesChapterKey(
   description: string | undefined,
   uuid: string,
   comicId: string,
   chapterId: string,
 ): boolean {
-  return stripSeriesMetaTags(description) === chapterKey(uuid, comicId, chapterId)
+  const cleaned = stripSeriesMetaTags(description).replace(/\s*\[ai-color:[^\]]*\]/gi, '').trim()
+  return cleaned === chapterKey(uuid, comicId, chapterId)
 }
 
 /** 搜索结果封面 URL (Breeze 的 cover 是对象, 个别插件直接给字符串) */
