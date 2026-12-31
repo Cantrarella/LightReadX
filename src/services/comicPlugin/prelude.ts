@@ -427,7 +427,8 @@ globalThis.fetch = async function (input, init) {
     else payload = JSON.stringify(payload);
   }
   var signalMs = (opts.signal && opts.signal._timeoutMs) || (req && req.signal && req.signal._timeoutMs) || 0;
-  var r = await __hostAsync('fetch', [{ url: url, method: method || 'GET', headers: hdr, body: payload, timeoutMs: signalMs }]);
+  var redirect = opts.redirect || (req && req.redirect) || undefined;
+  var r = await __hostAsync('fetch', [{ url: url, method: method || 'GET', headers: hdr, body: payload, timeoutMs: signalMs, redirect: redirect }]);
   // 主通道: 宿主把字节放进池子, 这里只拿一个 ArrayBuffer 句柄, 不做 atob / 逐字符解码。
   // bodyBase64 仅用于兼容仍按旧协议注入的 request 实现。
   var bin = (r.bodyId != null) ? new Uint8Array(__hostTakeBytes(r.bodyId))
@@ -649,13 +650,20 @@ if (typeof globalThis.BreezeHtml === 'undefined') {
         var body = tok.slice(i + 1, end);
         var eq = body.indexOf('=');
         if (eq < 0) {
-          part.attrs.push([body.trim().toLowerCase(), null]);
+          part.attrs.push([body.trim().toLowerCase(), null, '']);
         } else {
-          var key = body.slice(0, eq).trim().toLowerCase();
+          var rawKey = body.slice(0, eq).trim();
+          var op = '';
+          var lastCh = rawKey.charAt(rawKey.length - 1);
+          if (lastCh === '*' || lastCh === '^' || lastCh === '$' || lastCh === '~') {
+            op = lastCh;
+            rawKey = rawKey.slice(0, -1).trim();
+          }
+          var key = rawKey.toLowerCase();
           var val = body.slice(eq + 1).trim();
           var q = val.charAt(0);
           if ((q === '"' || q === "'") && val.charAt(val.length - 1) === q) val = val.slice(1, -1);
-          part.attrs.push([key, val]);
+          part.attrs.push([key, val, op]);
         }
         i = end + 1;
         continue;
@@ -676,15 +684,22 @@ if (typeof globalThis.BreezeHtml === 'undefined') {
     if (part.id && el.attrs.id !== part.id) return false;
     var i;
     if (part.classes.length) {
-      var cls = ' ' + (el.attrs['class'] || '') + ' ';
+      var cls = ' ' + String(el.attrs['class'] || '').replace(/\\s+/g, ' ') + ' ';
       for (i = 0; i < part.classes.length; i++) {
         if (cls.indexOf(' ' + part.classes[i] + ' ') < 0) return false;
       }
     }
     for (i = 0; i < part.attrs.length; i++) {
-      var k = part.attrs[i][0], v = part.attrs[i][1];
-      if (el.attrs[k] === undefined) return false;
-      if (v !== null && el.attrs[k] !== v) return false;
+      var k = part.attrs[i][0], v = part.attrs[i][1], op = part.attrs[i][2];
+      var actual = el.attrs[k];
+      if (actual === undefined) return false;
+      if (v !== null) {
+        if (op === '*') { if (actual.indexOf(v) < 0) return false; }
+        else if (op === '^') { if (actual.indexOf(v) !== 0) return false; }
+        else if (op === '$') { if (actual.length < v.length || actual.slice(actual.length - v.length) !== v) return false; }
+        else if (op === '~') { if ((' ' + actual.replace(/\\s+/g, ' ') + ' ').indexOf(' ' + v + ' ') < 0) return false; }
+        else if (actual !== v) return false;
+      }
     }
     return true;
   };

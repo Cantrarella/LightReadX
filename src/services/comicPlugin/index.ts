@@ -37,13 +37,22 @@ export async function defaultPluginRequest(init: PluginRequestInit): Promise<Plu
     method: init.method ?? 'GET',
     headers,
     body: init.body,
+    redirect: init.redirect,
     // 非 2xx 交给插件自己判断 (有的源靠 403 做风控探测)
     raw: true,
     signal: init.timeoutMs ? AbortSignal.timeout(init.timeoutMs) : undefined,
   })
   const bytes = new Uint8Array(await res.arrayBuffer())
   const outHeaders: Record<string, string> = {}
-  res.headers.forEach((value, key) => { outHeaders[key.toLowerCase()] = value })
+  res.headers.forEach((value, key) => {
+    const k = key.toLowerCase()
+    outHeaders[k] = outHeaders[k] ? `${outHeaders[k]}, ${value}` : value
+  })
+  // 完整保留多条 Set-Cookie (部分运行时 forEach 只返回合并或末条)
+  const setCookies = typeof (res.headers as unknown as { getSetCookie?: () => string[] }).getSetCookie === 'function'
+    ? (res.headers as unknown as { getSetCookie: () => string[] }).getSetCookie()
+    : []
+  if (setCookies.length) outHeaders['set-cookie'] = setCookies.join(', ')
   return {
     status: res.status,
     ok: res.ok,

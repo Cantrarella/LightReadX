@@ -52,6 +52,8 @@ export interface RemoteRequestInit {
   signal?: AbortSignal
   /** true 时不因非 2xx 抛错, 由调用方处理状态码 (WebDAV 探测等) */
   raw?: boolean
+  /** 透传重定向策略；桌面端 manual 映射为 maxRedirections: 0 */
+  redirect?: 'follow' | 'manual' | 'error'
 }
 
 /** 设置页「网络」里配置的代理 (桌面 / 安卓应用的原生请求使用); 未配置为空串 */
@@ -82,6 +84,7 @@ export async function fetchRemote(
       headers,
       signal: init.signal,
       connectTimeout: 30_000,
+      ...(init.redirect === 'manual' ? { maxRedirections: 0 } : {}),
       ...(proxyUrl ? { proxy: { all: proxyUrl } } : {}),
     } as any)
   } else {
@@ -90,6 +93,7 @@ export async function fetchRemote(
       body: init.body,
       headers,
       signal: init.signal,
+      ...(init.redirect ? { redirect: init.redirect } : {}),
     })
   }
 

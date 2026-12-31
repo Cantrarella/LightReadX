@@ -169,6 +169,7 @@ export interface PluginRequestInit {
   headers?: Record<string, string>
   body?: string
   timeoutMs?: number
+  redirect?: 'follow' | 'manual' | 'error'
 }
 
 export interface PluginResponse {

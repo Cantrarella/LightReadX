@@ -137,6 +137,25 @@ export async function createComicPluginHost(options: HostOptions): Promise<Comic
   const cacheRemove = (k: string) => {
     try { localStorage.removeItem(k) } catch { memoryCache.delete(k) }
   }
+  const cacheClearAll = () => {
+    memoryCache.clear()
+    try {
+      const toRemove: string[] = []
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i)
+        if (k && k.startsWith(cachePrefix)) toRemove.push(k)
+      }
+      for (const k of toRemove) localStorage.removeItem(k)
+    } catch { /* 非浏览器环境或受限上下文忽略 */ }
+  }
+  const cacheGetValue = (key: unknown, def?: unknown) => {
+    const raw = cacheRead(cachePrefix + String(key))
+    if (raw == null) return def ?? ''
+    try { return JSON.parse(raw) } catch { return raw }
+  }
+  const cacheSetValue = (key: unknown, value: unknown) => {
+    cacheWrite(cachePrefix + String(key), JSON.stringify(value ?? null))
+  }
 
   /** Breeze kit 有两种配置读取写法: 老插件直接 JSON.parse 原值, 新插件期待 {ok,value} 包装 */
   function readConfig(key: string, def?: unknown): unknown {
@@ -188,28 +207,10 @@ export async function createComicPluginHost(options: HostOptions): Promise<Comic
     async fetch(init: PluginRequestInit) { return options.request(init) },
 
     // ---- 缓存 ----
-    async 'cache.get'(key: string, def?: unknown) {
-      const raw = cacheRead(cachePrefix + String(key))
-      if (raw == null) return def ?? ''
-      try { return JSON.parse(raw) } catch { return raw }
-    },
-    async 'cache.set'(key: string, value: unknown) {
-      cacheWrite(cachePrefix + String(key), JSON.stringify(value ?? null))
-      return null
-    },
+    async 'cache.get'(key: string, def?: unknown) { return cacheGetValue(key, def) },
+    async 'cache.set'(key: string, value: unknown) { cacheSetValue(key, value); return null },
     async 'cache.delete'(key: string) { cacheRemove(cachePrefix + String(key)); return null },
-    async 'cache.clear'() {
-      memoryCache.clear()
-      try {
-        const toRemove: string[] = []
-        for (let i = 0; i < localStorage.length; i++) {
-          const k = localStorage.key(i)
-          if (k && k.startsWith(cachePrefix)) toRemove.push(k)
-        }
-        for (const k of toRemove) localStorage.removeItem(k)
-      } catch { /* 非浏览器环境或受限上下文忽略 */ }
-      return null
-    },
+    async 'cache.clear'() { cacheClearAll(); return null },
 
     // ---- 宿主信息 / 提示 ----
     async 'dart.getAppVersion'() { return '3.0.40' },
@@ -348,6 +349,10 @@ export async function createComicPluginHost(options: HostOptions): Promise<Comic
       const args: unknown[] = JSON.parse(ctx.getString(argsH))
       let value: unknown = null
       if (name === 'math.add') value = Number(args[0]) + Number(args[1])
+      else if (name === 'cache.get.sync' || name === 'cache.get') value = cacheGetValue(args[0], args[1])
+      else if (name === 'cache.set.sync' || name === 'cache.set') { cacheSetValue(args[0], args[1]); value = null }
+      else if (name === 'cache.delete.sync' || name === 'cache.delete') { cacheRemove(cachePrefix + String(args[0])); value = null }
+      else if (name === 'cache.clear.sync' || name === 'cache.clear') { cacheClearAll(); value = null }
       else if (name.startsWith('crypto.')) value = runCryptoBridge(name, args)
       else if (name === 'compression.gzip_compress' || name === 'compression.gzip_decompress') value = args[0]
       return ctx.newString(JSON.stringify({ ok: true, value }))
