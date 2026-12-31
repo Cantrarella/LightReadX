@@ -58,7 +58,7 @@ defineProps<{ overlay?: boolean }>()
   height: var(--chrome-band);
   background: none;
 }
-/* 按钮做成顶行里的圆角小块: 与页面控件同一中线, 彼此留缝, 和窗口右边也留出距离 */
+/* 按钮做成顶行里的透明圆角小块: 与页面控件同一中线, 彼此留缝, 和窗口右边也留出距离, 融入顶部标题栏 */
 .titlebar.is-overlay .tb-controls {
   position: static;
   align-self: stretch;
@@ -66,9 +66,7 @@ defineProps<{ overlay?: boolean }>()
   gap: var(--space-1);
   padding-left: var(--space-2);
   padding-right: var(--space-3);
-  /* 页面没有吸顶标题时内容会滚到按钮下面: 按钮区垫一块页面底色 (顶部未滚动时与页面同色, 看不出来) */
-  background: var(--bg);
-  border-bottom-left-radius: var(--radius);
+  background: transparent;
 }
 .titlebar.is-overlay .tb-btn {
   width: var(--control-h);

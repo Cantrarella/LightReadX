@@ -440,16 +440,26 @@ onBeforeUnmount(() => {
   /* 共享给 App: App 样式表没有 --page-max-narrow, 回退到原宽度 */
   max-width: calc(var(--page-max-narrow, 772px) + 2 * var(--page-x));
   margin: 0 auto;
-  padding: calc(var(--page-top) + 20px) var(--page-x) calc(var(--page-bottom) + var(--lr-safe-bottom));
+  padding: 0 var(--page-x) calc(var(--page-bottom) + var(--lr-safe-bottom));
 }
 .page-head {
+  position: sticky;
+  top: 0;
+  z-index: 20;
   display: flex;
-  /* Windows 自绘窗口按钮在右上角, 标题行右侧让开 (--chrome-inset-right, styles/main.css) */
-  padding-right: var(--chrome-inset-right);
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 16px;
+  margin: 0 calc(-1 * var(--page-x)) 16px;
+  /* Windows 自绘窗口按钮浮在右上角, 吸顶标题行右侧让开 (--chrome-inset-right, styles/main.css) */
+  padding: calc(var(--page-top) + 20px) calc(var(--page-x) + var(--chrome-inset-right)) 12px var(--page-x);
+  background: color-mix(in srgb, var(--bg) 78%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  backdrop-filter: blur(24px) saturate(1.4);
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .page-head { background: var(--bg); }
 }
 h1 {
   font-size: var(--page-title);
