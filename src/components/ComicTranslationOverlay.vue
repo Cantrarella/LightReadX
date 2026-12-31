@@ -52,18 +52,17 @@ function buildMaskPath(b: WnacgMtrBox, W: number, H: number): string {
     .join('')
 }
 
-function estimateFontSize(text: string, w: number, h: number, scale: number): number {
+function estimateFontSize(text: string, w: number, h: number): number {
   const len = Math.max(1, text.replace(/\s+/g, '').length)
   const area = Math.max(1, w * h)
-  const raw = Math.sqrt((area * 0.85) / len) * scale
-  return Math.max(11, Math.min(44, Math.min(raw, Math.min(w, h) * 0.92)))
+  const raw = Math.sqrt((area * 0.85) / len)
+  return Math.max(10, Math.min(44, Math.min(raw, Math.min(w, h) * 0.92)))
 }
 
 const bubbles = computed<RenderedBubble[]>(() => {
   if (!props.visible || !props.page?.boxes?.length) return []
   const { width: W, height: H } = boxRect.value
   if (W < 8 || H < 8) return []
-  const scale = Math.max(0.75, Math.min(1.6, props.scale ?? 1.15))
   const out: RenderedBubble[] = []
   props.page.boxes.forEach((b, idx) => {
     if (b.skip) return
@@ -98,7 +97,7 @@ const bubbles = computed<RenderedBubble[]>(() => {
       y,
       w,
       h,
-      fontSize: estimateFontSize(text, w, h, scale),
+      fontSize: estimateFontSize(text, w, h),
     })
   })
   return out
@@ -138,22 +137,33 @@ function measure() {
   boxRect.value = { left: Math.round(L), top: Math.round(T), width: Math.round(W), height: Math.round(H) }
 }
 
-/** 渲染后微调字号，防止长句超出气泡边界 */
+/**
+ * 二分查找每个气泡可完整容纳的最大字号 maxFitFs，再按用户档位（小/中/大）单调缩放，
+ * 避免大字号折行后触发过度缩字导致「选大反而更小」。
+ */
 function fitTextBoxes() {
   const el = rootEl.value
   if (!el) return
+  const scale = Math.max(0.7, Math.min(1.15, props.scale ?? 0.92))
   const nodes = el.querySelectorAll<HTMLElement>('.mtr-box')
   nodes.forEach(box => {
     const inner = box.firstElementChild as HTMLElement | null
     if (!inner) return
-    const baseFs = parseFloat(box.dataset.baseFs || '12')
-    box.style.fontSize = `${baseFs}px`
-    const rw = box.clientWidth / Math.max(1, inner.scrollWidth)
-    const rh = box.clientHeight / Math.max(1, inner.scrollHeight)
-    const ratio = Math.min(1, rw, rh)
-    if (ratio < 0.98 && ratio > 0.35) {
-      box.style.fontSize = `${Math.max(8, baseFs * ratio * 0.96)}px`
+    const bw = box.clientWidth
+    const bh = box.clientHeight
+    if (bw < 6 || bh < 6) return
+    let lo = 8
+    let hi = Math.min(44, Math.max(bw, bh))
+    for (let step = 0; step < 6; step++) {
+      const mid = (lo + hi) / 2
+      box.style.fontSize = `${mid}px`
+      if (inner.scrollWidth <= bw + 1 && inner.scrollHeight <= bh + 1) {
+        lo = mid
+      } else {
+        hi = mid
+      }
     }
+    box.style.fontSize = `${Math.max(8, lo * scale)}px`
   })
 }
 

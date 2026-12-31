@@ -316,13 +316,14 @@ function readAiPref(): { lang: 'sc' | 'tw'; style: string; scale: number } {
   try {
     const raw = JSON.parse(localStorage.getItem(AI_PREF_KEY) || '{}')
     const sc = Number(raw?.scale)
+    const validSc = sc === 0.78 || sc === 0.92 || sc === 1.04 ? sc : 0.92
     return {
       lang: raw?.lang === 'tw' ? 'tw' : 'sc',
       style: typeof raw?.style === 'string' && raw.style ? raw.style : 'default',
-      scale: Number.isFinite(sc) && sc >= 0.8 && sc <= 1.6 ? sc : 1.15,
+      scale: validSc,
     }
   } catch {
-    return { lang: 'sc', style: 'default', scale: 1.15 }
+    return { lang: 'sc', style: 'default', scale: 0.92 }
   }
 }
 function saveAiPref(lang: 'sc' | 'tw', style: string, scale: number) {
@@ -1398,9 +1399,9 @@ onBeforeUnmount(() => {
           <button :class="{ active: aiTransLang === 'tw' }" @click="setAiTransLang('tw')">繁體中文</button>
         </div>
         <div v-if="aiTransOn" class="rm-segmented">
-          <button :class="{ active: aiTransScale === 0.95 }" @click="setAiTransScale(0.95)">字号 · 小</button>
-          <button :class="{ active: aiTransScale === 1.15 }" @click="setAiTransScale(1.15)">字号 · 中</button>
-          <button :class="{ active: aiTransScale === 1.38 }" @click="setAiTransScale(1.38)">字号 · 大</button>
+          <button :class="{ active: aiTransScale === 0.78 }" @click="setAiTransScale(0.78)">字号 · 小</button>
+          <button :class="{ active: aiTransScale === 0.92 }" @click="setAiTransScale(0.92)">字号 · 中</button>
+          <button :class="{ active: aiTransScale === 1.04 }" @click="setAiTransScale(1.04)">字号 · 大</button>
         </div>
       </div>
 
