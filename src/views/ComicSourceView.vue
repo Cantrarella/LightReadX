@@ -1399,8 +1399,8 @@ function openReader(chapter: ComicChapter) {
       :description="`${quickDlModal.comicTitle} 已有 AI 全彩成品，请选择要下载的图片版本${quickDlModal.status.hasTranslation ? '（已自动附带 AI 翻译，离线可随时开关）' : ''}`"
       @close="finishQuickDlModal(null)"
     >
-      <div class="ai-dl-modal">
-        <div v-if="quickDlModal.status.colorStyles.length > 1" class="ai-dl-modal-styles">
+      <div v-if="quickDlModal.status.colorStyles.length > 1" class="ai-dl-modal">
+        <div class="ai-dl-modal-styles">
           <button
             v-for="st in quickDlModal.status.colorStyles"
             :key="st.key"
@@ -1410,13 +1410,15 @@ function openReader(chapter: ComicChapter) {
             @click="quickDlModal.selectedStyle = st.key"
           >{{ st.label }}</button>
         </div>
+      </div>
+      <template #footer>
         <div class="ai-dl-modal-actions">
-          <button type="button" class="btn" @click="finishQuickDlModal(false)">下载原图</button>
-          <button type="button" class="btn btn-primary" @click="finishQuickDlModal(true)">
+          <button type="button" class="btn btn-sm" @click="finishQuickDlModal(false)">下载原图</button>
+          <button type="button" class="btn btn-sm btn-primary" @click="finishQuickDlModal(true)">
             下载全彩 · {{ quickDlModal.status.colorStyles.find(s => s.key === quickDlModal?.selectedStyle)?.label || '厚涂' }}
           </button>
         </div>
-      </div>
+      </template>
     </AppModal>
   </div>
 </template>
@@ -1446,8 +1448,8 @@ function openReader(chapter: ComicChapter) {
   background: var(--card); color: var(--text-2); font-size: var(--fs-caption); cursor: pointer;
 }
 .ai-style-chip.active { background: var(--brand-soft); border-color: var(--brand); color: var(--brand); font-weight: var(--fw-semibold); }
-.ai-dl-modal { display: flex; flex-direction: column; gap: 14px; }
-.ai-dl-modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.ai-dl-modal { display: flex; flex-direction: column; gap: 14px; padding: 16px 20px; }
+.ai-dl-modal-actions { display: flex; justify-content: flex-end; gap: 10px; }
 .toolbar {
   position: sticky; top: 0; z-index: 20;
   display: flex; align-items: center; gap: 10px; flex-wrap: wrap;

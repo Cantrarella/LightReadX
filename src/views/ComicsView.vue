@@ -1199,8 +1199,9 @@ async function updateAllPlugins() {
     <!-- 添加漫画到当前合集弹窗 (z-index 1300 高于合集弹窗 1050) -->
     <AppModal
       v-if="showAddToSeriesModal && activeSeries"
-      :title="`添加到《${activeSeries.cardBook.title}》`"
-      description="选择散本或其他合集并入当前合集末尾（不修改原文件）"
+      wide
+      title="添加漫画到合集"
+      :description="`目标合集：《${activeSeries.cardBook.title}》`"
       @close="showAddToSeriesModal = false"
     >
       <div class="add-series-dialog">
@@ -1234,7 +1235,9 @@ async function updateAllPlugins() {
           </label>
         </div>
         <p v-else class="add-series-empty">没有可添加的其他本地漫画</p>
-        <div class="form-actions">
+      </div>
+      <template #footer>
+        <div class="add-series-footer">
           <span class="add-series-count">已选 {{ addToSeriesSelectedBookCount }} 本</span>
           <span class="spacer" />
           <button class="btn btn-sm" @click="showAddToSeriesModal = false">{{ t('common.cancel') }}</button>
@@ -1244,7 +1247,7 @@ async function updateAllPlugins() {
             @click="confirmAddToSeries"
           >确认添加</button>
         </div>
-      </div>
+      </template>
     </AppModal>
 
     <!-- 方案 C：本地多话漫画居中 Liquid Glass 作品详情弹窗（每章展示独立缩略封面） -->
@@ -1672,33 +1675,37 @@ async function updateAllPlugins() {
   place-items: center;
   padding: 20px;
 }
-.add-series-dialog { display: flex; flex-direction: column; gap: 12px; }
+.add-series-dialog {
+  display: flex; flex-direction: column; gap: 14px;
+  padding: 16px 20px;
+}
 .add-series-list {
-  display: flex; flex-direction: column; gap: 6px;
-  max-height: 320px; overflow-y: auto; padding-right: 2px;
+  display: flex; flex-direction: column; gap: 8px;
+  max-height: 360px; overflow-y: auto; padding-right: 4px;
 }
 .add-series-row {
-  display: flex; align-items: center; gap: 10px;
-  padding: 7px 10px; border-radius: var(--radius-md);
+  display: flex; align-items: center; gap: 12px;
+  padding: 10px 12px; border-radius: var(--radius-md);
   border: 1px solid var(--border); background: var(--surface-2);
   cursor: pointer; transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
 }
 .add-series-row.selected { border-color: var(--brand); background: var(--brand-soft); }
 .add-series-row input { flex: none; accent-color: var(--brand); cursor: pointer; }
 .add-series-thumb {
-  flex: none; width: 32px; height: 42px; border-radius: var(--radius-xs);
+  flex: none; width: 38px; height: 50px; border-radius: var(--radius-xs);
   overflow: hidden; background: var(--card); display: flex; align-items: center; justify-content: center;
   font-size: var(--fs-caption); color: var(--text-3);
 }
 .add-series-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.add-series-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.add-series-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .add-series-title {
   font-size: var(--fs-small); color: var(--text); font-weight: var(--fw-medium);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .add-series-sub { font-size: var(--fs-caption); color: var(--text-3); }
-.add-series-empty { margin: 12px 0; text-align: center; font-size: var(--fs-small); color: var(--text-3); }
-.add-series-count { font-size: var(--fs-caption); color: var(--text-3); align-self: center; }
+.add-series-empty { margin: 20px 0; text-align: center; font-size: var(--fs-small); color: var(--text-3); }
+.add-series-footer { display: flex; align-items: center; gap: 10px; }
+.add-series-count { font-size: var(--fs-caption); color: var(--text-2); }
 .series-modal {
   width: min(760px, calc(100vw - 36px));
   max-height: min(620px, calc(100vh - 56px));
