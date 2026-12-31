@@ -152,7 +152,7 @@ onBeforeUnmount(() => {
 }
 .app-modal-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .app-modal-footer {
-  padding: 11px 18px;
+  padding: 14px 18px 16px;
   flex-shrink: 0;
   border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
   background: color-mix(in srgb, var(--surface-2) 38%, transparent);

@@ -434,12 +434,12 @@ async function setAiTranslation(on: boolean) {
     aiTransOn.value = false
     return
   }
-  const aid = aiStatus.value?.aid
-  if (!aid) return
   if (Object.keys(aiTransPages.value).length > 0) {
     aiTransOn.value = true
     return
   }
+  const aid = aiStatus.value?.aid
+  if (!aid) return
   const seq = aiProbeSeq
   aiTransLoading.value = true
   try {
