@@ -9,6 +9,7 @@ import { t } from '../../i18n'
 import { createComicPluginHost, type ComicPluginHost, type HostOptions } from './host'
 import { normalizeChapter, normalizeDetail, normalizeSearch, type NormalizedChapter, type NormalizedDetail, type NormalizedSearch } from './normalize'
 import * as registry from './registry'
+import { adaptWnacgFavoriteHtml, needsWnacgFavCompat } from './wnacgCompat'
 import type {
   ComicChapterResult,
   ComicDetailResult,
@@ -78,9 +79,24 @@ export async function openPlugin(uuid: string, opts: OpenOptions = {}): Promise<
   const plugin = registry.getPlugin(uuid)
   if (!plugin) throw new Error(t('comics.sourceMissing'))
   if (!plugin.enabled) throw new Error(t('comics.sourceDisabled', { name: plugin.name }))
+  const baseRequest = opts.request ?? defaultPluginRequest
+  const wnacgCompat = needsWnacgFavCompat(plugin.code)
+  const request: HostOptions['request'] = wnacgCompat
+    ? async init => {
+        const res = await baseRequest(init)
+        if (res.ok && res.body?.length && /users-users_fav/i.test(res.url || init.url)) {
+          const text = new TextDecoder().decode(res.body)
+          const adapted = adaptWnacgFavoriteHtml(res.url || init.url, text)
+          if (adapted !== text) {
+            return { ...res, body: new TextEncoder().encode(adapted) }
+          }
+        }
+        return res
+      }
+    : baseRequest
   return createComicPluginHost({
     code: plugin.code,
-    request: opts.request ?? defaultPluginRequest,
+    request,
     pluginUuid: uuid,
     pluginConfig: registry.getPluginConfig(uuid),
     onConfigSave: (key, value) => registry.setPluginConfigValue(uuid, key, value),
