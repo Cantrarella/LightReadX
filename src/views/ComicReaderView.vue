@@ -1178,18 +1178,19 @@ onBeforeUnmount(() => {
               class="page-cell"
               :class="{ current: p === pageIndex }"
             >
-              <img
-                v-if="urls[p]"
-                :src="urls[p]"
-                :alt="String(p + 1)"
-                draggable="false"
-              />
-              <ComicTranslationOverlay
-                v-if="urls[p] && aiTransOn"
-                :page="translationForPage(p)"
-                :lang="aiTransLang"
-                :visible="aiTransOn"
-              />
+              <template v-if="urls[p]">
+                <img
+                  :src="urls[p]"
+                  :alt="String(p + 1)"
+                  draggable="false"
+                />
+                <ComicTranslationOverlay
+                  v-if="aiTransOn"
+                  :page="translationForPage(p)"
+                  :lang="aiTransLang"
+                  :visible="aiTransOn"
+                />
+              </template>
               <div v-else-if="errors[p]" class="page-fallback">
                 <span>{{ t('comics.imageFailed') }}</span>
                 <button class="btn btn-sm" @click.stop="retry(p)">{{ t('comics.readerRetry') }}</button>
@@ -1210,13 +1211,15 @@ onBeforeUnmount(() => {
         :data-page-index="index"
         :style="{ width: pageWidth }"
       >
-        <img v-if="urls[index]" :src="urls[index]" :alt="String(index + 1)" draggable="false" />
-        <ComicTranslationOverlay
-          v-if="urls[index] && aiTransOn"
-          :page="translationForPage(index)"
-          :lang="aiTransLang"
-          :visible="aiTransOn"
-        />
+        <template v-if="urls[index]">
+          <img :src="urls[index]" :alt="String(index + 1)" draggable="false" />
+          <ComicTranslationOverlay
+            v-if="aiTransOn"
+            :page="translationForPage(index)"
+            :lang="aiTransLang"
+            :visible="aiTransOn"
+          />
+        </template>
         <div v-else-if="errors[index]" class="page-fallback">
           <span>{{ t('comics.imageFailed') }} #{{ index + 1 }}</span>
           <button class="btn btn-sm" @click="retry(index)">{{ t('comics.readerRetry') }}</button>
@@ -1343,8 +1346,8 @@ onBeforeUnmount(() => {
     </aside>
 
     <!-- AI 翻译 / AI 全彩悬浮小面板 -->
-    <aside v-if="aiPanelOpen && hasAiFeature" class="reader-mode-panel ai-panel" @click.stop>
-      <div class="toc-head">
+    <aside v-if="aiPanelOpen && hasAiFeature" class="reader-mode ai-panel" @click.stop>
+      <div class="rm-head">
         <span>AI 增强</span>
         <button class="icon-btn" aria-label="关闭" @click="aiPanelOpen = false; showBars(true)">
           <svg viewBox="0 0 24 24" width="16" height="16"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
@@ -1761,6 +1764,7 @@ onBeforeUnmount(() => {
 @media (prefers-reduced-transparency: reduce) {
   .reader-mode { background: var(--card); }
 }
+.ai-panel { width: min(320px, calc(100% - 24px)); }
 .rm-head {
   display: flex; align-items: center; justify-content: space-between;
   font-size: var(--fs-base); font-weight: 600;
