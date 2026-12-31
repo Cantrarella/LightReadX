@@ -10,6 +10,7 @@ const props = defineProps<{
   page?: WnacgMtrPage
   lang: 'sc' | 'tw'
   visible: boolean
+  scale?: number
 }>()
 
 const rootEl = ref<HTMLElement | null>(null)
@@ -51,17 +52,18 @@ function buildMaskPath(b: WnacgMtrBox, W: number, H: number): string {
     .join('')
 }
 
-function estimateFontSize(text: string, w: number, h: number): number {
+function estimateFontSize(text: string, w: number, h: number, scale: number): number {
   const len = Math.max(1, text.replace(/\s+/g, '').length)
   const area = Math.max(1, w * h)
-  const raw = Math.sqrt((area * 0.62) / len)
-  return Math.max(9, Math.min(32, Math.min(raw, Math.min(w, h) * 0.85)))
+  const raw = Math.sqrt((area * 0.85) / len) * scale
+  return Math.max(11, Math.min(44, Math.min(raw, Math.min(w, h) * 0.92)))
 }
 
 const bubbles = computed<RenderedBubble[]>(() => {
   if (!props.visible || !props.page?.boxes?.length) return []
   const { width: W, height: H } = boxRect.value
   if (W < 8 || H < 8) return []
+  const scale = Math.max(0.75, Math.min(1.6, props.scale ?? 1.15))
   const out: RenderedBubble[] = []
   props.page.boxes.forEach((b, idx) => {
     if (b.skip) return
@@ -96,7 +98,7 @@ const bubbles = computed<RenderedBubble[]>(() => {
       y,
       w,
       h,
-      fontSize: estimateFontSize(text, w, h),
+      fontSize: estimateFontSize(text, w, h, scale),
     })
   })
   return out
@@ -155,7 +157,7 @@ function fitTextBoxes() {
   })
 }
 
-watch([() => props.visible, () => props.page, () => props.lang], () => {
+watch([() => props.visible, () => props.page, () => props.lang, () => props.scale], () => {
   if (!props.visible) return
   void nextTick(() => {
     measure()

@@ -45,7 +45,8 @@ export interface WnacgAiStatus {
 }
 
 const STYLE_LABELS: Record<string, string> = {
-  default: '默认',
+  default: '厚涂',
+  lighting: '光影',
   cel: '赛璐璐',
   anime: '动漫',
   impasto: '厚涂',

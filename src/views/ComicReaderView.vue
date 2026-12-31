@@ -312,19 +312,21 @@ function toggleReaderMode() {
 
 // ---- 绅士漫画 AI 翻译 / AI 全彩成品开关 (每次进章默认关闭，按需开启) ----
 const AI_PREF_KEY = 'lightread.comicAiPref.v1'
-function readAiPref(): { lang: 'sc' | 'tw'; style: string } {
+function readAiPref(): { lang: 'sc' | 'tw'; style: string; scale: number } {
   try {
     const raw = JSON.parse(localStorage.getItem(AI_PREF_KEY) || '{}')
+    const sc = Number(raw?.scale)
     return {
       lang: raw?.lang === 'tw' ? 'tw' : 'sc',
       style: typeof raw?.style === 'string' && raw.style ? raw.style : 'default',
+      scale: Number.isFinite(sc) && sc >= 0.8 && sc <= 1.6 ? sc : 1.15,
     }
   } catch {
-    return { lang: 'sc', style: 'default' }
+    return { lang: 'sc', style: 'default', scale: 1.15 }
   }
 }
-function saveAiPref(lang: 'sc' | 'tw', style: string) {
-  try { localStorage.setItem(AI_PREF_KEY, JSON.stringify({ lang, style })) } catch { /* 忽略 */ }
+function saveAiPref(lang: 'sc' | 'tw', style: string, scale: number) {
+  try { localStorage.setItem(AI_PREF_KEY, JSON.stringify({ lang, style, scale })) } catch { /* 忽略 */ }
 }
 
 const initAiPref = readAiPref()
@@ -332,6 +334,7 @@ const aiPanelOpen = ref(false)
 const aiStatus = ref<WnacgAiStatus | null>(null)
 const aiTransOn = ref(false)
 const aiTransLang = ref<'sc' | 'tw'>(initAiPref.lang)
+const aiTransScale = ref<number>(initAiPref.scale)
 const aiTransLoading = ref(false)
 const aiTransPages = ref<Record<string, WnacgMtrPage>>({})
 const aiColorOn = ref(false)
@@ -342,6 +345,10 @@ let aiProbeSeq = 0
 
 const hasAiFeature = computed(() => !!(aiStatus.value?.hasTranslation || aiStatus.value?.hasColor))
 const aiActive = computed(() => aiTransOn.value || aiColorOn.value)
+const currentAiColorLabel = computed(() => {
+  const found = aiStatus.value?.colorStyles.find(s => s.key === aiColorStyle.value)
+  return found?.label || aiStatus.value?.colorStyles[0]?.label || '厚涂'
+})
 
 function toggleAiPanel() {
   aiPanelOpen.value = !aiPanelOpen.value
@@ -452,7 +459,12 @@ async function setAiTranslation(on: boolean) {
 
 function setAiTransLang(lang: 'sc' | 'tw') {
   aiTransLang.value = lang
-  saveAiPref(lang, aiColorStyle.value)
+  saveAiPref(lang, aiColorStyle.value, aiTransScale.value)
+}
+
+function setAiTransScale(scale: number) {
+  aiTransScale.value = scale
+  saveAiPref(aiTransLang.value, aiColorStyle.value, scale)
 }
 
 async function ensureAiColorMap(style: string): Promise<boolean> {
@@ -494,7 +506,7 @@ async function setAiColor(on: boolean) {
 
 async function selectAiColorStyle(style: string) {
   aiColorStyle.value = style
-  saveAiPref(aiTransLang.value, style)
+  saveAiPref(aiTransLang.value, style, aiTransScale.value)
   if (!aiColorOn.value) return
   const ok = await ensureAiColorMap(style)
   if (ok) reloadRenderedPages()
@@ -1188,6 +1200,7 @@ onBeforeUnmount(() => {
                   v-if="aiTransOn"
                   :page="translationForPage(p)"
                   :lang="aiTransLang"
+                  :scale="aiTransScale"
                   :visible="aiTransOn"
                 />
               </template>
@@ -1217,6 +1230,7 @@ onBeforeUnmount(() => {
             v-if="aiTransOn"
             :page="translationForPage(index)"
             :lang="aiTransLang"
+            :scale="aiTransScale"
             :visible="aiTransOn"
           />
         </template>
@@ -1375,13 +1389,18 @@ onBeforeUnmount(() => {
           <button :class="{ active: aiTransLang === 'sc' }" @click="setAiTransLang('sc')">简体中文</button>
           <button :class="{ active: aiTransLang === 'tw' }" @click="setAiTransLang('tw')">繁體中文</button>
         </div>
+        <div v-if="aiTransOn" class="rm-segmented">
+          <button :class="{ active: aiTransScale === 0.95 }" @click="setAiTransScale(0.95)">字号 · 小</button>
+          <button :class="{ active: aiTransScale === 1.15 }" @click="setAiTransScale(1.15)">字号 · 中</button>
+          <button :class="{ active: aiTransScale === 1.38 }" @click="setAiTransScale(1.38)">字号 · 大</button>
+        </div>
       </div>
 
       <div v-if="aiStatus?.hasColor" class="rm-section">
         <label class="rm-toggle">
           <span class="rm-toggle-text">
             <span>AI 全彩</span>
-            <span class="rm-desc">{{ aiColorLoading ? '正在加载彩图…' : '切换为已上色的全彩版本' }}</span>
+            <span class="rm-desc">{{ aiColorLoading ? '正在加载彩图…' : `已上色全彩版本 · 当前：${currentAiColorLabel}` }}</span>
           </span>
           <span class="rm-switch">
             <input
