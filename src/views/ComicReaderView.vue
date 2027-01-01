@@ -576,7 +576,20 @@ function onPointerUp() {
 }
 
 /** 单页模式点左右半屏翻页 (放大后不响应, 免得和拖拽抢); 从右到左时点左侧翻下一页 */
+const anyPanelOpen = () => tocOpen.value || readerModeOpen.value || aiPanelOpen.value || ambientPanel.value
+function closeAllPanels() {
+  tocOpen.value = false
+  readerModeOpen.value = false
+  aiPanelOpen.value = false
+  ambientPanel.value = false
+  showBars(true)
+}
+
 function onStageClick(event: MouseEvent) {
+  if (anyPanelOpen()) {
+    closeAllPanels()
+    return
+  }
   if (mode.value !== 'single' || zoom.value > 1) return
   const box = (event.currentTarget as HTMLElement).getBoundingClientRect()
   const onLeft = event.clientX - box.left < box.width / 2
@@ -1028,8 +1041,7 @@ function onKey(event: KeyboardEvent) {
   const rtl = settings.comicReader.direction === 'rtl'
   switch (event.key) {
     case 'Escape':
-      if (aiPanelOpen.value) { aiPanelOpen.value = false; break }
-      if (tocOpen.value) { tocOpen.value = false; break }
+      if (anyPanelOpen()) { closeAllPanels(); break }
       exit()
       break
     case 'ArrowRight': goPage(rtl ? -1 : 1); break
@@ -1242,7 +1254,7 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- 长条 -->
-    <div v-else ref="scrollEl" class="long-strip" :class="{ 'bars-open': barsVisible }" @scroll.passive="onScroll" @wheel="onLongWheel">
+    <div v-else ref="scrollEl" class="long-strip" :class="{ 'bars-open': barsVisible }" @scroll.passive="onScroll" @wheel="onLongWheel" @click="anyPanelOpen() && closeAllPanels()">
       <div
         v-for="(page, index) in pages"
         :key="page.id || index"
@@ -1313,7 +1325,7 @@ onBeforeUnmount(() => {
     </button>
 
     <!-- 章节目录 -->
-    <aside v-if="tocOpen" class="toc">
+    <aside v-if="tocOpen" class="toc" @click.stop>
       <div class="toc-head">
         <span>{{ t('comics.readerToc') }}</span>
         <button class="icon-btn" @click="toggleToc">
@@ -1338,7 +1350,7 @@ onBeforeUnmount(() => {
     <AmbientPanel v-if="ambientPanel" @close="ambientPanel = false; showBars(true)" />
 
     <!-- 阅读模式面板 (漫画专属) -->
-    <aside v-if="readerModeOpen" class="reader-mode" role="dialog" :aria-label="t('comics.readerMode')">
+    <aside v-if="readerModeOpen" class="reader-mode" role="dialog" :aria-label="t('comics.readerMode')" @click.stop>
       <div class="rm-head">
         <strong>{{ t('comics.readerMode') }}</strong>
         <button class="icon-btn" @click="readerModeOpen = false; showBars(true)">
