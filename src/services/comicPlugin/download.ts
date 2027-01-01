@@ -269,12 +269,13 @@ export async function downloadChapterAsCbz(
         }
         let bytes: Uint8Array | undefined
         let lastError: unknown
+        const pageUrl = targetUrls[index]
+        const origUrl = pages[index].url
         // 单页自动重试 (指数退避), 超过次数才记失败
         for (let attempt = 0; attempt <= maxRetries; attempt++) {
           if (group.has(key) || isDownloadPaused(key)) return
           if (attempt > 0) await backoff(attempt - 1)
           try {
-            const pageUrl = targetUrls[index]
             const rawBytes = await host!.callBytes(
               'fetchImageBytes',
               { url: pageUrl, taskGroupKey: key },
@@ -286,6 +287,20 @@ export async function downloadChapterAsCbz(
           } catch (err) {
             lastError = err
             if (attempt === maxRetries) break
+          }
+        }
+        // AI 全彩单页若遇 403/404 不可达，自动回退该页原图，避免单页缺图拖垮整话下载
+        if (!bytes?.length && pageUrl !== origUrl && !group.has(key) && !isDownloadPaused(key)) {
+          const msg = String((lastError as Error)?.message ?? lastError ?? '')
+          if (/\b(403|404)\b/.test(msg)) {
+            try {
+              const rawBytes = await host!.callBytes(
+                'fetchImageBytes',
+                { url: origUrl, taskGroupKey: key },
+                { timeoutMs: 60_000 },
+              )
+              if (rawBytes?.length) bytes = await maybeDescrambleJmImage(rawBytes, origUrl)
+            } catch { /* 回退仍失败时保留原错误 */ }
           }
         }
         if (bytes?.length) {

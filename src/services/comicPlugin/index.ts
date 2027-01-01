@@ -10,7 +10,7 @@ import { createComicPluginHost, type ComicPluginHost, type HostOptions } from '.
 import { normalizeChapter, normalizeDetail, normalizeSearch, type NormalizedChapter, type NormalizedDetail, type NormalizedSearch } from './normalize'
 import * as registry from './registry'
 import { adaptWnacgFavoriteHtml, needsWnacgFavCompat } from './wnacgCompat'
-import { isWnacgPlugin } from './wnacgAi'
+import { isWnacgPlugin, readWnacgSessionContext } from './wnacgAi'
 import { startWnacgFavoriteWorkflow } from './wnacgFavorite'
 import type {
   ComicChapterResult,
@@ -83,12 +83,34 @@ export async function openPlugin(uuid: string, opts: OpenOptions = {}): Promise<
   if (!plugin.enabled) throw new Error(t('comics.sourceDisabled', { name: plugin.name }))
   const baseRequest = opts.request ?? defaultPluginRequest
   const wnacgCompat = needsWnacgFavCompat(plugin.code)
-  const request: HostOptions['request'] = wnacgCompat
+  const isWnacg = isWnacgPlugin(uuid)
+  const request: HostOptions['request'] = (wnacgCompat || isWnacg)
     ? async init => {
-        const res = await baseRequest(init)
-        if (res.ok && res.body?.length && /users-users_fav/i.test(res.url || init.url)) {
+        let reqInit = init
+        // 绅士漫画插件 fetchImageBytes 未携带 Referer / 同源 Cookie，AI 全彩图与部分防盗链节点会直接返 403
+        if (isWnacg && (!init.method || init.method.toUpperCase() === 'GET')) {
+          const headers = { ...(init.headers ?? {}) }
+          const hasHeader = (name: string) => Object.keys(headers).some(k => k.toLowerCase() === name)
+          const { baseUrl, cookie } = readWnacgSessionContext(uuid)
+          let changed = false
+          if (!hasHeader('referer') && baseUrl) {
+            headers.Referer = `${baseUrl}/`
+            changed = true
+          }
+          if (!hasHeader('cookie') && cookie && baseUrl) {
+            try {
+              if (new URL(init.url).origin === new URL(baseUrl).origin) {
+                headers.Cookie = cookie
+                changed = true
+              }
+            } catch { /* 忽略非法 URL */ }
+          }
+          if (changed) reqInit = { ...init, headers }
+        }
+        const res = await baseRequest(reqInit)
+        if (wnacgCompat && res.ok && res.body?.length && /users-users_fav/i.test(res.url || reqInit.url)) {
           const text = new TextDecoder().decode(res.body)
-          const adapted = adaptWnacgFavoriteHtml(res.url || init.url, text)
+          const adapted = adaptWnacgFavoriteHtml(res.url || reqInit.url, text)
           if (adapted !== text) {
             return { ...res, body: new TextEncoder().encode(adapted) }
           }
