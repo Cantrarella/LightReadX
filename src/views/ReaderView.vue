@@ -2214,12 +2214,10 @@ function onSectionLoad(e: CustomEvent) {
       if (sel && !sel.isCollapsed && sel.toString().trim()) updateSelection()
     }, 300)
   })
-  // 点击正文时收起目录等侧栏和浮层; 若这一下是为了收面板, 不再触发翻页
+  // 点击正文时收起全部侧栏和浮层（含听书、背景音、阅读模式、跳转、点睛）; 若这一下是为了收面板, 不再触发翻页
   doc.addEventListener('mousedown', () => {
-    overlayDismissed = panel.value !== 'none' || settingsOpen.value || !!activeAnnotation.value
-    panel.value = 'none'
-    settingsOpen.value = false
-    activeAnnotation.value = null
+    overlayDismissed = anyOverlayOpen()
+    if (overlayDismissed) closeOverlays()
   })
   doc.addEventListener('click', (e: MouseEvent) => {
     // 触屏轻点已在 touchend 处理过, 吞掉其后的合成 click
@@ -3235,7 +3233,7 @@ onBeforeUnmount(() => {
     <!-- 正文 -->
     <!-- 正文 iframe 的配色方案与外层不一致时, 浏览器给 iframe 画不透明底 (夜读摸鱼时正文后一整块黑, 2026-11-08 Win10 第 2 轮);
          外层跟随正文主题, 两边一致才保持透明 -->
-    <div ref="container" class="content" :style="{ colorScheme: readerDark ? 'dark' : 'light' }" />
+    <div ref="container" class="content" :style="{ colorScheme: readerDark ? 'dark' : 'light' }" @mousedown="anyOverlayOpen() && closeOverlays()" />
 
     <div v-if="loading" class="state">{{ t('reader.opening') }}</div>
     <div v-if="error" class="state">

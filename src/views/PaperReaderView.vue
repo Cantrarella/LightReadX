@@ -1843,6 +1843,9 @@ function boundaryAt(page: number, clientX: number, clientY: number, clampToPage 
 }
 
 function onScrollerPointerDown(e: PointerEvent) {
+  if (ttsPanel.value) ttsPanel.value = false
+  closeToolbarPopovers()
+  shortcutsOpen.value = false
   if (!pdm) return
   if (e.button === 1 || e.button === 2) {
     const viewport = e.currentTarget as HTMLElement | null
