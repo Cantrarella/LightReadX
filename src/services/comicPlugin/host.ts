@@ -148,13 +148,29 @@ export async function createComicPluginHost(options: HostOptions): Promise<Comic
       for (const k of toRemove) localStorage.removeItem(k)
     } catch { /* 非浏览器环境或受限上下文忽略 */ }
   }
+  /** 章节图片列表含短时效 ?verify= 签名，禁止持久化到 localStorage，避免跨天/超时后返回 403 */
+  const isEphemeralCacheKey = (key: unknown) => /^wnacg\.(chapter|item)\./i.test(String(key ?? ''))
   const cacheGetValue = (key: unknown, def?: unknown) => {
-    const raw = cacheRead(cachePrefix + String(key))
+    const k = String(key)
+    if (isEphemeralCacheKey(k)) {
+      // 顺手清掉旧版本已写入 localStorage 的过期章节缓存
+      cacheRemove(cachePrefix + k)
+      const mem = memoryCache.get(cachePrefix + k)
+      if (mem == null) return def ?? ''
+      try { return JSON.parse(mem) } catch { return mem }
+    }
+    const raw = cacheRead(cachePrefix + k)
     if (raw == null) return def ?? ''
     try { return JSON.parse(raw) } catch { return raw }
   }
   const cacheSetValue = (key: unknown, value: unknown) => {
-    cacheWrite(cachePrefix + String(key), JSON.stringify(value ?? null))
+    const k = String(key)
+    const serialized = JSON.stringify(value ?? null)
+    if (isEphemeralCacheKey(k)) {
+      memoryCache.set(cachePrefix + k, serialized)
+      return
+    }
+    cacheWrite(cachePrefix + k, serialized)
   }
 
   /** Breeze kit 有两种配置读取写法: 老插件直接 JSON.parse 原值, 新插件期待 {ok,value} 包装 */
