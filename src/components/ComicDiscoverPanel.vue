@@ -30,7 +30,6 @@ const props = defineProps<{
   favoritingComicId?: string
   downloadedComicIds?: string[]
   activeComicIds?: string[]
-  favoritedComicIds?: string[]
   supportsFavorite?: boolean
 }>()
 const emit = defineEmits<{
@@ -38,7 +37,6 @@ const emit = defineEmits<{
   (e: 'openSearch', payload: { keyword: string }): void
   (e: 'quickDownload', payload: { comicId: string; title?: string; cover?: string }): void
   (e: 'quickFavorite', payload: { comicId: string; title?: string; favorited: boolean }): void
-  (e: 'syncFavorites', comicIds: string[]): void
 }>()
 const router = useRouter()
 const plugin = computed(() => getPlugin(props.uuid))
@@ -435,11 +433,6 @@ async function fetchScenePage(page: number, seq = requestSeq) {
   sceneMax.value = result.hasReachedMax || result.items.length === 0
   loadMoreFailed.value = false
   sceneExtern.value = result.extern
-  // 云端收藏 tab 加载后，把已收藏漫画 ID 同步给父视图用于徽章展示
-  if (!overlay.value && activeTab.value.startsWith('cloudFavorite')) {
-    const ids = sceneItems.value.map(comicIdOf).filter(Boolean)
-    if (ids.length) emit('syncFavorites', ids)
-  }
 }
 
 async function loadMore() {
@@ -548,9 +541,9 @@ function isQuickFavoriting(item: DiscoverItem): boolean {
   return !!id && props.favoritingComicId === id
 }
 
-function isComicFavorited(item: DiscoverItem): boolean {
-  const id = comicIdOf(item)
-  return !!id && !!props.favoritedComicIds?.includes(id)
+function isComicFavorited(_item: DiscoverItem): boolean {
+  // 仅在「云端收藏」页明确为已收藏（允许快捷取消收藏），普通浏览列表不再显示不准确的常驻星标
+  return !overlay.value && activeTab.value.startsWith('cloudFavorite')
 }
 
 function quickFavoriteItem(item: DiscoverItem) {

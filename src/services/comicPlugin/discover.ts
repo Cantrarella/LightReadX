@@ -416,48 +416,6 @@ export function comicIdOf(item: DiscoverItem): string {
   return item.id
 }
 
-/**
- * 后台静默同步当前漫画源的云收藏 ID 列表（仅拉取前 maxPages 页，未登录或插件不支持时静默返回空数组）。
- * 用于在进入漫画源/登录后立即在列表封面右上角标记已收藏状态，避免对已收藏漫画重复触发「新建/加入收藏」。
- */
-export async function syncCloudFavoriteIds(uuid: string, maxPages = 6): Promise<string[]> {
-  try {
-    return await withPlugin(uuid, async host => {
-      if (!host.hasFn('getPluginCloudFavoritePagesBundle')) return []
-      const bundle = await host.call('getPluginCloudFavoritePagesBundle', {}, { timeoutMs: 20_000 })
-      const tabs = arr(obj(obj(bundle).data).tabs)
-      const firstSceneTab = tabs
-        .map(raw => normalizeScene(obj(raw).scene))
-        .find((s): s is ComicListScene => !!s)
-      if (!firstSceneTab) return []
-      const req = firstSceneTab.body.request
-      if (!req?.fnPath || !host.hasFn(req.fnPath)) return []
-      const ids = new Set<string>()
-      let extern: Record<string, unknown> = { ...(req.extern ?? {}) }
-      for (let page = 1; page <= maxPages; page++) {
-        const raw = await host.call(req.fnPath, {
-          page,
-          ...(req.core ?? {}),
-          extern,
-        }, { timeoutMs: 25_000 })
-        const root = obj(raw)
-        const data = obj(root.data)
-        const items = arr(data.items ?? root.items).map(normalizeItem)
-        let added = 0
-        for (const item of items) {
-          const id = comicIdOf(item)
-          if (id && !ids.has(id)) { ids.add(id); added++ }
-        }
-        extern = { ...extern, ...obj(root.extern) }
-        if (slotHasReachedMax(data) || items.length === 0 || added === 0) break
-      }
-      return [...ids]
-    })
-  } catch {
-    return []
-  }
-}
-
 export function asSearchItem(item: DiscoverItem): ComicSearchItem {
   return { id: item.id, title: item.title, subtitle: item.subtitle, cover: { url: item.cover } }
 }

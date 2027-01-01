@@ -17,7 +17,6 @@ import {
   type FavoriteWorkflowSession,
 } from '../services/comicPlugin'
 import { clearSourceSession, getSourceSession, saveSourceSession } from '../services/comicPlugin/sourceSession'
-import { syncCloudFavoriteIds } from '../services/comicPlugin/discover'
 import { useComicCovers } from '../composables/useComicCovers'
 import { cancel as cancelTask, downloadState, enqueue, findTask, initDownloads, matchesDownloadedBook, resume } from '../services/comicPlugin/downloadCenter'
 import { isWnacgPlugin, probeWnacgAiStatus, resolveWnacgAid, type WnacgAiStatus } from '../services/comicPlugin/wnacgAi'
@@ -94,8 +93,6 @@ const searchCardMenu = ref<{ x: number; y: number; item: ComicSearchItem } | nul
 const sourceSupportsFavorite = ref(false)
 const detailSupportsFavorite = ref(false)
 const detailFavorited = ref(false)
-const favoritedComicIds = ref<string[]>([])
-const favLocalMutations = new Map<string, boolean>()
 const favoriteBusy = ref(false)
 const favoritingComicId = ref('')
 let activeFavoriteSession: FavoriteWorkflowSession | null = null
@@ -109,21 +106,6 @@ const favoriteModal = ref<{
   submitting: boolean
 } | null>(null)
 
-const FAVORITE_CACHE_PREFIX = 'lightread.comicFavorites.v1.'
-function readCachedFavorites(targetUuid: string): string[] {
-  if (!targetUuid) return []
-  try {
-    const raw = JSON.parse(localStorage.getItem(FAVORITE_CACHE_PREFIX + targetUuid) ?? '[]')
-    return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string' && !!x) : []
-  } catch {
-    return []
-  }
-}
-function writeCachedFavorites(targetUuid: string, ids: string[]) {
-  if (!targetUuid) return
-  try { localStorage.setItem(FAVORITE_CACHE_PREFIX + targetUuid, JSON.stringify(ids)) } catch { /* 忽略 */ }
-}
-
 const canFavorite = computed(() => detailSupportsFavorite.value || sourceSupportsFavorite.value)
 const isDetailDownloaded = computed(() => {
   if (!comicId.value) return false
@@ -132,54 +114,14 @@ const isDetailDownloaded = computed(() => {
 
 function markComicFavorited(id: string, value: boolean) {
   if (!id) return
-  favLocalMutations.set(id, value)
-  const set = new Set(favoritedComicIds.value)
-  if (value) set.add(id)
-  else set.delete(id)
-  favoritedComicIds.value = [...set]
-  writeCachedFavorites(uuid.value, favoritedComicIds.value)
   if (id === comicId.value) detailFavorited.value = value
-}
-
-function mergeFavoritedIds(ids: string[]) {
-  if (!ids.length) return
-  const set = new Set(favoritedComicIds.value)
-  let changed = false
-  for (const id of ids) {
-    if (id && !set.has(id) && favLocalMutations.get(id) !== false) { set.add(id); changed = true }
-  }
-  if (changed) {
-    favoritedComicIds.value = [...set]
-    writeCachedFavorites(uuid.value, favoritedComicIds.value)
-    if (comicId.value && set.has(comicId.value)) detailFavorited.value = true
-  }
 }
 
 async function probeFavoriteSupport(targetUuid: string) {
   if (!targetUuid) { sourceSupportsFavorite.value = false; return }
-  favLocalMutations.clear()
-  // 先读本地缓存让封面角标瞬时显示，再在后台静默向漫画源同步云收藏 ID
-  const cached = readCachedFavorites(targetUuid)
-  if (cached.length && targetUuid === uuid.value) {
-    favoritedComicIds.value = cached
-  }
   const ok = await supportsFavorite(targetUuid)
   if (targetUuid !== uuid.value) return
   sourceSupportsFavorite.value = ok
-  if (!ok) return
-  const remoteIds = await syncCloudFavoriteIds(targetUuid)
-  if (targetUuid !== uuid.value) return
-  if (remoteIds.length) {
-    // 合并前 6 页远端结果与本地历史缓存，再覆盖探测期间用户的手动收藏/取消操作
-    const merged = new Set([...favoritedComicIds.value, ...remoteIds])
-    for (const [id, fav] of favLocalMutations) {
-      if (fav) merged.add(id)
-      else merged.delete(id)
-    }
-    favoritedComicIds.value = [...merged]
-    writeCachedFavorites(targetUuid, favoritedComicIds.value)
-    if (comicId.value) detailFavorited.value = merged.has(comicId.value)
-  }
 }
 
 function closeFavoriteModal(notifyCancel = true, force = false) {
@@ -512,7 +454,7 @@ async function openDetail(item: ComicSearchItem) {
   metadata.value = []
   recommend.value = []
   stats.views = stats.likes = stats.comments = 0
-  detailFavorited.value = favoritedComicIds.value.includes(item.id)
+  detailFavorited.value = false
   detailSupportsFavorite.value = sourceSupportsFavorite.value
   detailAiStatus.value = null
   dlAiColor.value = false
@@ -544,12 +486,11 @@ async function openDetail(item: ComicSearchItem) {
     stats.views = result.totalViews
     stats.likes = result.totalLikes
     stats.comments = result.totalComments
-    detailFavorited.value = result.favorited || favoritedComicIds.value.includes(item.id)
+    detailFavorited.value = Boolean(result.favorited)
     if (typeof result.supportsFavorite === 'boolean') {
       detailSupportsFavorite.value = result.supportsFavorite
       sourceSupportsFavorite.value = result.supportsFavorite
     }
-    if (result.favorited) markComicFavorited(item.id, true)
     // 从列表 / 云收藏点进来时卡片可能没带封面, 详情的 cover.url 才是准的
     const infoCover = coverUrl(result.info?.cover) || coverUrl(item.cover)
     if (infoCover && !covers[item.id]) {
@@ -900,7 +841,6 @@ watch(uuid, () => {
   keyword.value = ''
   items.value = []
   paging.value = undefined
-  favoritedComicIds.value = []
   detailFavorited.value = false
   detailSupportsFavorite.value = false
   sourceSupportsFavorite.value = false
@@ -1112,10 +1052,9 @@ function openReader(chapter: ComicChapter) {
         :favoriting-comic-id="favoritingComicId"
         :downloaded-comic-ids="downloadedComicIds"
         :active-comic-ids="activeComicIds"
-        :favorited-comic-ids="favoritedComicIds"
         :supports-favorite="sourceSupportsFavorite"
         @open-comic="onPanelComic" @open-search="onPanelSearch" @quick-download="quickDownloadComic"
-        @quick-favorite="onQuickFavorite" @sync-favorites="mergeFavoritedIds"
+        @quick-favorite="onQuickFavorite"
       />
     </div>
 
@@ -1138,10 +1077,10 @@ function openReader(chapter: ComicChapter) {
           :favoriting="favoritingComicId === item.id"
           :is-active="activeComicIds.includes(item.id)"
           :is-done="downloadedComicIds.includes(item.id)"
-          :is-favorited="favoritedComicIds.includes(item.id)"
+          :is-favorited="false"
           @open="openDetail(item)"
           @quick-download="quickDownloadComic({ comicId: item.id, title: item.title, cover: coverUrl(item.cover) })"
-          @quick-favorite="onQuickFavorite({ comicId: item.id, title: item.title, favorited: favoritedComicIds.includes(item.id) })"
+          @quick-favorite="onQuickFavorite({ comicId: item.id, title: item.title, favorited: false })"
           @contextmenu="openSearchCardMenu($event, item)"
         />
       </div>
@@ -1349,10 +1288,10 @@ function openReader(chapter: ComicChapter) {
             v-if="sourceSupportsFavorite"
             type="button"
             class="card-context-item"
-            @click="onQuickFavorite({ comicId: searchCardMenu.item.id, title: searchCardMenu.item.title, favorited: favoritedComicIds.includes(searchCardMenu.item.id) })"
+            @click="onQuickFavorite({ comicId: searchCardMenu.item.id, title: searchCardMenu.item.title, favorited: false })"
           >
-            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path :fill="favoritedComicIds.includes(searchCardMenu.item.id) ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M12 3l2.7 5.5 6.1.9-4.4 4.3 1 6.1L12 16.9 6.6 19.8l1-6.1-4.4-4.3 6.1-.9L12 3z"/></svg>
-            {{ favoritedComicIds.includes(searchCardMenu.item.id) ? t('comics.unfavoriteCloud') : t('comics.favoriteCloud') }}
+            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M12 3l2.7 5.5 6.1.9-4.4 4.3 1 6.1L12 16.9 6.6 19.8l1-6.1-4.4-4.3 6.1-.9L12 3z"/></svg>
+            {{ t('comics.favoriteCloud') }}
           </button>
           <button type="button" class="card-context-item" @click="openDetail(searchCardMenu.item); closeSearchCardMenu()">
             <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 10v6M12 7h.01"/></svg>
