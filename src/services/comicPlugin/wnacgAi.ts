@@ -98,7 +98,7 @@ function readCachedString(uuid: string, key: string): string {
   }
 }
 
-function readSessionContext(uuid: string): { baseUrl: string; cookie: string; ua: string } {
+export function readWnacgSessionContext(uuid: string): { baseUrl: string; cookie: string; ua: string } {
   const cfg = registry.getPluginConfig(uuid)
   const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
   const pickUrl = (...candidates: string[]) => {
@@ -130,7 +130,7 @@ function normalizeUrl(raw: string, baseUrl: string): string {
 }
 
 async function fetchWnacgJson(uuid: string, pathAndQuery: string, timeoutMs = 15_000): Promise<Record<string, unknown> | null> {
-  const { baseUrl, cookie, ua } = readSessionContext(uuid)
+  const { baseUrl, cookie, ua } = readWnacgSessionContext(uuid)
   const url = `${baseUrl}${pathAndQuery}`
   const headers: Record<string, string> = {
     accept: 'application/json, text/plain, */*',
@@ -235,7 +235,7 @@ export async function fetchWnacgTranslation(uuid: string, aid: string): Promise<
 
 /** 拉取指定风格的 AI 全彩逐页 WebP 映射（pageKey -> 完整 URL） */
 export async function fetchWnacgColorMap(uuid: string, aid: string, style: string): Promise<Record<string, string>> {
-  const { baseUrl } = readSessionContext(uuid)
+  const { baseUrl } = readWnacgSessionContext(uuid)
   const data = await fetchWnacgJson(
     uuid,
     `/index.php?ctl=photos&act=mcolor_result&aid=${encodeURIComponent(aid)}&style=${encodeURIComponent(style || 'default')}`,

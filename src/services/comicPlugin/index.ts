@@ -10,6 +10,8 @@ import { createComicPluginHost, type ComicPluginHost, type HostOptions } from '.
 import { normalizeChapter, normalizeDetail, normalizeSearch, type NormalizedChapter, type NormalizedDetail, type NormalizedSearch } from './normalize'
 import * as registry from './registry'
 import { adaptWnacgFavoriteHtml, needsWnacgFavCompat } from './wnacgCompat'
+import { isWnacgPlugin } from './wnacgAi'
+import { startWnacgFavoriteWorkflow } from './wnacgFavorite'
 import type {
   ComicChapterResult,
   ComicDetailResult,
@@ -225,6 +227,9 @@ export async function startFavoriteWorkflow(
   uuid: string,
   payload: { comicId: string; action: FavoriteActionType; extern?: Record<string, unknown> },
 ): Promise<FavoriteWorkflowSession> {
+  if (isWnacgPlugin(uuid) && (payload.action === 'add' || payload.action === 'move' || payload.action === 'removeAll')) {
+    return startWnacgFavoriteWorkflow(uuid, payload)
+  }
   const host = await openPlugin(uuid)
   let disposed = false
   const dispose = () => {
