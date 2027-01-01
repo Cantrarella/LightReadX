@@ -28,7 +28,7 @@ import { clearAllSourceSessions } from '../services/comicPlugin/sourceSession'
 import { clearAllComicCoverMemory, getComicCoverMemoryCount } from '../composables/useComicCovers'
 import { clearReflowCache, reflowCacheStats } from '../services/pdfReflow/cache'
 import { chapterCacheStats, clearAllChapterCache } from '../services/legado/chapterCache'
-import { clearFinished, downloadState, initDownloads } from '../services/comicPlugin/downloadCenter'
+import { clearFinished, downloadState, initDownloads, taskCacheKey } from '../services/comicPlugin/downloadCenter'
 import { errorText } from '../services/errorText'
 import {
   CURRENT_VERSION,
@@ -654,7 +654,7 @@ function activeDownloadTaskIds(): Set<string> {
   return new Set(
     downloadState.tasks
       .filter(task => task.status === 'queued' || task.status === 'running' || task.status === 'paused')
-      .map(task => task.id),
+      .map(task => taskCacheKey(task)),
   )
 }
 

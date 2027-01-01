@@ -642,28 +642,41 @@ async function loadPage(index: number, force = false) {
       return
     }
     const targetUrl = effectivePageUrl(index)
-    // 先看本地缓存: 同一话重看不用再走一遍插件抓图（禁漫混淆图用独立缓存前缀避免命中旧版未还原缓存）
-    const cacheKey = parseJmPhotoUrl(targetUrl) ? `jm-clean:${targetUrl}` : targetUrl
-    const cached = await cacheGet(cacheKey)
-    if (!isRequestActive()) return
-    if (cached?.length) {
-      const url = bytesToObjectUrl(cached, targetUrl)
-      urls[index] = url
-      predecodeUrl(url)
-      delete errors[index]
-      evict()
-      return
+    const origUrl = pages.value[index]?.url || targetUrl
+    const fetchOrCached = async (urlToLoad: string): Promise<Uint8Array> => {
+      // 先看本地缓存: 同一话重看不用再走一遍插件抓图（禁漫混淆图用独立缓存前缀避免命中旧版未还原缓存）
+      const cacheKey = parseJmPhotoUrl(urlToLoad) ? `jm-clean:${urlToLoad}` : urlToLoad
+      const cached = await cacheGet(cacheKey)
+      if (!isRequestActive()) return new Uint8Array(0)
+      if (cached?.length) return cached
+      const rawBytes = await activeHost!.callBytes('fetchImageBytes', { url: urlToLoad }, { timeoutMs: 60_000 })
+      if (!isRequestActive()) return new Uint8Array(0)
+      if (!rawBytes?.length) throw new Error('empty')
+      const descrambled = await maybeDescrambleJmImage(rawBytes, urlToLoad)
+      if (!isRequestActive()) return new Uint8Array(0)
+      void cachePut(cacheKey, descrambled)
+      return descrambled
     }
-    const rawBytes = await activeHost!.callBytes('fetchImageBytes', { url: targetUrl }, { timeoutMs: 60_000 })
-    if (!isRequestActive()) return
-    if (!rawBytes?.length) throw new Error('empty')
-    const bytes = await maybeDescrambleJmImage(rawBytes, targetUrl)
-    if (!isRequestActive()) return
-    const url = bytesToObjectUrl(bytes, targetUrl)
+
+    let resolvedUrl = targetUrl
+    let bytes: Uint8Array
+    try {
+      bytes = await fetchOrCached(targetUrl)
+    } catch (err) {
+      // AI 全彩单页遇 403/404 时自动回退该页原图，避免单页缺图导致无法阅读
+      const msg = String((err as Error)?.message ?? err ?? '')
+      if (targetUrl !== origUrl && /\b(403|404)\b/.test(msg) && isRequestActive()) {
+        resolvedUrl = origUrl
+        bytes = await fetchOrCached(origUrl)
+      } else {
+        throw err
+      }
+    }
+    if (!isRequestActive() || !bytes.length) return
+    const url = bytesToObjectUrl(bytes, resolvedUrl)
     urls[index] = url
     predecodeUrl(url)
     delete errors[index]
-    void cachePut(cacheKey, bytes)
     evict()
   } catch {
     if (isRequestActive()) errors[index] = true
@@ -1393,7 +1406,7 @@ onBeforeUnmount(() => {
               role="switch"
               :checked="aiTransOn"
               :disabled="aiTransLoading"
-              @change="setAiTranslation(($event.target as HTMLInputElement).checked)"
+              @change="async e => { const el = e.target as HTMLInputElement; await setAiTranslation(el.checked); el.checked = aiTransOn }"
             />
             <span class="rm-switch-track" aria-hidden="true"></span>
           </span>
@@ -1421,7 +1434,7 @@ onBeforeUnmount(() => {
               role="switch"
               :checked="aiColorOn"
               :disabled="aiColorLoading"
-              @change="setAiColor(($event.target as HTMLInputElement).checked)"
+              @change="async e => { const el = e.target as HTMLInputElement; await setAiColor(el.checked); el.checked = aiColorOn }"
             />
             <span class="rm-switch-track" aria-hidden="true"></span>
           </span>

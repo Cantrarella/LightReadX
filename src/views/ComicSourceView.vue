@@ -95,6 +95,7 @@ const sourceSupportsFavorite = ref(false)
 const detailSupportsFavorite = ref(false)
 const detailFavorited = ref(false)
 const favoritedComicIds = ref<string[]>([])
+const favLocalMutations = new Map<string, boolean>()
 const favoriteBusy = ref(false)
 const favoritingComicId = ref('')
 let activeFavoriteSession: FavoriteWorkflowSession | null = null
@@ -131,6 +132,7 @@ const isDetailDownloaded = computed(() => {
 
 function markComicFavorited(id: string, value: boolean) {
   if (!id) return
+  favLocalMutations.set(id, value)
   const set = new Set(favoritedComicIds.value)
   if (value) set.add(id)
   else set.delete(id)
@@ -144,7 +146,7 @@ function mergeFavoritedIds(ids: string[]) {
   const set = new Set(favoritedComicIds.value)
   let changed = false
   for (const id of ids) {
-    if (id && !set.has(id)) { set.add(id); changed = true }
+    if (id && !set.has(id) && favLocalMutations.get(id) !== false) { set.add(id); changed = true }
   }
   if (changed) {
     favoritedComicIds.value = [...set]
@@ -155,6 +157,7 @@ function mergeFavoritedIds(ids: string[]) {
 
 async function probeFavoriteSupport(targetUuid: string) {
   if (!targetUuid) { sourceSupportsFavorite.value = false; return }
+  favLocalMutations.clear()
   // 先读本地缓存让封面角标瞬时显示，再在后台静默向漫画源同步云收藏 ID
   const cached = readCachedFavorites(targetUuid)
   if (cached.length && targetUuid === uuid.value) {
@@ -167,13 +170,20 @@ async function probeFavoriteSupport(targetUuid: string) {
   const remoteIds = await syncCloudFavoriteIds(targetUuid)
   if (targetUuid !== uuid.value) return
   if (remoteIds.length) {
-    favoritedComicIds.value = remoteIds
-    writeCachedFavorites(targetUuid, remoteIds)
-    if (comicId.value && remoteIds.includes(comicId.value)) detailFavorited.value = true
+    // 合并前 6 页远端结果与本地历史缓存，再覆盖探测期间用户的手动收藏/取消操作
+    const merged = new Set([...favoritedComicIds.value, ...remoteIds])
+    for (const [id, fav] of favLocalMutations) {
+      if (fav) merged.add(id)
+      else merged.delete(id)
+    }
+    favoritedComicIds.value = [...merged]
+    writeCachedFavorites(targetUuid, favoritedComicIds.value)
+    if (comicId.value) detailFavorited.value = merged.has(comicId.value)
   }
 }
 
-function closeFavoriteModal(notifyCancel = true) {
+function closeFavoriteModal(notifyCancel = true, force = false) {
+  if (!force && favoriteModal.value?.submitting) return
   const session = activeFavoriteSession
   activeFavoriteSession = null
   favoriteModal.value = null
@@ -207,7 +217,7 @@ function applyFavoriteOutcome(targetComicId: string, action: FavoriteActionType,
 }
 
 async function runFavoriteAction(targetComicId: string, action: FavoriteActionType, title?: string) {
-  if (!targetComicId || favoriteBusy.value) return
+  if (!targetComicId || favoriteBusy.value || favoriteModal.value?.submitting) return
   closeSearchCardMenu()
   closeFavoriteModal(false)
   favoriteBusy.value = true
@@ -265,13 +275,17 @@ async function submitFavoriteModal(createNew = false) {
         modal.submitting = false
         return
       }
-      activeFavoriteSession = null
-      favoriteModal.value = null
+      if (activeFavoriteSession === session) {
+        activeFavoriteSession = null
+        favoriteModal.value = null
+      }
       session.dispose()
       applyFavoriteOutcome(modal.comicId, modal.action, res, modal.title)
     } catch (e: unknown) {
-      activeFavoriteSession = null
-      favoriteModal.value = null
+      if (activeFavoriteSession === session) {
+        activeFavoriteSession = null
+        favoriteModal.value = null
+      }
       session.dispose()
       if (isUnauthorizedError(e)) {
         toast(t('comics.favoriteLoginRequired'), 'error', 6000, { label: t('comics.goLogin'), run: goSettings })

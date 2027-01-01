@@ -90,20 +90,27 @@ export async function openPlugin(uuid: string, opts: OpenOptions = {}): Promise<
         // 绅士漫画插件 fetchImageBytes 未携带 Referer / 同源 Cookie，AI 全彩图与部分防盗链节点会直接返 403
         if (isWnacg && (!init.method || init.method.toUpperCase() === 'GET')) {
           const headers = { ...(init.headers ?? {}) }
-          const hasHeader = (name: string) => Object.keys(headers).some(k => k.toLowerCase() === name)
+          const headerVal = (name: string) => {
+            const k = Object.keys(headers).find(key => key.toLowerCase() === name)
+            return k ? String(headers[k] ?? '') : ''
+          }
           const { baseUrl, cookie } = readWnacgSessionContext(uuid)
+          let sameOrigin = false
+          let isImageReq = /^image\//i.test(headerVal('accept'))
+          try {
+            const rawUrl = init.url.startsWith('//') ? `https:${init.url}` : init.url
+            const parsed = new URL(rawUrl, baseUrl || 'https://www.wnacg.com')
+            if (baseUrl && parsed.origin === new URL(baseUrl).origin) sameOrigin = true
+            if (/\.(jpe?g|png|webp|gif|avif)$/i.test(parsed.pathname)) isImageReq = true
+          } catch { /* 忽略非法 URL */ }
           let changed = false
-          if (!hasHeader('referer') && baseUrl) {
+          if (!headerVal('referer') && baseUrl && (sameOrigin || isImageReq)) {
             headers.Referer = `${baseUrl}/`
             changed = true
           }
-          if (!hasHeader('cookie') && cookie && baseUrl) {
-            try {
-              if (new URL(init.url).origin === new URL(baseUrl).origin) {
-                headers.Cookie = cookie
-                changed = true
-              }
-            } catch { /* 忽略非法 URL */ }
+          if (!headerVal('cookie') && cookie && sameOrigin) {
+            headers.Cookie = cookie
+            changed = true
           }
           if (changed) reqInit = { ...init, headers }
         }

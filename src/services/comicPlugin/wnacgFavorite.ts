@@ -26,7 +26,7 @@ export interface WnacgFavoriteSession {
 }
 
 const FOLDER_CACHE_TTL = 60_000
-const folderCache = new Map<string, { at: number; baseUrl: string; folders: WnacgFavFolder[] }>()
+const folderCache = new Map<string, { at: number; baseUrl: string; cookie: string; folders: WnacgFavFolder[] }>()
 
 function unauthorizedError(message = '请先登录账号密码'): Error & { code: string } {
   const err = new Error(message) as Error & { code: string }
@@ -165,7 +165,10 @@ async function postForm(uuid: string, path: string, form: Record<string, string>
     raw: true,
     signal: AbortSignal.timeout(timeoutMs),
   })
-  if (res.status === 301 || res.status === 302) throw unauthorizedError()
+  if ([301, 302, 303, 307, 308].includes(res.status)) {
+    const loc = res.headers.get('location') ?? ''
+    if (!loc || /users-login/i.test(loc)) throw unauthorizedError()
+  }
   const text = await res.text()
   if (!res.ok) throw new Error(`表单请求失败 (${res.status})`)
   let parsed: Record<string, unknown> | null = null
@@ -173,7 +176,7 @@ async function postForm(uuid: string, path: string, form: Record<string, string>
     const raw = JSON.parse(text)
     if (raw && typeof raw === 'object') parsed = raw as Record<string, unknown>
   } catch { /* 非 JSON 响应按 HTML 检查 */ }
-  if (parsed && (parsed.ret === false || parsed.ret === 0 || parsed.ret === 'false')) {
+  if (parsed && (parsed.ret === false || parsed.ret === 0 || parsed.ret === 'false' || parsed.ret === '0')) {
     const html = String(parsed.html ?? '')
     if (isLoginHtml(html)) throw unauthorizedError()
     throw new Error(stripTags(html) || '操作失败')
@@ -182,13 +185,24 @@ async function postForm(uuid: string, path: string, form: Record<string, string>
 }
 
 async function loadFolders(uuid: string, forceRefresh = false): Promise<{ baseUrl: string; folders: WnacgFavFolder[] }> {
+  const { baseUrl: curBase, cookie } = readWnacgSessionContext(uuid)
+  if (!cookie) {
+    folderCache.delete(uuid)
+    throw unauthorizedError()
+  }
   const cached = folderCache.get(uuid)
-  if (!forceRefresh && cached && Date.now() - cached.at < FOLDER_CACHE_TTL) {
+  if (
+    !forceRefresh
+    && cached
+    && cached.cookie === cookie
+    && cached.baseUrl === curBase
+    && Date.now() - cached.at < FOLDER_CACHE_TTL
+  ) {
     return { baseUrl: cached.baseUrl, folders: cached.folders }
   }
   const { baseUrl, html } = await fetchHtml(uuid, '/users-users_fav.html')
   const folders = parseWnacgFavFolders(html)
-  folderCache.set(uuid, { at: Date.now(), baseUrl, folders })
+  folderCache.set(uuid, { at: Date.now(), baseUrl, cookie, folders })
   return { baseUrl, folders }
 }
 

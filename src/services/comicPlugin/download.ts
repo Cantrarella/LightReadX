@@ -299,7 +299,11 @@ export async function downloadChapterAsCbz(
                 { url: origUrl, taskGroupKey: key },
                 { timeoutMs: 60_000 },
               )
-              if (rawBytes?.length) bytes = await maybeDescrambleJmImage(rawBytes, origUrl)
+              if (rawBytes?.length) {
+                bytes = await maybeDescrambleJmImage(rawBytes, origUrl)
+                targetUrls[index] = origUrl
+                usedColorCount = Math.max(0, usedColorCount - 1)
+              }
             } catch { /* 回退仍失败时保留原错误 */ }
           }
         }
@@ -328,6 +332,16 @@ export async function downloadChapterAsCbz(
     if (failure) throw new Error(failure)
 
     report('packing', pages.length, pages.length)
+    const detectImageExt = (b: Uint8Array): string | null => {
+      if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'jpg'
+      if (b.length >= 4 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return 'png'
+      if (b.length >= 12 && b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46
+        && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x50 && b[11] === 0x56) return 'webp'
+      if (b.length >= 4 && b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x38) return 'gif'
+      if (b.length >= 12 && b[4] === 0x66 && b[5] === 0x74 && b[6] === 0x79 && b[7] === 0x70
+        && b[8] === 0x61 && b[9] === 0x76 && b[10] === 0x69 && (b[11] === 0x66 || b[11] === 0x73)) return 'avif'
+      return null
+    }
     const entries: Array<{ name: string; bytes: Uint8Array }> = []
     const mtrByIndex: Record<string, WnacgMtrPage> = {}
     let finalIdx = 0
@@ -335,7 +349,14 @@ export async function downloadChapterAsCbz(
       const bytes = images[i]
       if (!bytes) continue
       const targetUrl = targetUrls[i]
-      entries.push({ name: pageFileName({ ...pages[i], url: targetUrl }, finalIdx, pages.length), bytes })
+      const fallbackName = pageFileName(
+        { ...pages[i], name: targetUrl !== pages[i].url ? undefined : pages[i].name, url: targetUrl },
+        finalIdx,
+        pages.length,
+      )
+      const detectedExt = detectImageExt(bytes)
+      const entryName = detectedExt ? fallbackName.replace(/\.[^.]+$/, `.${detectedExt}`) : fallbackName
+      entries.push({ name: entryName, bytes })
       const key = wnacgPageKey(pages[i].url)
       const tr = transMap[key] || transMap[pages[i].url]
       if (tr) mtrByIndex[String(finalIdx)] = tr

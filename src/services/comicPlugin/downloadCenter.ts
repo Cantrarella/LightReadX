@@ -51,7 +51,7 @@ export interface DownloadTask {
 }
 
 /** 断点缓存键: 全彩与原图严格隔离, 避免切换版本后混打包 */
-function taskCacheKey(task: Pick<DownloadTask, 'id' | 'aiColorStyle'>): string {
+export function taskCacheKey(task: Pick<DownloadTask, 'id' | 'aiColorStyle'>): string {
   return task.aiColorStyle ? `${task.id}:color:${task.aiColorStyle}` : task.id
 }
 
